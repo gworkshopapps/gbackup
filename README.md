@@ -64,7 +64,7 @@ gbackup check documents --full
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) 1.85 or newer.
+You need a recent stable [Rust](https://rustup.rs).
 
 ```sh
 cargo build --release -p gbackup -p gbackup-app
