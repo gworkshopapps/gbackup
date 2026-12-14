@@ -51,6 +51,42 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "browse",
+            "description": "List the files and folders inside one folder of a point in time. Omit `path` to start at the top of the backup; pass an entry's `path` back to go deeper. Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "plan": plan,
+                    "snapshot": { "type": "string", "description": "Snapshot id or 'latest' (default)" },
+                    "path": { "type": "string", "description": "Folder inside the backup. Default: the top folder." }
+                },
+                "required": ["plan"]
+            }
+        },
+        {
+            "name": "find",
+            "description": "Find files and folders by part of their name inside a point in time (letter case ignored). Returns full paths that can be given to `restore` as 'snapshot:/path'. Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "plan": plan,
+                    "text": { "type": "string", "description": "Part of the file or folder name" },
+                    "snapshot": { "type": "string", "description": "Snapshot id or 'latest' (default)" },
+                    "limit": { "type": "integer", "description": "Maximum matches, default 100" }
+                },
+                "required": ["plan", "text"]
+            }
+        },
+        {
+            "name": "file_versions",
+            "description": "List every distinct saved version of one file across all points in time, newest first, with the snapshot id to restore each from. Read-only.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "plan": plan, "path": { "type": "string", "description": "Full path of the file as backed up" } },
+                "required": ["plan", "path"]
+            }
+        },
+        {
             "name": "verify",
             "description": "Check that a backup is intact. With full=true every stored byte is read back and checked (slow, thorough); otherwise only the structure is checked.",
             "inputSchema": {
@@ -158,6 +194,25 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             let snapshot = args.get("snapshot").and_then(Value::as_str).unwrap_or("latest");
             let report = engine::restore(&config, plan, snapshot, &target, sink()).map_err(e)?;
             Ok(json!({ "restore": report }))
+        }
+        "browse" => {
+            let plan = config.plan(arg(args, "plan")?).map_err(e)?;
+            let snapshot = args.get("snapshot").and_then(Value::as_str).unwrap_or("latest");
+            let path = args.get("path").and_then(Value::as_str);
+            let listing = engine::browse(&config, plan, snapshot, path, sink()).map_err(e)?;
+            Ok(json!({ "listing": listing }))
+        }
+        "find" => {
+            let plan = config.plan(arg(args, "plan")?).map_err(e)?;
+            let snapshot = args.get("snapshot").and_then(Value::as_str).unwrap_or("latest");
+            let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100).min(1000) as usize;
+            let matches = engine::find(&config, plan, snapshot, arg(args, "text")?, limit, sink()).map_err(e)?;
+            Ok(json!({ "matches": matches }))
+        }
+        "file_versions" => {
+            let plan = config.plan(arg(args, "plan")?).map_err(e)?;
+            let versions = engine::file_versions(&config, plan, arg(args, "path")?, sink()).map_err(e)?;
+            Ok(json!({ "versions": versions }))
         }
         "verify" => {
             let plan = config.plan(arg(args, "plan")?).map_err(e)?;

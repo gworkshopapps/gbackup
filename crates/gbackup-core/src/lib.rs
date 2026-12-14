@@ -13,7 +13,7 @@ pub mod secrets;
 pub mod space;
 
 pub use config::{Config, Plan, PlanState};
-pub use engine::{BackupReport, CheckReport, CopyReport, RestoreReport, RestoreSource, SnapshotInfo};
+pub use engine::{CleanupReport, Entry, FileVersion, Listing, BackupReport, CheckReport, CopyReport, RestoreReport, RestoreSource, SnapshotInfo};
 pub use error::{Error, Result};
 pub use progress::{Event, EventSink, NullSink};
 pub use space::{FastRestorePreview, SourceEstimate};

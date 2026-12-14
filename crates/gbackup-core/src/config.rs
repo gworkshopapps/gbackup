@@ -29,6 +29,10 @@ pub struct Plan {
     /// dependency folders, compiler output, caches. Source code is always kept.
     #[serde(default = "default_true")]
     pub skip_build_files: bool,
+    /// Which old points in time are kept. Plans made before this setting
+    /// existed keep everything until the user chooses otherwise.
+    #[serde(default)]
+    pub retention: Retention,
     /// When this plan runs by itself.
     #[serde(default)]
     pub schedule: crate::schedule::Schedule,
@@ -39,6 +43,55 @@ pub struct Plan {
 
 fn default_true() -> bool {
     true
+}
+
+/// How much history a backup keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Retention {
+    /// Never remove anything.
+    #[default]
+    KeepAll,
+    /// Dense recent history that thins out with age: every backup from the
+    /// last two days, then one a day for a month, one a week for a year, and
+    /// one a month for ever.
+    Smart,
+    /// Only the most recent N days, then one a week for `weeks` weeks.
+    Recent { days: u32, weeks: u32 },
+}
+
+impl Retention {
+    pub fn describe(&self) -> String {
+        match self {
+            Retention::KeepAll => "Keep everything".into(),
+            Retention::Smart => "Smart: all of the last 2 days, daily for a month, weekly for a year, monthly for ever".into(),
+            Retention::Recent { days, weeks } => format!("Recent only: daily for {days} days, weekly for {weeks} weeks"),
+        }
+    }
+
+    pub fn short(&self) -> &'static str {
+        match self {
+            Retention::KeepAll => "Keep everything",
+            Retention::Smart => "Smart (recommended)",
+            Retention::Recent { .. } => "Recent only",
+        }
+    }
+
+    /// Parse `all`, `smart`, `recent`, `recent:30d:12w`.
+    pub fn parse(s: &str) -> Option<Self> {
+        let s = s.trim().to_lowercase();
+        match s.as_str() {
+            "all" | "keep-all" | "everything" => return Some(Retention::KeepAll),
+            "smart" => return Some(Retention::Smart),
+            "recent" => return Some(Retention::Recent { days: 30, weeks: 12 }),
+            _ => {}
+        }
+        let rest = s.strip_prefix("recent:")?;
+        let (d, w) = rest.split_once(':')?;
+        let days: u32 = d.trim_end_matches('d').parse().ok()?;
+        let weeks: u32 = w.trim_end_matches('w').parse().ok()?;
+        (days >= 1 && days <= 3650 && weeks <= 520).then_some(Retention::Recent { days, weeks })
+    }
 }
 
 /// Folders and files that tools re-create on demand. Only names that are
@@ -91,6 +144,9 @@ pub struct PlanState {
     pub last_files: Option<u64>,
     /// When a restore from this plan was last proven to work.
     pub last_verified_unix: Option<i64>,
+    /// When old points in time were last cleaned up and space reclaimed.
+    #[serde(default)]
+    pub last_cleanup_unix: Option<i64>,
     /// True when the fast-restore copy is missing the newest backup.
     #[serde(default)]
     pub fast_restore_behind: bool,

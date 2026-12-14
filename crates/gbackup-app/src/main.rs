@@ -1127,6 +1127,7 @@ impl App {
                 fast_restore: form.fast.then(|| PathBuf::from(&form.fast_path)),
                 skip_build_files: form.skip_build_files,
                 schedule: Schedule::Daily { hour: 12, minute: 0 },
+                retention: gbackup_core::config::Retention::Smart,
                 retries: 8,
             };
             if self.config.plan(&plan.name).is_ok() {

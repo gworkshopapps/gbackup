@@ -50,6 +50,36 @@ enum Command {
         #[arg(long)]
         to: PathBuf,
     },
+    /// List a folder inside a backup. Add `:path` to the snapshot to look deeper.
+    Ls {
+        plan: String,
+        /// Snapshot id or `latest`, optionally followed by `:/path/inside/backup`.
+        #[arg(default_value = "latest")]
+        snapshot: String,
+    },
+    /// Find files and folders by name inside a backup.
+    Find {
+        plan: String,
+        /// Part of the name to look for (letter case is ignored).
+        text: String,
+        #[arg(long, default_value = "latest")]
+        snapshot: String,
+        #[arg(long, default_value_t = 200)]
+        limit: usize,
+    },
+    /// Show every saved version of one file.
+    Versions {
+        plan: String,
+        /// Full path of the file as it was backed up.
+        path: String,
+    },
+    /// Remove old points in time according to the plan's keep rule.
+    Cleanup {
+        plan: String,
+        /// Only show what would be removed.
+        #[arg(long)]
+        preview: bool,
+    },
     /// Verify a backup is intact.
     Check {
         plan: String,
@@ -83,6 +113,8 @@ enum PlanCmd {
     Password { name: String },
     /// Set when a plan runs by itself: off, hourly, every:6h, daily@14:30.
     Schedule { name: String, when: String },
+    /// Set how much history is kept: all, smart, recent, recent:30d:12w.
+    Keep { name: String, rule: String },
 }
 
 #[derive(Args)]
@@ -109,6 +141,9 @@ struct AddArgs {
     /// Run by itself: off, hourly, every:6h, daily@14:30.
     #[arg(long)]
     schedule: Option<String>,
+    /// How much history to keep: smart (default), all, recent, recent:30d:12w.
+    #[arg(long, default_value = "smart")]
+    keep: String,
     /// Read the password from standard input instead of generating one.
     #[arg(long)]
     password_stdin: bool,
@@ -282,6 +317,8 @@ fn run(cli: &Cli) -> Result<()> {
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
                 skip_build_files: !a.keep_build_files,
+                retention: gbackup_core::config::Retention::parse(&a.keep)
+                    .with_context(|| format!("unknown keep rule `{}` (use smart, all, recent, recent:30d:12w)", a.keep))?,
                 schedule: match &a.schedule {
                     Some(s) => gbackup_core::schedule::Schedule::parse(s)
                         .with_context(|| format!("unknown schedule `{s}` (use off, hourly, every:6h, daily@14:30)"))?,
@@ -395,6 +432,110 @@ fn run(cli: &Cli) -> Result<()> {
                 out(serde_json::json!({ "ok": true, "schedule": schedule }));
             } else {
                 println!("\"{name}\" automatic backups: {}", schedule.describe());
+            }
+        }
+        Command::Plan(PlanCmd::Keep { name, rule }) => {
+            let retention = gbackup_core::config::Retention::parse(rule)
+                .with_context(|| format!("unknown keep rule `{rule}` (use smart, all, recent, recent:30d:12w)"))?;
+            config.plan_mut(name)?.retention = retention;
+            config.save()?;
+            let plan = config.plan(name)?.clone();
+            // Show the effect before the next backup applies it.
+            let preview = engine::clean_up(&config, &plan, true, sink.clone());
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "retention": retention, "preview": preview.as_ref().ok() }));
+            } else {
+                println!("\"{name}\" keeps: {}", retention.describe());
+                if let Ok(p) = preview {
+                    if p.removed > 0 {
+                        println!("The next backup will remove {} of {} points in time and keep {}.", p.removed, p.total, p.kept);
+                    } else if p.total > 0 {
+                        println!("Nothing to remove right now: all {} points in time are kept.", p.total);
+                    }
+                }
+            }
+        }
+        Command::Cleanup { plan, preview } => {
+            let plan = config.plan(plan)?;
+            let r = engine::clean_up(&config, plan, *preview, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "cleanup": r }));
+            } else if plan.retention == gbackup_core::config::Retention::KeepAll {
+                println!("\"{}\" keeps everything, so there is nothing to clean up.\nChange that with: gbackup plan keep {} smart", plan.name, plan.name);
+            } else {
+                println!(
+                    "{} {} of {} points in time, keeping {}.",
+                    if r.preview { "Would remove" } else { "Removed" },
+                    r.removed,
+                    r.total,
+                    r.kept
+                );
+                for t in r.removed_times.iter().take(20) {
+                    println!("  {}", when(Some(*t)));
+                }
+                if r.space_reclaimed {
+                    println!("Unused data was cleared out. Storage is released over about a day, as a safety margin.");
+                }
+            }
+        }
+        Command::Ls { plan, snapshot } => {
+            let plan = config.plan(plan)?;
+            let (id, path) = match snapshot.split_once(':') {
+                Some((id, path)) => (id, Some(path)),
+                None => (snapshot.as_str(), None),
+            };
+            let listing = engine::browse(&config, plan, id, path, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "listing": listing }));
+            } else {
+                println!("{}  ({})", listing.path, when(Some(listing.time_unix)));
+                for e in &listing.entries {
+                    if e.is_dir {
+                        println!("  {:>10}  {}/", "", e.name);
+                    } else {
+                        println!("  {:>10}  {}", human(e.size), e.name);
+                    }
+                }
+                if listing.entries.is_empty() {
+                    println!("  (empty)");
+                }
+            }
+        }
+        Command::Find { plan, text, snapshot, limit } => {
+            let plan = config.plan(plan)?;
+            let found = engine::find(&config, plan, snapshot, text, *limit, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "matches": found }));
+            } else if found.is_empty() {
+                println!("Nothing named like \"{text}\" in that backup.");
+            } else {
+                for e in &found {
+                    println!("{:>10}  {}{}", if e.is_dir { String::new() } else { human(e.size) }, e.path, if e.is_dir { "/" } else { "" });
+                }
+                if found.len() >= *limit {
+                    println!("(first {limit} shown; narrow the search or raise --limit)");
+                }
+            }
+        }
+        Command::Versions { plan, path } => {
+            let plan = config.plan(plan)?;
+            let versions = engine::file_versions(&config, plan, path, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "versions": versions }));
+            } else if versions.is_empty() {
+                println!("No backup holds a file at {path}");
+            } else {
+                println!("{} version(s) of {path}", versions.len());
+                for v in &versions {
+                    let id: String = v.snapshot.chars().take(8).collect();
+                    println!("  {id}  {:<34} {:>10}", when(Some(v.time_unix)), human(v.size));
+                }
+                println!("Restore one with:  gbackup restore {} \"<id>:{path}\" --to <folder>", plan.name);
             }
         }
         Command::RunDue => {
@@ -687,6 +828,7 @@ fn print_plan(config: &Config, p: &Plan) {
         println!("  last run:      {} checked, {} new", human(b), human(a));
     }
     println!("  last verified: {}", when(s.last_verified_unix));
+    println!("  history kept:  {}", p.retention.describe());
     {
         use gbackup_core::schedule::{auto_status, Auto};
         let line = match auto_status(config, p, chrono::Utc::now().timestamp()) {

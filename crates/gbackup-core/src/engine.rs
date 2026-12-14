@@ -10,11 +10,11 @@ use rustic_core::repofile::SnapshotFile;
 use rustic_core::{
     BackupOptions, CheckOptions, ConfigOptions, Credentials, Excludes, KeyOptions,
     LocalDestination, LocalSourceFilterOptions, LsOptions, OpenStatus, PathList, Repository, RepositoryOptions,
-    RepairIndexOptions, RestoreOptions, RusticError, SnapshotOptions,
+    KeepOptions, PruneOptions, RepairIndexOptions, RestoreOptions, RusticError, SnapshotOptions,
 };
 use serde::Serialize;
 
-use crate::config::{Config, Plan};
+use crate::config::{Config, Plan, Retention};
 use crate::error::{Error, Result};
 use crate::progress::{Bars, Event, EventSink};
 use crate::{secrets, space};
@@ -178,6 +178,8 @@ pub struct BackupReport {
     pub fast_restore_problem: Option<String>,
     /// How many times the connection had to be retried.
     pub retries_used: u32,
+    /// What the keep rule removed after this backup, if anything.
+    pub cleanup: Option<CleanupReport>,
 }
 
 fn backup_once(
@@ -219,11 +221,18 @@ fn backup_once(
             .exclude_if_present(vec![crate::config::CACHE_MARKER.to_string()]);
     }
 
-    let snap = SnapshotOptions::default()
+    let mut snap_opts = SnapshotOptions::default()
         .add_tags(&format!("{},{run_tag}", plan_tag(&plan.name)))
-        .map_err(engine_err)?
-        .to_snapshot()
         .map_err(engine_err)?;
+    // Test hook: record the backup as made at another moment, so keep rules
+    // can be exercised without waiting months. Not a user-facing setting.
+    if let Ok(when) = std::env::var("GBACKUP_TEST_SNAPSHOT_TIME") {
+        let time: rustic_core::jiff::Zoned = when
+            .parse()
+            .map_err(|e| Error::Invalid(format!("GBACKUP_TEST_SNAPSHOT_TIME: {e}")))?;
+        snap_opts = snap_opts.time(time);
+    }
+    let snap = snap_opts.to_snapshot().map_err(engine_err)?;
 
     let snap = repo.backup(&opts, &source, snap).map_err(engine_err)?;
     Ok(copy_report(&snap))
@@ -394,12 +403,23 @@ pub fn run_backup(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Res
     state.last_files = Some(destination.files);
     config.save_state(&plan.name, &state)?;
 
+    // Thin out old points in time according to the plan's keep rule. A failure
+    // here never fails the backup that has just succeeded.
+    let cleanup = match clean_up(config, plan, false, sink.clone()) {
+        Ok(report) => Some(report),
+        Err(e) => {
+            sink.emit(Event::Warning { message: format!("old backups were not cleaned up: {e}") });
+            None
+        }
+    };
+
     Ok(BackupReport {
         plan: plan.name.clone(),
         destination,
         fast_restore,
         fast_restore_problem,
         retries_used: attempt - 1,
+        cleanup,
     })
 }
 
@@ -710,4 +730,330 @@ pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventS
         config.save_state(&plan.name, &state)?;
     }
     Ok(CheckReport { ok, destination_problems, fast_restore_problems, warnings, read_data })
+}
+
+// ---------------------------------------------------------------------------
+// Cleaning up old points in time
+// ---------------------------------------------------------------------------
+
+/// Never fewer than this many of the newest points in time are kept, whatever
+/// the rule says.
+const ALWAYS_KEEP_NEWEST: i32 = 3;
+
+fn keep_options(retention: Retention) -> Option<KeepOptions> {
+    let span = |hours: i64| rustic_core::jiff::Span::new().hours(hours);
+    match retention {
+        Retention::KeepAll => None,
+        Retention::Smart => Some(
+            KeepOptions::default()
+                .keep_last(ALWAYS_KEEP_NEWEST)
+                .keep_within(span(48))
+                .keep_daily(30)
+                .keep_weekly(52)
+                .keep_monthly(-1),
+        ),
+        Retention::Recent { days, weeks } => Some(
+            KeepOptions::default()
+                .keep_last(ALWAYS_KEEP_NEWEST)
+                .keep_daily(days as i32)
+                .keep_weekly(weeks as i32),
+        ),
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CleanupReport {
+    /// Points in time this plan has (before cleaning).
+    pub total: usize,
+    /// How many the rule keeps.
+    pub kept: usize,
+    /// How many the rule removes (or would remove, for a preview).
+    pub removed: usize,
+    /// Dates of the removed ones, newest first (unix seconds).
+    pub removed_times: Vec<i64>,
+    /// True when this was only a preview and nothing was changed.
+    pub preview: bool,
+    /// True when unused data was also cleared out of the destination.
+    pub space_reclaimed: bool,
+}
+
+fn cleanup_one(
+    config_dir: &Path,
+    plan: &Plan,
+    location: &str,
+    options: &BTreeMap<String, String>,
+    password: &str,
+    preview: bool,
+    reclaim: bool,
+    sink: &Arc<dyn EventSink>,
+) -> Result<CleanupReport> {
+    let Some(keep) = keep_options(plan.retention) else {
+        return Ok(CleanupReport { preview, ..Default::default() });
+    };
+    let tag = plan_tag(&plan.name);
+    let repo = open(config_dir, location, options, password, sink)?;
+    // Only this plan's own points in time are ever considered.
+    let snaps: Vec<SnapshotFile> = repo
+        .get_all_snapshots()
+        .map_err(engine_err)?
+        .into_iter()
+        .filter(|s| s.tags.contains(&tag))
+        .collect();
+    let total = snaps.len();
+    let now = rustic_core::jiff::Zoned::now();
+    let decided = keep.apply(snaps, &now).map_err(engine_err)?;
+    let mut doomed: Vec<&SnapshotFile> = decided.iter().filter(|d| !d.keep).map(|d| &d.snapshot).collect();
+    doomed.sort_by_key(|s| std::cmp::Reverse(s.time.timestamp().as_second()));
+    let mut report = CleanupReport {
+        total,
+        kept: total - doomed.len(),
+        removed: doomed.len(),
+        removed_times: doomed.iter().map(|s| s.time.timestamp().as_second()).collect(),
+        preview,
+        space_reclaimed: false,
+    };
+    // Belt and braces: a rule must never empty a backup.
+    if report.kept == 0 && total > 0 {
+        return Err(Error::Invalid("the keep rule would remove every point in time; nothing was changed".into()));
+    }
+    if preview {
+        return Ok(report);
+    }
+    if !doomed.is_empty() {
+        let ids: Vec<_> = doomed.iter().map(|s| s.id).collect();
+        repo.delete_snapshots(&ids).map_err(engine_err)?;
+    }
+    if reclaim {
+        sink.emit(Event::Info { message: "Clearing out data that is no longer needed".into() });
+        let opts = PruneOptions::default();
+        let prune_plan = repo.prune_plan(&opts).map_err(engine_err)?;
+        repo.prune(&opts, prune_plan).map_err(engine_err)?;
+        report.space_reclaimed = true;
+    }
+    Ok(report)
+}
+
+/// Days between passes that clear unused data out of the destination.
+const RECLAIM_EVERY_DAYS: i64 = 7;
+
+/// Apply the plan's keep rule. With `preview` nothing is changed and the
+/// report says what would happen. Removal only ever touches this plan's own
+/// points in time, and the newest ones are always kept.
+pub fn clean_up(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn EventSink>) -> Result<CleanupReport> {
+    if plan.retention == Retention::KeepAll {
+        return Ok(CleanupReport { preview, ..Default::default() });
+    }
+    let password = secrets::get_password(&plan.name)?;
+    let mut state = config.state(&plan.name);
+    let due = state.last_cleanup_unix.is_none_or(|t| now_unix() - t >= RECLAIM_EVERY_DAYS * 86_400);
+    let report = cleanup_one(
+        config.dir(),
+        plan,
+        &plan.destination,
+        &plan.destination_options,
+        &password,
+        preview,
+        !preview && due,
+        &sink,
+    )?;
+    if !preview {
+        if let Some(local) = plan.fast_restore.as_ref().filter(|p| p.exists()) {
+            // The local copy follows the same rule; a problem here is not fatal.
+            if let Err(e) = cleanup_one(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, false, due, &sink) {
+                sink.emit(Event::Warning { message: format!("fast-restore copy not cleaned up: {e}") });
+            }
+        }
+        if report.space_reclaimed {
+            state.last_cleanup_unix = Some(now_unix());
+            config.save_state(&plan.name, &state)?;
+        }
+    }
+    Ok(report)
+}
+
+// ---------------------------------------------------------------------------
+// Looking inside a point in time
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Entry {
+    pub name: String,
+    /// Full path inside the backup; pass it back to browse deeper or to restore.
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified_unix: Option<i64>,
+}
+
+fn entry_of(parent: &Path, node: &rustic_core::repofile::Node) -> Entry {
+    Entry {
+        name: node.name().to_string_lossy().into_owned(),
+        path: parent.join(node.name()).to_string_lossy().into_owned(),
+        is_dir: node.is_dir(),
+        size: node.meta.size,
+        modified_unix: node.meta.mtime.as_ref().map(|t| t.as_second()),
+    }
+}
+
+/// Where a plan's points in time can be read from quickest: the local
+/// fast-restore copy when it exists, otherwise the destination.
+fn reading_place(plan: &Plan) -> Result<(String, BTreeMap<String, String>, bool)> {
+    Ok(match plan.fast_restore.as_ref().filter(|p| p.join("config").is_file()) {
+        Some(local) => (path_str(local)?, BTreeMap::new(), true),
+        None => (plan.destination.clone(), plan.destination_options.clone(), false),
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Listing {
+    pub snapshot: String,
+    pub time_unix: i64,
+    /// The folder being shown.
+    pub path: String,
+    /// The top folder of this backup (browsing cannot go above it).
+    pub root: String,
+    pub entries: Vec<Entry>,
+}
+
+/// Open the snapshot `snapshot` (id or `latest`) for a plan in whichever copy
+/// is quickest to read, matching fast-restore snapshots to destination ones.
+fn open_for_reading(
+    config: &Config,
+    plan: &Plan,
+    snapshot: &str,
+    sink: &Arc<dyn EventSink>,
+) -> Result<(Repository<rustic_core::IndexedFullStatus>, SnapshotFile)> {
+    let password = secrets::get_password(&plan.name)?;
+    let tag = plan_tag(&plan.name);
+    let (snap_id, _) = snapshot.split_once(':').unwrap_or((snapshot, ""));
+    let (location, options, local) = reading_place(plan)?;
+    if local {
+        if let Some(local_id) = fast_equivalent(config, plan, &password, snap_id, sink) {
+            if let Ok(repo) = open(config.dir(), &location, &options, &password, sink).and_then(|r| r.to_indexed().map_err(engine_err)) {
+                if let Ok(snap) = repo.get_snapshot_from_str(&local_id, |s| s.tags.contains(&tag)) {
+                    return Ok((repo, snap));
+                }
+            }
+        }
+    }
+    let repo = open(config.dir(), &plan.destination, &plan.destination_options, &password, sink)?
+        .to_indexed()
+        .map_err(engine_err)?;
+    let snap = repo
+        .get_snapshot_from_str(snap_id, |s| s.tags.contains(&tag))
+        .map_err(engine_err)?;
+    Ok((repo, snap))
+}
+
+fn snapshot_root(snap: &SnapshotFile) -> String {
+    let paths: Vec<&String> = snap.paths.iter().collect();
+    match paths.as_slice() {
+        [only] => (*only).clone(),
+        _ => "/".to_string(),
+    }
+}
+
+/// List one folder inside a point in time. `path` of None starts at the top
+/// folder of the backup.
+pub fn browse(config: &Config, plan: &Plan, snapshot: &str, path: Option<&str>, sink: Arc<dyn EventSink>) -> Result<Listing> {
+    let (repo, snap) = open_for_reading(config, plan, snapshot, &sink)?;
+    let root = snapshot_root(&snap);
+    let path = path.filter(|p| !p.is_empty()).map(str::to_string).unwrap_or_else(|| root.clone());
+    let node = repo.node_from_snapshot_and_path(&snap, &path).map_err(engine_err)?;
+    let mut entries = match node.subtree {
+        Some(tree_id) => repo
+            .get_tree(&tree_id)
+            .map_err(engine_err)?
+            .nodes
+            .iter()
+            .map(|n| entry_of(Path::new(&path), n))
+            .collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
+    entries.sort_by(|a, b| b.is_dir.cmp(&a.is_dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Ok(Listing {
+        snapshot: snap.id.to_string(),
+        time_unix: snap.time.timestamp().as_second(),
+        path,
+        root,
+        entries,
+    })
+}
+
+/// Find files and folders whose name contains `text` (ignoring case) inside a
+/// point in time. Stops after `limit` matches.
+pub fn find(config: &Config, plan: &Plan, snapshot: &str, text: &str, limit: usize, sink: Arc<dyn EventSink>) -> Result<Vec<Entry>> {
+    let needle = text.to_lowercase();
+    if needle.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (repo, snap) = open_for_reading(config, plan, snapshot, &sink)?;
+    let root = snapshot_root(&snap);
+    let node = repo.node_from_snapshot_and_path(&snap, &root).map_err(engine_err)?;
+    let mut out = Vec::new();
+    for item in repo.ls(&node, &LsOptions::default()).map_err(engine_err)? {
+        let (rel, node) = item.map_err(engine_err)?;
+        if node.name().to_string_lossy().to_lowercase().contains(&needle) {
+            let full = Path::new(&root).join(&rel);
+            out.push(Entry {
+                name: node.name().to_string_lossy().into_owned(),
+                path: full.to_string_lossy().into_owned(),
+                is_dir: node.is_dir(),
+                size: node.meta.size,
+                modified_unix: node.meta.mtime.as_ref().map(|t| t.as_second()),
+            });
+            if out.len() >= limit {
+                break;
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FileVersion {
+    pub snapshot: String,
+    pub time_unix: i64,
+    pub size: u64,
+    pub modified_unix: Option<i64>,
+}
+
+/// Every distinct version of one file across a plan's points in time, newest
+/// first. Consecutive backups where the file did not change are folded into one.
+pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
+    let password = secrets::get_password(&plan.name)?;
+    let tag = plan_tag(&plan.name);
+    let (location, options, _) = reading_place(plan)?;
+    let repo = open(config.dir(), &location, &options, &password, &sink)?
+        .to_indexed()
+        .map_err(engine_err)?;
+    let mut snaps: Vec<SnapshotFile> = repo
+        .get_all_snapshots()
+        .map_err(engine_err)?
+        .into_iter()
+        .filter(|s| s.tags.contains(&tag))
+        .collect();
+    snaps.sort_by_key(|s| s.time.timestamp().as_second());
+    let mut versions: Vec<(FileVersion, Vec<String>)> = Vec::new();
+    for snap in &snaps {
+        let Ok(node) = repo.node_from_snapshot_and_path(snap, path) else { continue };
+        if node.is_dir() {
+            continue;
+        }
+        // The list of content pieces identifies the exact contents of the file.
+        let content: Vec<String> = node.content.iter().flatten().map(|id| id.to_string()).collect();
+        if versions.last().is_some_and(|(_, c)| *c == content) {
+            continue;
+        }
+        versions.push((
+            FileVersion {
+                snapshot: snap.id.to_string(),
+                time_unix: snap.time.timestamp().as_second(),
+                size: node.meta.size,
+                modified_unix: node.meta.mtime.as_ref().map(|t| t.as_second()),
+            },
+            content,
+        ));
+    }
+    Ok(versions.into_iter().rev().map(|(v, _)| v).collect())
 }
