@@ -100,6 +100,8 @@ enum Command {
     },
     /// List the ready-made filters.
     Filters,
+    /// Reconnect the network share a plan's backup lives on, if it has dropped.
+    Reconnect { plan: String },
     /// Run every scheduled plan that is due (for cron, Task Scheduler, or an agent).
     /// Plans whose destination is not connected are skipped quietly.
     RunDue,
@@ -351,6 +353,7 @@ fn run(cli: &Cli) -> Result<()> {
                 name: a.name.clone(),
                 sources,
                 excludes: a.excludes.iter().filter_map(|e| gbackup_core::filters::normalize(e)).collect(),
+                share: None,
                 filters: if a.no_filters {
                     Vec::new()
                 } else if a.filters.is_empty() {
@@ -406,6 +409,8 @@ fn run(cli: &Cli) -> Result<()> {
             if password.is_empty() {
                 bail!("the password cannot be empty");
             }
+            let mut plan = plan;
+            plan.share = engine::share_of(&plan);
             config.add_plan(plan.clone())?;
             engine::init_plan(&config, &plan, &password)?;
             let stored = secrets::set_password(&plan.name, &password);
@@ -630,6 +635,7 @@ fn run(cli: &Cli) -> Result<()> {
         }
         Command::RunDue => {
             use gbackup_core::schedule::{auto_status, Auto};
+            let _ = engine::note_shares(&mut config);
             let now = chrono::Utc::now().timestamp();
             let mut results = Vec::new();
             let mut failed = false;
@@ -809,6 +815,38 @@ fn run(cli: &Cli) -> Result<()> {
                 }
             }
         }
+        Command::Reconnect { plan } => {
+            let _ = engine::note_shares(&mut config);
+            let plan = config.plan(plan)?;
+            let connected = engine::destination_available(plan);
+            let result = if connected {
+                "already_connected"
+            } else {
+                match &plan.share {
+                    None => "no_share_known",
+                    Some(address) if !gbackup_core::share::reachable(address) => "not_reachable",
+                    Some(address) => {
+                        gbackup_core::share::allow_now();
+                        gbackup_core::share::reconnect(address);
+                        if engine::destination_available(plan) { "reconnected" } else { "could_not_connect" }
+                    }
+                }
+            };
+            if cli.json {
+                out(serde_json::json!({ "ok": matches!(result, "already_connected" | "reconnected"), "result": result }));
+            } else {
+                println!("{}", match result {
+                    "already_connected" => "The destination is connected.",
+                    "reconnected" => "Reconnected. The destination is available again.",
+                    "no_share_known" => "This backup is not on a network share GBackup knows about. Connect the drive and try again.",
+                    "not_reachable" => "The storage box is not answering on this network. Backups will start by themselves when it is.",
+                    _ => "The storage box answers, but the share would not connect. Open it once in Finder so the sign-in is saved.",
+                });
+            }
+            if !matches!(result, "already_connected" | "reconnected") {
+                std::process::exit(1);
+            }
+        }
         Command::Filters => {
             if cli.json {
                 out(serde_json::json!({ "ok": true, "filters": gbackup_core::filters::LIBRARY }));
@@ -938,6 +976,11 @@ fn print_plan(config: &Config, p: &Plan) {
         println!("  folder:        {}", src.display());
     }
     println!("  destination:   {}", p.destination);
+    if let Some(share) = &p.share {
+        // Shown without the user name.
+        let shown = share.split_once("://").map(|(s, r)| format!("{s}://{}", r.rsplit('@').next().unwrap_or(r))).unwrap_or_default();
+        println!("  network share: {shown} (reconnected by itself when it drops)");
+    }
     println!(
         "  build files:   {}",
         if p.skip_build_files { "skipped (dependencies, compiler output, caches)" } else { "included" }

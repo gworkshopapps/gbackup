@@ -145,6 +145,13 @@ pub const LOW_BATTERY_PERCENT: u8 = 30;
 
 pub fn hold_reason(config: &Config, plan: &Plan) -> Option<Hold> {
     if !crate::engine::destination_available(plan) {
+        // A dropped network share is reconnected quietly when its machine
+        // answers; the backup then starts on the next look.
+        if let Some(address) = &plan.share {
+            if crate::share::reconnect(address) && crate::engine::destination_available(plan) {
+                return None;
+            }
+        }
         return Some(Hold::DestinationUnavailable);
     }
     if config.settings.wait_on_low_battery {

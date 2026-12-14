@@ -111,6 +111,29 @@ fn init_one(
 
 /// Create the destination (and the fast-restore copy, if the plan has one).
 /// Safe to call again: an existing repository is reused, never wiped.
+/// The network share a plan's destination lives on, if it is on one.
+pub fn share_of(plan: &Plan) -> Option<String> {
+    local_parent(&plan.destination).and_then(crate::share::address_for)
+}
+
+/// For plans made before shares were noted: record the share each one lives
+/// on, while it is connected. Returns true when anything was learned.
+pub fn note_shares(config: &mut Config) -> Result<bool> {
+    let mut changed = false;
+    for plan in config.plans.iter_mut() {
+        if plan.share.is_none() && destination_available(plan) {
+            if let Some(address) = share_of(plan) {
+                plan.share = Some(address);
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        config.save()?;
+    }
+    Ok(changed)
+}
+
 pub fn init_plan(config: &Config, plan: &Plan, password: &str) -> Result<()> {
     if let Some(parent) = local_parent(&plan.destination) {
         std::fs::create_dir_all(parent)?;

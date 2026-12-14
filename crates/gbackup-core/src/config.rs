@@ -19,6 +19,11 @@ pub struct Plan {
     /// Where backups go. A folder path, or a backend address such as
     /// `opendal:s3`, `rest:https://host/repo`, `rclone:remote:path`.
     pub destination: String,
+    /// The network share the destination lives on (e.g. `smb://user@nas/Backups`),
+    /// noted when the plan is made so the share can be reconnected by itself.
+    /// The address only: the password stays in the system's own keychain.
+    #[serde(default)]
+    pub share: Option<String>,
     /// Ready-made filters from the library that are switched on (see `filters`).
     #[serde(default)]
     pub filters: Vec<String>,

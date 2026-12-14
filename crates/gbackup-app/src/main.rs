@@ -792,7 +792,8 @@ impl App {
         if tick_due {
             self.last_tick = Some(Instant::now());
             if !self.busy() {
-                if let Ok(fresh) = Config::load() {
+                if let Ok(mut fresh) = Config::load() {
+                    let _ = engine::note_shares(&mut fresh);
                     self.config = fresh;
                 }
             }
@@ -1752,6 +1753,7 @@ impl App {
                 sources: form.sources.clone(),
                 excludes: form.excludes.clone(),
                 filters: form.filters.clone(),
+                share: None,
                 destination: form.destination.clone(),
                 destination_options: BTreeMap::new(),
                 fast_restore: form.fast.then(|| PathBuf::from(&form.fast_path)),
@@ -1768,6 +1770,8 @@ impl App {
             self.start(ctx, &name, "Setting up", move |_sink| {
                 let mut config = Config::load().map_err(|e| e.to_string())?;
                 let password = if existing { given } else { secrets::generate_password() };
+                let mut plan = plan;
+                plan.share = engine::share_of(&plan);
                 config.add_plan(plan.clone()).map_err(|e| e.to_string())?;
                 engine::init_plan(&config, &plan, &password).map_err(|e| e.to_string())?;
                 secrets::set_password(&plan.name, &password).map_err(|e| e.to_string())?;

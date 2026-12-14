@@ -12,6 +12,7 @@ pub mod logfile;
 pub mod progress;
 pub mod schedule;
 pub mod secrets;
+pub mod share;
 pub mod space;
 
 pub use config::{Config, Plan, PlanState};
