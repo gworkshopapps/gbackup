@@ -1,5 +1,7 @@
 //! gbackup command line.
 
+mod mcp;
+
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
@@ -60,6 +62,8 @@ enum Command {
     /// Run every scheduled plan that is due (for cron, Task Scheduler, or an agent).
     /// Plans whose destination is not connected are skipped quietly.
     RunDue,
+    /// Serve the Model Context Protocol on standard input/output, for AI assistants.
+    Mcp,
     /// Local copy for restores without downloading.
     #[command(subcommand, name = "fast-restore")]
     FastRestore(FastCmd),
@@ -250,6 +254,9 @@ impl EventSink for Ui {
 }
 
 fn run(cli: &Cli) -> Result<()> {
+    if matches!(cli.command, Command::Mcp) {
+        return mcp::serve();
+    }
     let mut config = Config::load()?;
     let ui = Arc::new(Ui { json: cli.json, quiet: cli.quiet, bar: Mutex::new(None) });
     let sink: Arc<dyn EventSink> = ui.clone();
@@ -554,6 +561,7 @@ fn run(cli: &Cli) -> Result<()> {
                 std::process::exit(2);
             }
         }
+        Command::Mcp => {}
         Command::Status => {
             if cli.json {
                 let plans: Vec<_> = config
