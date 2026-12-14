@@ -1,0 +1,14 @@
+LICENSE
+GBackup (the program, its data and its documentation)
+Copyright (c) 2026 Fill in the Blank. All rights reserved.
+
+You may download and use GBackup, for any purpose, at no cost. Your backups are yours.
+You may not redistribute modified copies, or reverse engineer the program, except where the law allows it.
+
+GBackup is provided "as is", without warranty of any kind. No backup program can promise your data is safe:
+keep more than one copy, keep your recovery password somewhere safe, and test a restore now and then.
+
+Backups are stored in the restic repository format. restic is an independent open-source project;
+GBackup is not affiliated with or endorsed by it.
+
+Full terms: https://gworkshop.app/terms/  Privacy: https://gworkshop.app/privacy/

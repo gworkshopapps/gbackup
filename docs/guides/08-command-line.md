@@ -54,15 +54,9 @@ export GBACKUP_NO_KEYCHAIN=1
 
 ## MCP server for AI assistants
 
-`gbackup mcp` speaks the Model Context Protocol over standard input/output, so an assistant such as Claude can check on and run your backups directly.
+`gbackup mcp` speaks the Model Context Protocol over standard input/output, so an AI assistant can check on and run your backups directly.
 
-Add it to Claude Code:
-
-```sh
-claude mcp add gbackup -- gbackup mcp
-```
-
-Or to any MCP client's configuration:
+Add it to your MCP client's configuration:
 
 ```json
 { "mcpServers": { "gbackup": { "command": "gbackup", "args": ["mcp"] } } }
