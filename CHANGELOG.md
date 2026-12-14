@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Settings have their own page, opened from a Settings button, with a line explaining each one. The left column now only lists your backups.
+
 ## 0.3.1
 
 - A backup kept on a network share reconnects the share by itself when it has dropped (Mac). `gbackup reconnect <plan>` does it on request.

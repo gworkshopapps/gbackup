@@ -237,6 +237,7 @@ struct App {
     browser: Option<Browser>,
     /// Editing what an existing backup leaves out: (plan, build files, filters, own patterns, text box).
     filter_edit: Option<(String, bool, Vec<String>, Vec<String>, String)>,
+    settings_open: bool,
     /// A short confirmation shown in the sidebar (e.g. after copying report details).
     toast: Option<(String, Instant)>,
     /// When each plan was last reported overdue, so it is said once a day at most.
@@ -379,6 +380,7 @@ impl App {
             form: None,
             browser: None,
             filter_edit: None,
+            settings_open: false,
             toast: None,
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
@@ -414,7 +416,11 @@ impl App {
         if app.config.plans.is_empty() {
             app.form = Some(new_plan_form(true));
         }
-        // `--walkthrough <page>` opens the walkthrough at a page with sample
+        if std::env::args().any(|a| a == "--settings") {
+            app.settings_open = true;
+            app.form = None;
+        }
+                // `--walkthrough <page>` opens the walkthrough at a page with sample
         // answers filled in. Used for screenshots and the manual.
         let args: Vec<String> = std::env::args().collect();
         if let Some(page) = args.iter().position(|a| a == "--walkthrough").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<usize>().ok()) {
@@ -898,7 +904,9 @@ impl eframe::App for App {
             .frame(egui::Frame::new().fill(BG).inner_margin(24))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                    if self.form.is_some() {
+                    if self.settings_open {
+                        self.settings_ui(ui, &ctx);
+                    } else if self.form.is_some() {
                         self.form_ui(ui, &ctx);
                     } else if self.browser.is_some() {
                         self.browser_ui(ui, &ctx);
@@ -913,7 +921,8 @@ impl eframe::App for App {
                             ui.label(RichText::new("Pick the folders you care about and where to keep the copy.").color(DIM));
                             ui.add_space(12.0);
                             if primary(ui, "Set up a backup", true).clicked() {
-                                self.form = Some(new_plan_form(self.config.plans.is_empty()));
+                                self.settings_open = false;
+                self.form = Some(new_plan_form(self.config.plans.is_empty()));
                             }
                         });
                     }
@@ -962,62 +971,136 @@ impl App {
             self.form = None;
             self.browser = None;
             self.filter_edit = None;
+            self.settings_open = false;
             self.selected = Some(name.clone());
             self.load_info(&name, ctx);
         }
         ui.add_space(8.0);
         if ui.button("+  New backup").clicked() {
-            self.form = Some(new_plan_form(self.config.plans.is_empty()));
+            self.settings_open = false;
+                self.form = Some(new_plan_form(self.config.plans.is_empty()));
         }
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(6.0);
-            let before = (
-                self.config.settings.menu_bar_icon,
-                self.config.settings.dock_progress,
-                self.config.settings.wait_on_low_battery,
-                self.config.settings.notify_on_problems,
-                self.config.settings.show_donate,
-            );
-            let (bar, dock) = if cfg!(target_os = "macos") {
-                ("Show in menu bar", "Percentage on Dock icon")
-            } else {
-                ("Show in system tray", "Progress on taskbar icon")
-            };
-            if !self.config.settings.show_donate {
-                ui.checkbox(&mut self.config.settings.show_donate, RichText::new("Show the Donate link").size(12.5));
-            }
-            ui.checkbox(&mut self.config.settings.notify_on_problems, RichText::new("Tell me when a backup fails").size(12.5));
-            ui.checkbox(&mut self.config.settings.wait_on_low_battery, RichText::new("Wait for power on low battery").size(12.5));
-            ui.checkbox(&mut self.config.settings.dock_progress, RichText::new(dock).size(12.5));
-            ui.checkbox(&mut self.config.settings.menu_bar_icon, RichText::new(bar).size(12.5));
-            ui.label(RichText::new("SETTINGS").size(11.0).color(DIM));
-            ui.add_space(6.0);
-            if let Some((text, at)) = &self.toast {
-                if at.elapsed().as_secs() < 8 {
-                    ui.label(RichText::new(text).size(12.0).color(GOOD));
-                }
-            }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0;
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
                 if self.config.settings.show_donate {
                     let heart = ui.link(RichText::new("♥ Donate").size(12.5)).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
                     if heart.clicked() {
                         ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
                     }
+                    let mut hide = false;
                     heart.context_menu(|ui| {
                         if ui.button("Hide the Donate button").clicked() {
-                            self.config.settings.show_donate = false;
+                            hide = true;
                             ui.close();
                         }
                     });
+                    if hide {
+                        self.config.settings.show_donate = false;
+                        self.save_settings();
+                    }
                 }
                 if ui.link(RichText::new("Report a bug").size(12.5)).on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.").clicked() {
-                    ctx.copy_text(diagnostics());
-                    ctx.open_url(egui::OpenUrl::new_tab(SUPPORT_URL));
-                    self.toast = Some(("Details copied. Paste them into the report.".into(), Instant::now()));
+                    self.report_bug(ctx);
                 }
-                if ui.link(RichText::new("Open log").size(12.5)).on_hover_text("A plain-text record of what GBackup did and what went wrong.").clicked() {
+            });
+            let selected = self.settings_open;
+            let button = egui::Button::new("Settings").fill(if selected { Color32::from_rgb(38, 43, 54) } else { Color32::TRANSPARENT }).min_size(egui::vec2(ui.available_width(), 32.0));
+            if ui.add(button).clicked() {
+                self.settings_open = !selected;
+                if self.settings_open {
+                    self.form = None;
+                    self.browser = None;
+                    self.filter_edit = None;
+                }
+            }
+            if let Some((text, at)) = &self.toast {
+                if at.elapsed().as_secs() < 8 {
+                    ui.label(RichText::new(text).size(12.0).color(GOOD));
+                }
+            }
+        });
+    }
+
+    fn save_settings(&mut self) {
+        // Re-read from disk first so plans changed by a running job are not overwritten.
+        if let Ok(mut fresh) = Config::load() {
+            fresh.settings = self.config.settings.clone();
+            let _ = fresh.save();
+            self.tray_failed = false;
+        }
+    }
+
+    fn report_bug(&mut self, ctx: &egui::Context) {
+        ctx.copy_text(diagnostics());
+        ctx.open_url(egui::OpenUrl::new_tab(SUPPORT_URL));
+        self.toast = Some(("Details copied. Paste them into the report.".into(), Instant::now()));
+    }
+
+    /// Everything adjustable about the app itself, on its own page.
+    fn settings_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let before = format!("{:?}", self.config.settings);
+        let mac = cfg!(target_os = "macos");
+        let mut close = false;
+        ui.horizontal(|ui| {
+            ui.heading("Settings");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("Done").clicked() {
+                    close = true;
+                }
+            });
+        });
+        ui.add_space(8.0);
+
+        let section = |ui: &mut egui::Ui, title: &str| {
+            ui.label(RichText::new(title).size(16.0).strong());
+            ui.add_space(2.0);
+        };
+        let option = |ui: &mut egui::Ui, value: &mut bool, label: &str, help: &str| {
+            ui.checkbox(value, label);
+            ui.indent(label, |ui| ui.label(RichText::new(help).color(DIM).small()));
+            ui.add_space(4.0);
+        };
+
+        card(ui, |ui| {
+            section(ui, "Automatic backups");
+            option(
+                ui,
+                &mut self.config.settings.wait_on_low_battery,
+                "Wait for power when the battery is low",
+                "Scheduled backups hold off below 30% on battery and start when you plug in. Backups you start yourself always run.",
+            );
+            option(
+                ui,
+                &mut self.config.settings.notify_on_problems,
+                "Tell me when a backup fails",
+                "A notification when an automatic backup fails, and once a day at most when one is more than three days overdue. Nothing for things that fix themselves, such as an unplugged drive.",
+            );
+            ui.label(RichText::new("How often each backup runs, and how much history it keeps, are set on the backup itself.").color(DIM).small());
+        });
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            section(ui, "Where GBackup shows up");
+            option(
+                ui,
+                &mut self.config.settings.menu_bar_icon,
+                if mac { "Show in the menu bar" } else { "Show in the system tray" },
+                "With this on, closing the window keeps GBackup running so scheduled backups still happen. The percentage shows there while a backup runs.",
+            );
+            option(
+                ui,
+                &mut self.config.settings.dock_progress,
+                if mac { "Show the percentage on the Dock icon" } else { "Show progress on the taskbar icon" },
+                "A small number on the app's icon while a backup is running.",
+            );
+        });
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            section(ui, "Help and support");
+            ui.horizontal(|ui| {
+                if ui.button("Open the log").on_hover_text("A plain-text record of what GBackup did and what went wrong.").clicked() {
                     if let Some(path) = gbackup_core::logfile::path() {
                         if !path.exists() {
                             gbackup_core::logfile::write("log opened");
@@ -1025,24 +1108,37 @@ impl App {
                         open_in_system(&path);
                     }
                 }
-            });
-            if before
-                != (
-                    self.config.settings.menu_bar_icon,
-                    self.config.settings.dock_progress,
-                    self.config.settings.wait_on_low_battery,
-                    self.config.settings.notify_on_problems,
-                    self.config.settings.show_donate,
-                )
-            {
-                // Re-read from disk first so plans changed by a running job are not overwritten.
-                if let Ok(mut fresh) = Config::load() {
-                    fresh.settings = self.config.settings.clone();
-                    let _ = fresh.save();
-                    self.tray_failed = false;
+                if ui.button("Report a bug").clicked() {
+                    self.report_bug(ctx);
                 }
+                if ui.button("Guides").clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab("https://github.com/gworkshopapps/gbackup/blob/main/docs/guides/README.md"));
+                }
+            });
+            ui.add_space(4.0);
+            option(
+                ui,
+                &mut self.config.settings.show_donate,
+                "Show the Donate link",
+                "GBackup is free. The link sits at the bottom left; untick this to hide it.",
+            );
+        });
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            section(ui, "About");
+            ui.label(format!("GBackup {}", env!("CARGO_PKG_VERSION")));
+            ui.label(RichText::new("Backups are stored in the open restic format. Part of GWorkshop.").color(DIM).small());
+            if let Some(path) = gbackup_core::config::home_dir().ok() {
+                ui.label(RichText::new(format!("Settings and logs are kept in {}", path.display())).color(DIM).small());
             }
         });
+
+        if format!("{:?}", self.config.settings) != before {
+            self.save_settings();
+        }
+        if close {
+            self.settings_open = false;
+        }
     }
 
     fn plan_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, plan: Plan) {

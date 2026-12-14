@@ -38,7 +38,7 @@ gbackup logs -n 300
 gbackup logs --path       # where the file is
 ```
 
-In the app, **Open log** is at the bottom left, and **Report a bug** copies the version, your system and the recent log so you can paste them into a report.
+In the app, **Settings** has **Open the log**, and **Report a bug** (also at the bottom left) copies the version, your system and the recent log so you can paste them into a report.
 
 ## For scripts and AI agents
 

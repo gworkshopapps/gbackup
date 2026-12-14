@@ -16,7 +16,7 @@ New backups made in the app start as "every day at 12:00 PM".
 
 Closing the window does not quit GBackup. It stays in the menu bar (Mac) or system tray (Windows) and runs backups on schedule. Use **Quit GBackup** from that icon to stop it completely.
 
-If you would rather not see the icon, untick "Show in menu bar" at the bottom left. Open the app again from your Applications folder when you want the window back.
+If you would rather not see the icon, untick "Show in the menu bar" in **Settings**. Open the app again from your Applications folder when you want the window back.
 
 ## When it cannot run
 
@@ -25,7 +25,7 @@ GBackup does not interrupt you about things that will sort themselves out. It sh
 | You see | What it means |
 |---|---|
 | Waiting for the backup destination to be connected | The drive is unplugged or the network share is not connected. It starts as soon as it is. |
-| Holding off while the battery is low | On battery below 30%. It starts when you plug in. You can turn this off in Settings. |
+| Holding off while the battery is low | On battery below 30%. It starts when you plug in. You can turn this off in **Settings**. |
 
 After a failed attempt it waits 15 minutes before trying again.
 
@@ -38,7 +38,7 @@ The status dot turns amber or red only when something is actually wrong:
 
 ## Being told when something is wrong
 
-With "Tell me when a backup fails" ticked (bottom left), GBackup shows a system notification when an automatic backup fails, and once a day at most when a scheduled backup has not succeeded for more than three days. It stays silent about things that fix themselves, such as an unplugged drive.
+With "Tell me when a backup fails" ticked in **Settings**, GBackup shows a system notification when an automatic backup fails, and once a day at most when a scheduled backup has not succeeded for more than three days. It stays silent about things that fix themselves, such as an unplugged drive.
 
 ## Without the app
 
