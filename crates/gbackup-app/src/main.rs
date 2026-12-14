@@ -796,6 +796,13 @@ fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
         .inner
 }
 
+/// The one button used down the left column: full width, icon then label,
+/// lit when it is the page being shown.
+fn side_button(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> egui::Response {
+    let fill = if selected { Color32::from_rgb(52, 60, 74) } else { Color32::from_rgb(38, 43, 54) };
+    ui.add(egui::Button::new(ic(icon, label)).fill(fill).corner_radius(8).min_size(egui::vec2(ui.available_width(), 34.0)))
+}
+
 fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(
         enabled,
@@ -1045,39 +1052,40 @@ impl App {
             self.load_info(&name, ctx);
         }
         ui.add_space(8.0);
-        if ui.button(ic(icon::PLUS, "New backup")).clicked() {
+        if side_button(ui, icon::PLUS, "New backup", false).clicked() {
             self.settings_open = false;
                 self.form = Some(new_plan_form(self.config.plans.is_empty()));
         }
 
+        // Footer: three buttons of the same kind as the rest of the column.
+        // (Laid out bottom-up, so the last one added sits highest.)
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                if self.config.settings.show_donate {
-                    let heart = ui.link(RichText::new(ic(icon::HEART, "Donate")).size(12.5)).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
-                    if heart.clicked() {
-                        ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
-                    }
-                    let mut hide = false;
-                    heart.context_menu(|ui| {
-                        if ui.button("Hide the Donate button").clicked() {
-                            hide = true;
-                            ui.close();
-                        }
-                    });
-                    if hide {
-                        self.config.settings.show_donate = false;
-                        self.save_settings();
-                    }
+            if self.config.settings.show_donate {
+                let heart = side_button(ui, icon::HEART, "Donate", false).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
+                if heart.clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
                 }
-                if ui.link(RichText::new(ic(icon::BUG, "Report a bug")).size(12.5)).on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.").clicked() {
-                    self.report_bug(ctx);
+                let mut hide = false;
+                heart.context_menu(|ui| {
+                    if ui.button("Hide the Donate button").clicked() {
+                        hide = true;
+                        ui.close();
+                    }
+                });
+                if hide {
+                    self.config.settings.show_donate = false;
+                    self.save_settings();
                 }
-            });
+            }
+            if side_button(ui, icon::BUG, "Report a bug", false)
+                .on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.")
+                .clicked()
+            {
+                self.report_bug(ctx);
+            }
             let selected = self.settings_open;
-            let button = egui::Button::new(ic(icon::GEAR, "Settings")).fill(if selected { Color32::from_rgb(38, 43, 54) } else { Color32::TRANSPARENT }).min_size(egui::vec2(ui.available_width(), 32.0));
-            if ui.add(button).clicked() {
+            if side_button(ui, icon::GEAR, "Settings", selected).clicked() {
                 self.settings_open = !selected;
                 if self.settings_open {
                     self.form = None;
@@ -2338,7 +2346,7 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let top = l.root.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Backup");
-                            if ui.link(top).clicked() {
+                            if ui.small_button(top).clicked() {
                                 go = Some(None);
                             }
                             let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches('/');
@@ -2346,7 +2354,7 @@ impl App {
                             for part in below.split('/').filter(|p| !p.is_empty()) {
                                 so_far = format!("{}/{}", so_far.trim_end_matches('/'), part);
                                 ui.label(RichText::new("/").color(DIM));
-                                if ui.link(part).clicked() {
+                                if ui.small_button(part).clicked() {
                                     go = Some(Some(so_far.clone()));
                                 }
                             }
@@ -2411,7 +2419,7 @@ fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, busy: bool) 
     egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
         for e in entries {
             if e.is_dir {
-                if ui.link(ic(icon::FOLDER, &e.name)).clicked() {
+                if ui.button(ic(icon::FOLDER, &e.name)).on_hover_text("Open this folder").clicked() {
                     acts.push(RowAct::Open(e.path.clone()));
                 }
             } else {

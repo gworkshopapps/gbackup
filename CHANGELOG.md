@@ -3,6 +3,7 @@
 ## 0.4.0
 
 - An AI assistant can now work with you on backups through `gbackup mcp`: set one up (it lists your connected drives and the filters), change its schedule, history and filters, read the log to explain a failure, reconnect a dropped share, and preview a clean-up. See the new guide.
+- Donate, Report a bug and Settings are proper buttons, as are folders in the file browser. No more link-style text.
 - The app uses the system's own interface font (SF Pro on macOS, Segoe UI on Windows), like the other GWorkshop apps.
 - Setting up a backup now saves its password before anything is made at the destination, so a failed setup can never leave a folder nobody can open.
 - The assistant never sees the recovery password. **Show recovery password** on the backup's page, and `gbackup plan recovery <name>` at a terminal, are for you.
