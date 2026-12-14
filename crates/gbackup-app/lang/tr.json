@@ -341,5 +341,7 @@
 "Got it": "Anladım",
 "Privacy policy": "Gizlilik politikası",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Bir şeyler ters gittiğinde GBackup, sorunu düzeltebilmemiz için hatanın metnini, sürümünü ve sisteminizi gönderir. Dosyalarınız, dosya adlarınız, klasör adlarınız, yollar veya parolalarınız asla gönderilmez. Her rapor ayrıca günlüğe de yazılır.",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "Raporlar yalnızca GBackup ekibine gider. Bunları kimseyle paylaşmayız ve verileri asla satmayız."
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Raporlar yalnızca GBackup ekibine gider. Bunları kimseyle paylaşmayız ve verileri asla satmayız.",
+"Yes, send problem reports": "Evet, sorun raporlarını gönder",
+"No, don't send": "Hayır, gönderme"
 }

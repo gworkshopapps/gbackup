@@ -341,5 +341,7 @@
 "Got it": "Rozumiem",
 "Privacy policy": "Polityka prywatności",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Gdy coś pójdzie nie tak, GBackup wysyła treść błędu, swoją wersję i Twój system, abyśmy mogli to naprawić. Nigdy Twoich plików, nazw plików, nazw folderów, ścieżek ani haseł. Każdy raport jest też zapisywany w dzienniku.",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "Raporty trafiają tylko do zespołu GBackup. Nie udostępniamy ich nikomu i nigdy nie sprzedajemy danych."
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Raporty trafiają tylko do zespołu GBackup. Nie udostępniamy ich nikomu i nigdy nie sprzedajemy danych.",
+"Yes, send problem reports": "Tak, wysyłaj raporty problemów",
+"No, don't send": "Nie, nie wysyłaj"
 }

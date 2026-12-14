@@ -341,5 +341,7 @@
 "Got it": "Begrepen",
 "Privacy policy": "Privacybeleid",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Als er iets misgaat, stuurt GBackup de tekst van de foutmelding, de versie en je systeem, zodat we het kunnen oplossen. Nooit je bestanden, bestandsnamen, mapnamen, paden of wachtwoorden. Elke melding wordt ook in het logboek geschreven.",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "Meldingen gaan alleen naar het GBackup-team. We delen ze met niemand en verkopen nooit gegevens."
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Meldingen gaan alleen naar het GBackup-team. We delen ze met niemand en verkopen nooit gegevens.",
+"Yes, send problem reports": "Ja, probleemmeldingen sturen",
+"No, don't send": "Nee, niet sturen"
 }

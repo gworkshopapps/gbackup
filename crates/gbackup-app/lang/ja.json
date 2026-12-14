@@ -341,5 +341,7 @@
 "Got it": "了解",
 "Privacy policy": "プライバシーポリシー",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "問題が起きたとき、GBackupはエラーの文面、バージョン、お使いのコンピューターとOSの種類を送信します。問題の修正に役立てるためです。ファイル、ファイル名、フォルダー名、パス、パスワードは送信しません。レポートはログにも記録されます。",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "レポートはGBackupチームにのみ送信されます。誰とも共有せず、データを販売することもありません。"
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "レポートはGBackupチームにのみ送信されます。誰とも共有せず、データを販売することもありません。",
+"Yes, send problem reports": "はい、問題レポートを送信する",
+"No, don't send": "いいえ、送信しない"
 }

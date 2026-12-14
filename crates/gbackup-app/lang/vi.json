@@ -341,5 +341,7 @@
 "Got it": "Đã hiểu",
 "Privacy policy": "Chính sách quyền riêng tư",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Khi có sự cố, GBackup gửi nội dung lỗi, phiên bản và hệ thống của bạn để chúng tôi có thể khắc phục. Không bao giờ gửi tệp, tên tệp, tên thư mục, đường dẫn hay mật khẩu của bạn. Mỗi báo cáo cũng được ghi vào nhật ký.",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "Báo cáo chỉ được gửi đến nhóm GBackup. Chúng tôi không chia sẻ với bất kỳ ai và không bao giờ bán dữ liệu."
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Báo cáo chỉ được gửi đến nhóm GBackup. Chúng tôi không chia sẻ với bất kỳ ai và không bao giờ bán dữ liệu.",
+"Yes, send problem reports": "Có, gửi báo cáo sự cố",
+"No, don't send": "Không, đừng gửi"
 }

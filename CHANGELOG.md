@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- The problem-reports notice now asks with two plain buttons, **Yes, send problem reports** and **No, don't send**, so opting out is one obvious press. The switch is also near the top of Settings.
+
 ## 0.6.0
 
 - Problem reports: when something goes wrong inside GBackup, it can send the error's wording, its version and your kind of system to the GBackup team, so faults get fixed quickly. The app tells you about it on first start and nothing is sent before that. Never file names, folder names, paths, backup names or passwords. One switch in Settings turns it off; `gbackup reports on|off|test` at a terminal. Every report is written to the log. See the new guide.

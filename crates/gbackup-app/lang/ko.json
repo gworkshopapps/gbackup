@@ -341,5 +341,7 @@
 "Got it": "확인",
 "Privacy policy": "개인정보 처리방침",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "문제가 생기면 GBackup이 오류 문구, 버전, 사용 중인 컴퓨터와 운영체제 종류를 보내요. 문제를 고치는 데 쓰기 위해서예요. 파일, 파일 이름, 폴더 이름, 경로, 비밀번호는 절대 보내지 않아요. 보고는 로그에도 기록돼요.",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "보고는 GBackup 팀에만 전달돼요. 누구와도 공유하지 않고, 데이터를 판매하지도 않아요."
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "보고는 GBackup 팀에만 전달돼요. 누구와도 공유하지 않고, 데이터를 판매하지도 않아요.",
+"Yes, send problem reports": "예, 문제 보고 보내기",
+"No, don't send": "아니요, 보내지 않기"
 }

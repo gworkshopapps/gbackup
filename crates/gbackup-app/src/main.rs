@@ -1134,30 +1134,36 @@ impl eframe::App for App {
 
         // Shown once, before any report can be sent: what is sent, and the switch.
         if !self.config.settings.reports_notice_seen {
-            let mut done = false;
+            // Some(true) = send, Some(false) = opted out. Both are plain buttons of the same weight.
+            let mut answer: Option<bool> = None;
             egui::Window::new(RichText::new(tr("Problem reports")).strong())
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                 .show(&ctx, |ui| {
-                    ui.set_width(470.0);
+                    ui.set_width(520.0);
                     ui.add_space(4.0);
                     ui.label(tr("To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system."));
                     ui.add_space(4.0);
                     ui.label(RichText::new(tr("Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.")).color(DIM));
                     ui.label(RichText::new(tr("Reports go only to the GBackup team. We share them with no one and never sell data.")).color(DIM));
-                    ui.add_space(10.0);
-                    ui.checkbox(&mut self.config.settings.problem_reports, tr("Send problem reports to the GBackup team"));
-                    ui.label(RichText::new(tr("You can change this at any time in Settings.")).color(DIM).small());
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        done = primary(ui, "Got it", true).clicked();
+                        if primary(ui, "Yes, send problem reports", true).clicked() {
+                            answer = Some(true);
+                        }
+                        if ui.add(egui::Button::new(ic(icon::PROHIBIT, "No, don't send")).min_size(egui::vec2(140.0, 36.0))).clicked() {
+                            answer = Some(false);
+                        }
                         if ui.add(egui::Button::new(ic(icon::SHIELD_CHECK, "Privacy policy")).min_size(egui::vec2(0.0, 36.0))).clicked() {
                             ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::report::PRIVACY_URL));
                         }
                     });
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("You can change this at any time in Settings.")).color(DIM).small());
                 });
-            if done {
+            if let Some(send) = answer {
+                self.config.settings.problem_reports = send;
                 self.config.settings.reports_notice_seen = true;
                 self.save_settings();
             }
@@ -1359,6 +1365,21 @@ impl App {
         });
         ui.add_space(6.0);
         card(ui, |ui| {
+            section(ui, &ic(icon::PAPER_PLANE_TILT, "Problem reports"));
+            option(
+                ui,
+                &mut self.config.settings.problem_reports,
+                "Send problem reports to the GBackup team",
+                "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.",
+            );
+            ui.label(RichText::new(tr("Reports go only to the GBackup team. We share them with no one and never sell data.")).color(DIM).small());
+            ui.add_space(4.0);
+            if ui.button(ic(icon::SHIELD_CHECK, "Privacy policy")).clicked() {
+                ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::report::PRIVACY_URL));
+            }
+        });
+        ui.add_space(6.0);
+        card(ui, |ui| {
             section(ui, &ic(icon::ARROWS_CLOCKWISE, "Automatic backups"));
             option(
                 ui,
@@ -1389,21 +1410,6 @@ impl App {
                 if mac { "Show the percentage on the Dock icon" } else { "Show progress on the taskbar icon" },
                 "A small number on the app's icon while a backup is running.",
             );
-        });
-        ui.add_space(6.0);
-        card(ui, |ui| {
-            section(ui, &ic(icon::PAPER_PLANE_TILT, "Problem reports"));
-            option(
-                ui,
-                &mut self.config.settings.problem_reports,
-                "Send problem reports to the GBackup team",
-                "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.",
-            );
-            ui.label(RichText::new(tr("Reports go only to the GBackup team. We share them with no one and never sell data.")).color(DIM).small());
-            ui.add_space(4.0);
-            if ui.button(ic(icon::SHIELD_CHECK, "Privacy policy")).clicked() {
-                ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::report::PRIVACY_URL));
-            }
         });
         ui.add_space(6.0);
         card(ui, |ui| {

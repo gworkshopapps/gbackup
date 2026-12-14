@@ -341,5 +341,7 @@
 "Got it": "Got it",
 "Privacy policy": "Privacy policy",
 "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.",
-"Reports go only to the GBackup team. We share them with no one and never sell data.": "Reports go only to the GBackup team. We share them with no one and never sell data."
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Reports go only to the GBackup team. We share them with no one and never sell data.",
+"Yes, send problem reports": "Yes, send problem reports",
+"No, don't send": "No, don't send"
 }

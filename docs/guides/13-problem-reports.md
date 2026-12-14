@@ -1,6 +1,6 @@
 # Problem reports and your privacy
 
-When something goes wrong inside GBackup, it can send a short report to the GBackup team so the fault gets fixed. You are told about this the first time you open the app, nothing is sent before that, and you can opt out with one switch, then or at any time.
+When something goes wrong inside GBackup, it can send a short report to the GBackup team so the fault gets fixed. The first time you open the app it asks, with two buttons: **Yes, send problem reports** or **No, don't send**. Nothing is sent before you answer, and you can change your mind at any time.
 
 ## What a report holds
 
