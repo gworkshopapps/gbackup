@@ -1,0 +1,48 @@
+#!/bin/zsh
+# Builds dist/GBackup.app from the release binaries.
+set -euo pipefail
+cd "${0:A:h}/.."
+cargo build --release -p gbackup -p gbackup-app
+APP=dist/GBackup.app
+rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
+cp target/release/gbackup-app "$APP/Contents/MacOS/GBackup"
+# The CLI lives outside MacOS/: the disk ignores letter case, so "gbackup"
+# there would overwrite the "GBackup" app binary.
+cp target/release/gbackup "$APP/Contents/Resources/bin/gbackup"
+ICONSET=$(mktemp -d)/GBackup.iconset; mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  cp "assets/icon-$s.png" "$ICONSET/icon_${s}x${s}.png"
+done
+cp assets/icon-32.png   "$ICONSET/icon_16x16@2x.png"
+cp assets/icon-64.png   "$ICONSET/icon_32x32@2x.png"
+cp assets/icon-256.png  "$ICONSET/icon_128x128@2x.png"
+cp assets/icon-512.png  "$ICONSET/icon_256x256@2x.png"
+cp assets/icon-1024.png "$ICONSET/icon_512x512@2x.png"
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/GBackup.icns"
+VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>GBackup</string>
+  <key>CFBundleDisplayName</key><string>GBackup</string>
+  <key>CFBundleIdentifier</key><string>io.gworkshop.gbackup</string>
+  <key>CFBundleExecutable</key><string>GBackup</string>
+  <key>CFBundleIconFile</key><string>GBackup</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict></plist>
+PLIST
+# Sign with a stable identity when one is available, so macOS remembers
+# "Always Allow" for the keychain across rebuilds. Falls back to ad-hoc.
+SIGN_ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}
+if [[ -n "$SIGN_ID" ]]; then
+  codesign --force --options runtime --timestamp -s "$SIGN_ID" "$APP/Contents/Resources/bin/gbackup"
+  codesign --force --options runtime --timestamp -s "$SIGN_ID" "$APP"
+else
+  codesign --force --deep -s - "$APP"
+fi
+echo "$APP"

@@ -1,7 +1,9 @@
 //! GBackup desktop app: a native window over the same engine the CLI uses.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::collections::BTreeMap;
+mod logo;
+
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -15,19 +17,50 @@ const CARD: Color32 = Color32::from_rgb(28, 32, 40);
 const LINE: Color32 = Color32::from_rgb(44, 50, 62);
 const TEXT: Color32 = Color32::from_rgb(228, 232, 240);
 const DIM: Color32 = Color32::from_rgb(138, 146, 162);
-const ACCENT: Color32 = Color32::from_rgb(52, 199, 148);
+const ACCENT: Color32 = Color32::from_rgb(64, 186, 255);
+const GOOD: Color32 = Color32::from_rgb(52, 199, 148);
 const WARN: Color32 = Color32::from_rgb(240, 180, 70);
 const BAD: Color32 = Color32::from_rgb(240, 98, 98);
 
+/// Put a short label (the running percentage) on the Dock icon, or clear it.
+#[cfg(target_os = "macos")]
+fn set_dock_badge(label: Option<&str>) {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::NSApplication;
+    use objc2_foundation::NSString;
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    let text = label.map(NSString::from_str);
+    app.dockTile().setBadgeLabel(text.as_deref());
+}
+
+#[cfg(not(target_os = "macos"))]
+fn set_dock_badge(_label: Option<&str>) {}
+
 fn main() -> eframe::Result {
+    // Only one copy of the app at a time: a second launch just exits.
+    let lock_path = gbackup_core::config::home_dir().map(|d| d.join("app.lock")).unwrap_or_else(|_| std::env::temp_dir().join("gbackup-app.lock"));
+    if let Some(parent) = lock_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let lock_file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).ok();
+    if let Some(file) = &lock_file {
+        if !fs4::fs_std::FileExt::try_lock_exclusive(file).unwrap_or(true) {
+            eprintln!("GBackup is already running.");
+            return Ok(());
+        }
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([980.0, 680.0])
-            .with_min_inner_size([760.0, 520.0])
+            .with_min_inner_size([820.0, 560.0])
+            .with_icon(egui::IconData { rgba: logo::render(256), width: 256, height: 256 })
             .with_title("GBackup"),
         ..Default::default()
     };
-    eframe::run_native("GBackup", options, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    let result = eframe::run_native("GBackup", options, Box::new(|cc| Ok(Box::new(App::new(cc)))));
+    drop(lock_file);
+    result
 }
 
 /// One operation in flight (or just finished).
@@ -44,6 +77,13 @@ struct Run {
     retry: Option<String>,
     log: Vec<String>,
     outcome: Option<Result<String, String>>,
+    /// Recent (time, bytes done) samples, for the live speed.
+    samples: VecDeque<(Instant, u64)>,
+    /// Bytes per second right now.
+    speed: f64,
+    /// Speed over time, for the graph.
+    speed_history: Vec<f32>,
+    last_history: Instant,
 }
 
 impl Run {
@@ -71,7 +111,10 @@ impl EventSink for Sink {
                         run.step = title;
                         run.done = 0;
                         run.total = None;
+                        run.bytes = false;
                         run.step_started = Instant::now();
+                        run.samples.clear();
+                        run.speed = 0.0;
                     }
                     Event::Progress { title, done, total, bytes } => {
                         run.step = title;
@@ -79,6 +122,26 @@ impl EventSink for Sink {
                         run.total = total;
                         run.bytes = bytes;
                         run.retry = None;
+                        if bytes {
+                            let now = Instant::now();
+                            run.samples.push_back((now, done));
+                            while run.samples.len() > 2 && now.duration_since(run.samples[0].0).as_secs_f64() > 4.0 {
+                                run.samples.pop_front();
+                            }
+                            if let (Some(first), Some(last)) = (run.samples.front(), run.samples.back()) {
+                                let dt = last.0.duration_since(first.0).as_secs_f64();
+                                if dt > 0.25 {
+                                    run.speed = last.1.saturating_sub(first.1) as f64 / dt;
+                                }
+                            }
+                            if now.duration_since(run.last_history).as_millis() >= 400 {
+                                run.last_history = now;
+                                run.speed_history.push(run.speed as f32);
+                                if run.speed_history.len() > 150 {
+                                    run.speed_history.remove(0);
+                                }
+                            }
+                        }
                     }
                     Event::Retrying { attempt, max_attempts, wait_secs, reason } => {
                         let msg = format!(
@@ -137,6 +200,11 @@ struct App {
     handled_finish: bool,
     tray: Option<tray_icon::TrayIcon>,
     tray_title: String,
+    tray_failed: bool,
+    dock_badge: String,
+    logo: egui::TextureHandle,
+    /// Plan to start backing up as soon as the window opens (`--backup <plan>`).
+    autostart: Option<String>,
 }
 
 impl App {
@@ -154,6 +222,17 @@ impl App {
             handled_finish: true,
             tray: None,
             tray_title: String::new(),
+            tray_failed: false,
+            dock_badge: String::new(),
+            logo: cc.egui_ctx.load_texture(
+                "logo",
+                egui::ColorImage::from_rgba_unmultiplied([160, 160], &logo::render(160)),
+                egui::TextureOptions::LINEAR,
+            ),
+            autostart: {
+                let args: Vec<String> = std::env::args().collect();
+                args.iter().position(|a| a == "--backup").and_then(|i| args.get(i + 1).cloned())
+            },
         };
         if let Some(name) = app.selected.clone() {
             app.load_info(&name, &cc.egui_ctx);
@@ -206,6 +285,10 @@ impl App {
                 retry: None,
                 log: Vec::new(),
                 outcome: None,
+                samples: VecDeque::new(),
+                speed: 0.0,
+                speed_history: Vec::new(),
+                last_history: Instant::now(),
             });
         }
         self.handled_finish = false;
@@ -241,25 +324,6 @@ impl App {
     }
 
     fn update_tray(&mut self) {
-        if self.tray.is_none() {
-            let size = 32u32;
-            let mut rgba = Vec::with_capacity((size * size * 4) as usize);
-            for y in 0..size {
-                for x in 0..size {
-                    let (dx, dy) = (x as f32 - 15.5, y as f32 - 15.5);
-                    let d = (dx * dx + dy * dy).sqrt();
-                    let inside = d < 13.0 && d > 7.0 || d < 3.5;
-                    rgba.extend_from_slice(&[0, 0, 0, if inside { 255 } else { 0 }]);
-                }
-            }
-            if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
-                self.tray = tray_icon::TrayIconBuilder::new()
-                    .with_icon_templated(icon)
-                    .with_tooltip("GBackup")
-                    .build()
-                    .ok();
-            }
-        }
         let title = match self.run.lock().ok().as_deref() {
             Some(Some(run)) if run.outcome.is_none() => match run.fraction() {
                 Some(f) => format!("{:.0}%", f * 100.0),
@@ -267,7 +331,36 @@ impl App {
             },
             _ => String::new(),
         };
-        if title != self.tray_title {
+
+        // Dock icon badge.
+        let badge = if self.config.settings.dock_progress { title.clone() } else { String::new() };
+        if badge != self.dock_badge {
+            set_dock_badge((!badge.is_empty()).then_some(badge.as_str()));
+            self.dock_badge = badge;
+        }
+
+        // Menu bar / tray icon.
+        if !self.config.settings.menu_bar_icon {
+            self.tray = None;
+            self.tray_title.clear();
+            return;
+        }
+        if self.tray.is_none() && !self.tray_failed {
+            let size = 44u32;
+            let rgba = logo::render_template(size);
+            if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
+                match tray_icon::TrayIconBuilder::new().with_icon_templated(icon).with_tooltip("GBackup").build() {
+                    Ok(t) => self.tray = Some(t),
+                    Err(e) => {
+                        if !self.tray_failed {
+                            eprintln!("tray: {e}");
+                        }
+                        self.tray_failed = true;
+                    }
+                }
+            }
+        }
+        if title != self.tray_title || (self.tray.is_some() && self.tray_title.is_empty() && !title.is_empty()) {
             if let Some(tray) = &self.tray {
                 tray.set_title((!title.is_empty()).then_some(title.as_str()));
                 let _ = tray.set_tooltip(Some(if title.is_empty() {
@@ -338,7 +431,7 @@ fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
         (Some(_), _) => ("Needs attention", BAD),
         (None, None) => ("Not backed up yet", WARN),
         (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => ("Backup is getting old", WARN),
-        _ => ("Protected", ACCENT),
+        _ => ("Protected", GOOD),
     }
 }
 
@@ -352,6 +445,12 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.update_tray();
+        if let Some(name) = self.autostart.take() {
+            if let Ok(plan) = self.config.plan(&name).cloned() {
+                self.selected = Some(name);
+                self.start_backup(&ctx, plan);
+            }
+        }
 
         // A run just finished: refresh what is on screen.
         let finished = self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_some())).unwrap_or(false);
@@ -366,7 +465,7 @@ impl eframe::App for App {
             }
         }
         if self.busy() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
 
         egui::Panel::left("plans")
@@ -402,7 +501,11 @@ impl eframe::App for App {
 impl App {
     fn sidebar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.add_space(22.0);
-        ui.label(RichText::new("GBackup").size(20.0).strong());
+        ui.horizontal(|ui| {
+            ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(40.0, 40.0)));
+            ui.label(RichText::new("GBackup").size(20.0).strong());
+        });
+        ui.add_space(6.0);
         ui.label(RichText::new("BACKUPS").size(11.0).color(DIM));
         ui.add_space(4.0);
         let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none()).map(|r| (r.plan.clone(), r.fraction())));
@@ -440,6 +543,27 @@ impl App {
         if ui.button("+  New backup").clicked() {
             self.form = Some(NewPlan { skip_build_files: true, ..Default::default() });
         }
+
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.add_space(6.0);
+            let before = (self.config.settings.menu_bar_icon, self.config.settings.dock_progress);
+            let (bar, dock) = if cfg!(target_os = "macos") {
+                ("Show in menu bar", "Percentage on Dock icon")
+            } else {
+                ("Show in system tray", "Progress on taskbar icon")
+            };
+            ui.checkbox(&mut self.config.settings.dock_progress, RichText::new(dock).size(12.5));
+            ui.checkbox(&mut self.config.settings.menu_bar_icon, RichText::new(bar).size(12.5));
+            ui.label(RichText::new("SETTINGS").size(11.0).color(DIM));
+            if before != (self.config.settings.menu_bar_icon, self.config.settings.dock_progress) {
+                // Re-read from disk first so plans changed by a running job are not overwritten.
+                if let Ok(mut fresh) = Config::load() {
+                    fresh.settings = self.config.settings.clone();
+                    let _ = fresh.save();
+                    self.tray_failed = false;
+                }
+            }
+        });
     }
 
     fn plan_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, plan: Plan) {
@@ -506,38 +630,16 @@ impl App {
         if let Ok(guard) = self.run.lock() {
             if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name) {
                 card(ui, |ui| match &run.outcome {
-                    None => {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&run.phase).strong());
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(RichText::new(format!("running {}", human::duration(run.started.elapsed().as_secs()))).color(DIM).small());
-                            });
-                        });
-                        let frac = run.fraction();
-                        let bar = egui::ProgressBar::new(frac.unwrap_or(0.0)).desired_height(18.0).fill(ACCENT).corner_radius(6).animate(frac.is_none());
-                        ui.add(match frac {
-                            Some(f) => bar.text(RichText::new(format!("{:.0}%", f * 100.0)).color(Color32::WHITE).strong()),
-                            None => bar,
-                        });
-                        let mut detail = run.step.clone();
-                        if let (true, Some(total)) = (run.bytes, run.total) {
-                            let secs = run.step_started.elapsed().as_secs_f64().max(0.5);
-                            let rate = run.done as f64 / secs;
-                            detail = format!("{}  ·  {} of {}  ·  {}/s", run.step, human::bytes(run.done), human::bytes(total), human::bytes(rate as u64));
-                            if rate > 1.0 && total > run.done {
-                                detail.push_str(&format!("  ·  about {} left", human::duration(((total - run.done) as f64 / rate) as u64)));
-                            }
-                        } else if let Some(total) = run.total {
-                            detail = format!("{}  ·  {} of {}", run.step, run.done, total);
-                        }
-                        ui.label(RichText::new(detail).color(DIM));
-                        if let Some(retry) = &run.retry {
-                            ui.label(RichText::new(retry).color(WARN));
-                        }
-                    }
+                    None => running_ui(ui, run),
                     Some(Ok(msg)) => {
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("✔").color(ACCENT).strong());
+                            let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                            ui.painter().circle_filled(rect.center(), 8.0, GOOD);
+                            let c = rect.center();
+                            ui.painter().line(
+                                vec![c + egui::vec2(-4.0, 0.0), c + egui::vec2(-1.0, 3.0), c + egui::vec2(4.5, -3.5)],
+                                egui::Stroke::new(2.0, BG),
+                            );
                             ui.label(msg);
                         });
                         dismiss = ui.small_button("Dismiss").clicked();
@@ -559,6 +661,46 @@ impl App {
         }
 
         let info = self.info.lock().ok().and_then(|m| m.get(&plan.name).cloned()).unwrap_or_default();
+
+        if !self.busy() || self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.plan != plan.name)).unwrap_or(false) {
+            let snaps = info.snapshots.clone().unwrap_or_default();
+            ui.columns(4, |cols| {
+                tile(
+                    &mut cols[0],
+                    "LAST SUCCESSFUL BACKUP",
+                    &human::ago(state.last_success_unix),
+                    &state.last_success_unix.map(human::date).unwrap_or_else(|| "Run the first backup".into()),
+                    color,
+                );
+                tile(
+                    &mut cols[1],
+                    "PROTECTED",
+                    &state.last_bytes_processed.map(human::bytes).unwrap_or_else(|| "nothing yet".into()),
+                    &state.last_files.map(|f| format!("{f} files")).unwrap_or_default(),
+                    ACCENT,
+                );
+                let fast = snaps.iter().filter(|s| s.fast_restore).count();
+                tile(
+                    &mut cols[2],
+                    "RESTORE POINTS",
+                    &snaps.len().to_string(),
+                    &if fast > 0 { format!("{fast} with fast restore") } else { "moments you can go back to".into() },
+                    ACCENT,
+                );
+                tile(
+                    &mut cols[3],
+                    "LAST VERIFIED",
+                    &human::ago(state.last_verified_unix),
+                    &state.last_verified_unix.map(human::date).unwrap_or_else(|| "Press Verify to prove it".into()),
+                    if state.last_verified_unix.is_some() { GOOD } else { WARN },
+                );
+            });
+            ui.add_space(6.0);
+            if snaps.len() > 1 {
+                card(ui, |ui| history_chart(ui, &snaps));
+                ui.add_space(6.0);
+            }
+        }
 
         card(ui, |ui| {
             egui::Grid::new("details").num_columns(2).spacing([24.0, 9.0]).show(ui, |ui| {
@@ -626,7 +768,7 @@ impl App {
                             ui.label(RichText::new(s.files.map(|f| format!("{f} files")).unwrap_or_default()).color(DIM));
                             ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
                             if s.fast_restore {
-                                ui.label(RichText::new("⚡ fast restore").color(ACCENT).small());
+                                ui.label(RichText::new("fast restore").color(GOOD).small());
                             } else {
                                 ui.label(RichText::new("download").color(DIM).small());
                             }
@@ -816,6 +958,184 @@ impl App {
                     *r = Some((plan.name.clone(), password));
                 }
                 Ok("Ready. Press Back Up Now to make the first backup.".into())
+            });
+        }
+    }
+}
+
+/// A headline number with a coloured marker.
+fn tile(ui: &mut egui::Ui, label: &str, big: &str, small: &str, color: Color32) {
+    let resp = egui::Frame::new()
+        .fill(CARD)
+        .stroke(egui::Stroke::new(1.0, LINE))
+        .corner_radius(10)
+        .inner_margin(egui::Margin { left: 18, right: 12, top: 12, bottom: 12 })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_min_height(74.0);
+            ui.spacing_mut().item_spacing.y = 3.0;
+            ui.label(RichText::new(label).size(10.5).color(DIM));
+            ui.label(RichText::new(big).size(22.0).strong());
+            ui.label(RichText::new(small).size(12.0).color(DIM));
+        });
+    let r = resp.response.rect;
+    ui.painter().rect_filled(
+        egui::Rect::from_min_max(r.left_top() + egui::vec2(6.0, 12.0), r.left_bottom() + egui::vec2(10.0, -12.0)),
+        2.0,
+        color,
+    );
+}
+
+/// Ring gauge with the percentage in the middle (or a sweeping arc while the size is unknown).
+fn gauge(ui: &mut egui::Ui, fraction: Option<f32>, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let painter = ui.painter();
+    let (c, r) = (rect.center(), size / 2.0 - 9.0);
+    painter.circle_stroke(c, r, egui::Stroke::new(10.0, Color32::from_rgb(40, 46, 58)));
+    let arc = |from: f32, to: f32, stroke: egui::Stroke| {
+        let n = (((to - from).abs() * 40.0) as usize).max(2);
+        let pts: Vec<egui::Pos2> = (0..=n)
+            .map(|i| {
+                let a = from + (to - from) * i as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
+                c + egui::vec2(a.cos(), a.sin()) * r
+            })
+            .collect();
+        painter.add(egui::Shape::line(pts, stroke));
+    };
+    let tau = std::f32::consts::TAU;
+    match fraction {
+        Some(f) => {
+            if f > 0.0 {
+                arc(0.0, tau * f, egui::Stroke::new(16.0, ACCENT.gamma_multiply(0.22)));
+                arc(0.0, tau * f, egui::Stroke::new(10.0, ACCENT));
+                let a = tau * f - std::f32::consts::FRAC_PI_2;
+                painter.circle_filled(c + egui::vec2(a.cos(), a.sin()) * r, 7.0, Color32::WHITE);
+            }
+            painter.text(
+                c + egui::vec2(0.0, -4.0),
+                egui::Align2::CENTER_CENTER,
+                format!("{:.0}%", f * 100.0),
+                egui::FontId::proportional(size * 0.27),
+                TEXT,
+            );
+            painter.text(c + egui::vec2(0.0, size * 0.19), egui::Align2::CENTER_CENTER, "complete", egui::FontId::proportional(12.0), DIM);
+        }
+        None => {
+            let t = ui.input(|i| i.time) as f32 * 2.4;
+            arc(t, t + 1.5, egui::Stroke::new(10.0, ACCENT));
+            painter.text(c, egui::Align2::CENTER_CENTER, "working", egui::FontId::proportional(14.0), DIM);
+        }
+    }
+}
+
+/// Filled line graph of recent speed.
+fn sparkline(ui: &mut egui::Ui, values: &[f32], height: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6.0, Color32::from_rgb(20, 23, 29));
+    for i in 1..4 {
+        let y = rect.top() + rect.height() * i as f32 / 4.0;
+        painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, Color32::from_rgb(30, 35, 44)));
+    }
+    if values.len() < 2 {
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, "measuring speed", egui::FontId::proportional(12.0), DIM);
+        return;
+    }
+    let max = values.iter().cloned().fold(1.0f32, f32::max) * 1.15;
+    let n = values.len();
+    let pts: Vec<egui::Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| egui::pos2(rect.left() + rect.width() * i as f32 / (n - 1) as f32, rect.bottom() - 3.0 - (rect.height() - 8.0) * (v / max)))
+        .collect();
+    for w in pts.windows(2) {
+        painter.add(egui::Shape::convex_polygon(
+            vec![w[0], w[1], egui::pos2(w[1].x, rect.bottom()), egui::pos2(w[0].x, rect.bottom())],
+            ACCENT.gamma_multiply(0.16),
+            egui::Stroke::NONE,
+        ));
+    }
+    painter.add(egui::Shape::line(pts.clone(), egui::Stroke::new(2.0, ACCENT)));
+    if let Some(last) = pts.last() {
+        painter.circle_filled(*last, 4.0, Color32::WHITE);
+    }
+}
+
+fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(label).size(10.5).color(DIM));
+        ui.label(RichText::new(value).size(15.0).strong());
+    });
+    ui.add_space(14.0);
+}
+
+/// The live view of a running backup, restore or verify.
+fn running_ui(ui: &mut egui::Ui, run: &Run) {
+    let frac = run.fraction();
+    ui.horizontal(|ui| {
+        gauge(ui, frac, 150.0);
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&run.phase).size(16.0).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(&run.step).color(DIM).small());
+                });
+            });
+            ui.horizontal(|ui| {
+                if run.bytes {
+                    ui.label(RichText::new(format!("{}/s", human::bytes(run.speed as u64))).size(30.0).strong().color(ACCENT));
+                    ui.label(RichText::new("current speed").color(DIM));
+                } else {
+                    ui.label(RichText::new(&run.step).size(22.0).strong());
+                }
+            });
+            sparkline(ui, &run.speed_history, 48.0);
+            ui.horizontal(|ui| {
+                if let (true, Some(total)) = (run.bytes, run.total) {
+                    stat(ui, "DONE", &format!("{} of {}", human::bytes(run.done), human::bytes(total)));
+                    let left = if run.speed > 1.0 && total > run.done {
+                        format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
+                    } else {
+                        "working it out".into()
+                    };
+                    stat(ui, "TIME LEFT", &left);
+                } else if let Some(total) = run.total {
+                    stat(ui, "DONE", &format!("{} of {}", run.done, total));
+                }
+                stat(ui, "RUNNING FOR", &human::duration(run.started.elapsed().as_secs()));
+            });
+        });
+    });
+    if let Some(retry) = &run.retry {
+        ui.label(RichText::new(retry).color(WARN));
+    }
+}
+
+/// Bars of new data added by each recent backup.
+fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Backup history").strong());
+        ui.label(RichText::new("new data sent each time").color(DIM).small());
+    });
+    let recent: Vec<&SnapshotInfo> = snaps.iter().rev().take(40).rev().collect();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.0), egui::Sense::hover());
+    let max = recent.iter().filter_map(|s| s.bytes_added).max().unwrap_or(1).max(1) as f32;
+    let slot = (rect.width() / recent.len().max(12) as f32).min(34.0);
+    let hover = ui.input(|i| i.pointer.hover_pos());
+    for (i, s) in recent.iter().enumerate() {
+        let added = s.bytes_added.unwrap_or(0) as f32;
+        // Square-root scale keeps small backups visible next to a big first one.
+        let h = 6.0 + (rect.height() - 8.0) * (added / max).sqrt();
+        let x = rect.left() + slot * i as f32;
+        let bar = egui::Rect::from_min_max(egui::pos2(x + 3.0, rect.bottom() - h), egui::pos2(x + slot - 3.0, rect.bottom()));
+        let hot = hover.is_some_and(|p| p.x >= x && p.x < x + slot && rect.contains(p));
+        ui.painter().rect_filled(bar, 3.0, if hot { Color32::WHITE } else if s.fast_restore { GOOD } else { ACCENT });
+        if hot {
+            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("gbackup-history"), egui::PopupAnchor::Pointer).show(|ui| {
+                ui.label(human::date(s.time_unix));
+                ui.label(format!("{} new data", human::bytes(s.bytes_added.unwrap_or(0))));
             });
         }
     }

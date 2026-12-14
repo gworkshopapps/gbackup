@@ -396,6 +396,8 @@ pub struct SnapshotInfo {
     pub paths: Vec<String>,
     pub files: Option<u64>,
     pub bytes: Option<u64>,
+    /// New data this backup added to the destination, after compression.
+    pub bytes_added: Option<u64>,
     /// True when this point in time is also in the local fast-restore copy.
     pub fast_restore: bool,
 }
@@ -455,6 +457,7 @@ pub fn list_snapshots(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) ->
                 paths: s.paths.iter().cloned().collect(),
                 files: s.summary.as_ref().map(|x| x.total_files_processed),
                 bytes: s.summary.as_ref().map(|x| x.total_bytes_processed),
+                bytes_added: s.summary.as_ref().map(|x| x.data_added_packed),
                 fast_restore: run_tag_of(s).is_some_and(|t| local.contains(&t)),
             }
         })

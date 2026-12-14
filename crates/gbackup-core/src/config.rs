@@ -96,8 +96,27 @@ pub struct PlanState {
     pub in_progress: bool,
 }
 
+/// App-wide preferences.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    /// Show GBackup (and the running percentage) in the menu bar / system tray.
+    #[serde(default = "default_true")]
+    pub menu_bar_icon: bool,
+    /// Show the running percentage on the Dock / taskbar icon.
+    #[serde(default = "default_true")]
+    pub dock_progress: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { menu_bar_icon: true, dock_progress: true }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Config {
+    #[serde(default)]
+    pub settings: Settings,
     #[serde(default, rename = "plan")]
     pub plans: Vec<Plan>,
     #[serde(skip)]
