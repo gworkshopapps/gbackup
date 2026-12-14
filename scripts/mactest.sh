@@ -44,6 +44,27 @@ check 'resume sent only the missing part' '[ $ADDED -lt 450000000 ] && [ $ADDED 
 $G -q restore big --to $T/bigout >/dev/null; check 'resumed backup restores identical' 'diff -r $T/big $T/bigout >/dev/null'
 $G -q check big --full >/dev/null; check 'resumed backup verifies' '[ $? = 0 ]'
 
+# Filters: ready-made ones and the user's own.
+mkdir -p $T/fsrc/Applications/Tool.app/Contents $T/fsrc/Library/Caches/x $T/fsrc/Work "$T/fsrc/Old Stuff"
+echo app > $T/fsrc/Applications/Tool.app/Contents/bin; echo c > $T/fsrc/Library/Caches/x/blob; echo junk > $T/fsrc/.DS_Store
+echo lock > "$T/fsrc/Work/~\$report.docx"; echo part > $T/fsrc/Work/movie.crdownload; echo real > $T/fsrc/Work/report.docx
+echo art > $T/fsrc/Work/poster.psd; echo old > "$T/fsrc/Old Stuff/a.txt"; echo vid > $T/fsrc/Work/clip.mp4
+$G plan add filt -s $T/fsrc --to $T/frepo --exclude '*.psd' --exclude 'Old Stuff' >/dev/null
+$G -q backup filt >/dev/null; $G -q restore filt --to $T/fout >/dev/null
+check 'real work is kept' '[ "$(cat $T/fout/Work/report.docx)" = real ] && [ -e $T/fout/Work/clip.mp4 ]'
+check 'installed software is left out' '[ ! -e $T/fout/Applications/Tool.app ]'
+check 'system clutter and caches are left out' '[ ! -e $T/fout/.DS_Store ] && [ ! -e $T/fout/Library/Caches ]'
+check 'lock files and unfinished downloads are left out' '[ ! -e "$T/fout/Work/~\$report.docx" ] && [ ! -e $T/fout/Work/movie.crdownload ]'
+check 'own patterns are left out' '[ ! -e $T/fout/Work/poster.psd ] && [ ! -e "$T/fout/Old Stuff" ]'
+$G -q plan filter filt --on videos --off apps --unskip '*.psd' >/dev/null
+$G -q backup filt >/dev/null; $G -q restore filt --to $T/fout2 >/dev/null
+check 'switching filters changes the next backup' '[ ! -e $T/fout2/Work/clip.mp4 ] && [ -e $T/fout2/Applications/Tool.app/Contents/bin ] && [ -e $T/fout2/Work/poster.psd ]'
+$G plan add nofilt -s $T/fsrc --to $T/frepo2 --no-filters --keep-build-files >/dev/null
+$G -q backup nofilt >/dev/null; $G -q restore nofilt --to $T/fout3 >/dev/null
+check 'no filters keeps everything' 'diff -r $T/fsrc $T/fout3 >/dev/null'
+check 'the log records what happened' '$G logs -n 400 | grep -q "\[filt\] backup to .* finished" && $G logs -n 400 | grep -q "\[docs\] restore of"'
+check 'the log never holds the password' '! grep -rq "test-pass-123" $GBACKUP_HOME/logs'
+
 mkdir -p $T/hist; echo one > $T/hist/a.txt
 $G plan add hist -s $T/hist --to $T/histrepo --keep all >/dev/null
 for d in $(seq 40 -1 1); do GBACKUP_TEST_SNAPSHOT_TIME="$(date -u -v-${d}d +%Y-%m-%dT12:00:00Z)[UTC]" $G -q backup hist >/dev/null 2>&1; done

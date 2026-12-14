@@ -19,6 +19,9 @@ pub struct Plan {
     /// Where backups go. A folder path, or a backend address such as
     /// `opendal:s3`, `rest:https://host/repo`, `rclone:remote:path`.
     pub destination: String,
+    /// Ready-made filters from the library that are switched on (see `filters`).
+    #[serde(default)]
+    pub filters: Vec<String>,
     /// Extra backend settings (bucket, region, endpoint, ...).
     #[serde(default)]
     pub destination_options: BTreeMap<String, String>,
@@ -167,6 +170,9 @@ pub struct Settings {
     /// Show a system notification when an automatic backup fails or goes overdue.
     #[serde(default = "default_true")]
     pub notify_on_problems: bool,
+    /// Show the Donate link. People can hide it.
+    #[serde(default = "default_true")]
+    pub show_donate: bool,
     /// Automatic backups wait for power when the battery is low.
     #[serde(default = "default_true")]
     pub wait_on_low_battery: bool,
@@ -174,7 +180,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, wait_on_low_battery: true }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, show_donate: true, wait_on_low_battery: true }
     }
 }
 

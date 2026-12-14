@@ -213,6 +213,18 @@ struct NewPlan {
     preview: Arc<Mutex<Option<Result<space::FastRestorePreview, String>>>>,
     /// Recovery password, asked for only when the destination already holds a backup.
     existing_password: String,
+    /// Which page of the walkthrough is showing.
+    step: usize,
+    /// True for the very first backup: the walkthrough opens with a welcome page.
+    first_run: bool,
+    filters: Vec<String>,
+    excludes: Vec<String>,
+    new_exclude: String,
+    schedule: Schedule,
+    retention: Retention,
+    /// Drives and shares connected right now, looked up when the walkthrough opens.
+    places: Vec<space::Place>,
+    suggested: Vec<(String, PathBuf)>,
     error: Option<String>,
 }
 
@@ -223,6 +235,10 @@ struct App {
     info: Arc<Mutex<BTreeMap<String, Info>>>,
     form: Option<NewPlan>,
     browser: Option<Browser>,
+    /// Editing what an existing backup leaves out: (plan, build files, filters, own patterns, text box).
+    filter_edit: Option<(String, bool, Vec<String>, Vec<String>, String)>,
+    /// A short confirmation shown in the sidebar (e.g. after copying report details).
+    toast: Option<(String, Instant)>,
     /// When each plan was last reported overdue, so it is said once a day at most.
     overdue_notified: BTreeMap<String, Instant>,
     /// Shown once after creating a plan.
@@ -245,6 +261,111 @@ struct App {
     autobrowse: Option<String>,
 }
 
+const DONATE_URL: &str = "https://gbackupapp.com/donate/";
+const SUPPORT_URL: &str = "https://gworkshop.app/support/";
+
+fn new_plan_form(first_run: bool) -> NewPlan {
+    NewPlan {
+        skip_build_files: true,
+        step: if first_run { 0 } else { 1 },
+        first_run,
+        filters: gbackup_core::filters::recommended(),
+        schedule: Schedule::Daily { hour: 12, minute: 0 },
+        retention: Retention::Smart,
+        places: space::connected_places(),
+        suggested: space::suggested_folders(),
+        ..Default::default()
+    }
+}
+
+/// Open a file or folder in the system's own viewer.
+fn open_in_system(path: &std::path::Path) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(program).arg(path).spawn();
+}
+
+/// What to paste into a bug report: version, system and the recent log, with
+/// the home folder's name taken out.
+fn diagnostics() -> String {
+    let mut text = format!("{}\n\nRecent activity:\n", gbackup_core::logfile::system_line());
+    for line in gbackup_core::logfile::tail(80) {
+        text.push_str(&line);
+        text.push('\n');
+    }
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home = home.to_string_lossy().into_owned();
+        if home.len() > 3 {
+            text = text.replace(&home, "~");
+        }
+    }
+    text
+}
+
+/// The tick boxes for what a backup leaves out. Shared by the walkthrough and
+/// by "Change" on an existing backup.
+fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<String>, excludes: &mut Vec<String>, new_exclude: &mut String) {
+    let mut toggle = |ui: &mut egui::Ui, on: &mut bool, name: &str, what: &str, examples: &str| {
+        ui.checkbox(on, RichText::new(name).strong());
+        ui.indent(name, |ui| {
+            ui.label(RichText::new(what).color(DIM));
+            ui.label(RichText::new(format!("For example: {examples}")).color(DIM).small());
+        });
+        ui.add_space(2.0);
+    };
+    for f in gbackup_core::filters::LIBRARY {
+        let mut on = filters.iter().any(|x| x == f.id);
+        let before = on;
+        toggle(ui, &mut on, f.name, f.description, f.examples());
+        if on != before {
+            if on {
+                filters.push(f.id.to_string());
+            } else {
+                filters.retain(|x| x != f.id);
+            }
+        }
+    }
+    toggle(
+        ui,
+        skip_build,
+        "Developer build files",
+        "Dependency folders and compiler output that tools rebuild. Your source code is always kept.",
+        "node_modules, Rust target folders, Python virtual environments",
+    );
+    ui.separator();
+    ui.label(RichText::new("Your own").strong());
+    ui.label(RichText::new("Type a folder or file name, or a file type like *.psd, and press Add.").color(DIM).small());
+    let mut remove = None;
+    for (i, pattern) in excludes.iter().enumerate() {
+        ui.horizontal(|ui| {
+            ui.label(pattern.trim_start_matches("**/"));
+            if ui.small_button("Remove").clicked() {
+                remove = Some(i);
+            }
+        });
+    }
+    if let Some(i) = remove {
+        excludes.remove(i);
+    }
+    ui.horizontal(|ui| {
+        let field = ui.add(egui::TextEdit::singleline(new_exclude).desired_width(260.0).hint_text("Old Stuff   or   *.psd"));
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if ui.button("Add").clicked() || enter {
+            if let Some(p) = gbackup_core::filters::normalize(new_exclude) {
+                if !excludes.contains(&p) {
+                    excludes.push(p);
+                }
+            }
+            new_exclude.clear();
+        }
+    });
+}
+
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
         style(&cc.egui_ctx);
@@ -257,6 +378,8 @@ impl App {
             info: Arc::new(Mutex::new(BTreeMap::new())),
             form: None,
             browser: None,
+            filter_edit: None,
+            toast: None,
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
             handled_finish: true,
@@ -285,6 +408,26 @@ impl App {
         };
         if let Some(name) = app.selected.clone() {
             app.load_info(&name, &cc.egui_ctx);
+        }
+        // Nothing set up yet: open straight into the walkthrough.
+        let mut app = app;
+        if app.config.plans.is_empty() {
+            app.form = Some(new_plan_form(true));
+        }
+        // `--walkthrough <page>` opens the walkthrough at a page with sample
+        // answers filled in. Used for screenshots and the manual.
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(page) = args.iter().position(|a| a == "--walkthrough").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<usize>().ok()) {
+            let mut form = new_plan_form(true);
+            form.step = page.min(5);
+            form.name = "documents".into();
+            form.sources = form.suggested.iter().take(2).map(|(_, p)| p.clone()).collect();
+            form.destination = form
+                .places
+                .first()
+                .map(|p| p.path.join("GBackup").join("documents").display().to_string())
+                .unwrap_or_else(|| "/Volumes/Backup Drive/GBackup/documents".into());
+            app.form = Some(form);
         }
         app
     }
@@ -752,6 +895,8 @@ impl eframe::App for App {
                         self.form_ui(ui, &ctx);
                     } else if self.browser.is_some() {
                         self.browser_ui(ui, &ctx);
+                    } else if self.filter_edit.is_some() {
+                        self.filter_edit_ui(ui);
                     } else if let Some(plan) = self.selected.clone().and_then(|n| self.config.plan(&n).ok().cloned()) {
                         self.plan_ui(ui, &ctx, plan);
                     } else {
@@ -761,7 +906,7 @@ impl eframe::App for App {
                             ui.label(RichText::new("Pick the folders you care about and where to keep the copy.").color(DIM));
                             ui.add_space(12.0);
                             if primary(ui, "Set up a backup", true).clicked() {
-                                self.form = Some(NewPlan { skip_build_files: true, ..Default::default() });
+                                self.form = Some(new_plan_form(self.config.plans.is_empty()));
                             }
                         });
                     }
@@ -809,12 +954,13 @@ impl App {
         if let Some(name) = pick {
             self.form = None;
             self.browser = None;
+            self.filter_edit = None;
             self.selected = Some(name.clone());
             self.load_info(&name, ctx);
         }
         ui.add_space(8.0);
         if ui.button("+  New backup").clicked() {
-            self.form = Some(NewPlan { skip_build_files: true, ..Default::default() });
+            self.form = Some(new_plan_form(self.config.plans.is_empty()));
         }
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
@@ -824,23 +970,62 @@ impl App {
                 self.config.settings.dock_progress,
                 self.config.settings.wait_on_low_battery,
                 self.config.settings.notify_on_problems,
+                self.config.settings.show_donate,
             );
             let (bar, dock) = if cfg!(target_os = "macos") {
                 ("Show in menu bar", "Percentage on Dock icon")
             } else {
                 ("Show in system tray", "Progress on taskbar icon")
             };
+            if !self.config.settings.show_donate {
+                ui.checkbox(&mut self.config.settings.show_donate, RichText::new("Show the Donate link").size(12.5));
+            }
             ui.checkbox(&mut self.config.settings.notify_on_problems, RichText::new("Tell me when a backup fails").size(12.5));
             ui.checkbox(&mut self.config.settings.wait_on_low_battery, RichText::new("Wait for power on low battery").size(12.5));
             ui.checkbox(&mut self.config.settings.dock_progress, RichText::new(dock).size(12.5));
             ui.checkbox(&mut self.config.settings.menu_bar_icon, RichText::new(bar).size(12.5));
             ui.label(RichText::new("SETTINGS").size(11.0).color(DIM));
+            ui.add_space(6.0);
+            if let Some((text, at)) = &self.toast {
+                if at.elapsed().as_secs() < 8 {
+                    ui.label(RichText::new(text).size(12.0).color(GOOD));
+                }
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                if self.config.settings.show_donate {
+                    let heart = ui.link(RichText::new("♥ Donate").size(12.5)).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
+                    if heart.clicked() {
+                        ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
+                    }
+                    heart.context_menu(|ui| {
+                        if ui.button("Hide the Donate button").clicked() {
+                            self.config.settings.show_donate = false;
+                            ui.close();
+                        }
+                    });
+                }
+                if ui.link(RichText::new("Report a bug").size(12.5)).on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.").clicked() {
+                    ctx.copy_text(diagnostics());
+                    ctx.open_url(egui::OpenUrl::new_tab(SUPPORT_URL));
+                    self.toast = Some(("Details copied. Paste them into the report.".into(), Instant::now()));
+                }
+                if ui.link(RichText::new("Open log").size(12.5)).on_hover_text("A plain-text record of what GBackup did and what went wrong.").clicked() {
+                    if let Some(path) = gbackup_core::logfile::path() {
+                        if !path.exists() {
+                            gbackup_core::logfile::write("log opened");
+                        }
+                        open_in_system(&path);
+                    }
+                }
+            });
             if before
                 != (
                     self.config.settings.menu_bar_icon,
                     self.config.settings.dock_progress,
                     self.config.settings.wait_on_low_battery,
                     self.config.settings.notify_on_problems,
+                    self.config.settings.show_donate,
                 )
             {
                 // Re-read from disk first so plans changed by a running job are not overwritten.
@@ -904,6 +1089,7 @@ impl App {
         }
         ui.add_space(10.0);
 
+        let mut start_first = false;
         // Recovery password, shown once after setup.
         let recovery = self.recovery.lock().ok().and_then(|r| r.clone()).filter(|(p, _)| p == &plan.name);
         if let Some((_, password)) = recovery {
@@ -915,14 +1101,22 @@ impl App {
                     if ui.button("Copy").clicked() {
                         ctx.copy_text(password.clone());
                     }
-                    if ui.button("I saved it").clicked() {
+                    let first = state.last_success_unix.is_none();
+                    if ui.button(if first { "I saved it. Start the first backup" } else { "I saved it" }).clicked() {
                         if let Ok(mut r) = self.recovery.lock() {
                             *r = None;
                         }
+                        start_first = first;
                     }
                 });
             });
             ui.add_space(6.0);
+        }
+        if start_first && !self.busy() {
+            if let Ok(mut guard) = self.run.lock() {
+                *guard = None;
+            }
+            self.start_backup(ctx, plan.clone(), false);
         }
 
         // Live progress / last result.
@@ -1092,11 +1286,25 @@ impl App {
                     }
                 });
                 ui.end_row();
-                row(ui, "Build files", if plan.skip_build_files {
-                    "Skipped (dependencies, compiler output, caches). Source code is kept."
-                } else {
-                    "Included"
+                ui.label(RichText::new("Left out").color(DIM));
+                ui.horizontal_wrapped(|ui| {
+                    let mut names: Vec<String> = gbackup_core::filters::LIBRARY
+                        .iter()
+                        .filter(|f| plan.filters.iter().any(|x| x == f.id))
+                        .map(|f| f.name.to_string())
+                        .collect();
+                    if plan.skip_build_files {
+                        names.push("Developer build files".into());
+                    }
+                    if !plan.excludes.is_empty() {
+                        names.push(format!("{} of your own", plan.excludes.len()));
+                    }
+                    ui.label(if names.is_empty() { "Nothing: everything in the folder is backed up".to_string() } else { names.join(", ") });
+                    if ui.small_button("Change…").clicked() {
+                        self.filter_edit = Some((plan.name.clone(), plan.skip_build_files, plan.filters.clone(), plan.excludes.clone(), String::new()));
+                    }
                 });
+                ui.end_row();
                 match &plan.fast_restore {
                     Some(path) => {
                         let mut s = format!("On, at {}", path.display());
@@ -1196,135 +1404,341 @@ impl App {
         }
     }
 
+    /// The walkthrough for setting up a backup: one decision per page.
     fn form_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let busy = self.busy();
+        let existing_names: Vec<String> = self.config.plans.iter().map(|p| p.name.clone()).collect();
         let Some(form) = self.form.as_mut() else { return };
         let mut cancel = false;
         let mut create = false;
+        const PAGES: [&str; 5] = ["What to protect", "What to leave out", "Where to keep it", "How often", "Check and create"];
 
-        ui.heading("New backup");
-        ui.label(RichText::new("Three choices: what to protect, where the copy lives, and whether to keep a fast local copy.").color(DIM));
-        ui.add_space(8.0);
-
-        card(ui, |ui| {
-            ui.label(RichText::new("1.  What to back up").strong());
-            for p in &form.sources {
-                ui.label(p.display().to_string());
-            }
-            ui.horizontal(|ui| {
-                if ui.button("Add folder…").clicked() {
-                    if let Some(dirs) = rfd::FileDialog::new().pick_folders() {
-                        for d in dirs {
-                            if !form.sources.contains(&d) {
-                                form.sources.push(d);
-                            }
-                        }
-                        if form.name.is_empty() {
-                            if let Some(n) = form.sources.first().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
-                                form.name = n.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
-                            }
-                        }
-                    }
-                }
-                if !form.sources.is_empty() && ui.button("Clear").clicked() {
-                    form.sources.clear();
-                }
+        if form.step == 0 {
+            ui.add_space(40.0);
+            ui.vertical_centered(|ui| {
+                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(96.0, 96.0)));
+                ui.add_space(10.0);
+                ui.heading("Welcome to GBackup");
+                ui.label(RichText::new("Let's set up your first backup. It takes about two minutes.").color(DIM));
+                ui.add_space(18.0);
             });
-            ui.checkbox(&mut form.skip_build_files, "Skip files that can be re-created (dependencies, compiler output, caches)");
-            ui.horizontal(|ui| {
-                ui.label(RichText::new("Name").color(DIM));
-                ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(240.0).hint_text("documents"));
-            });
-        });
-        ui.add_space(6.0);
-
-        card(ui, |ui| {
-            ui.label(RichText::new("2.  Where the backup goes").strong());
-            ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut form.destination).desired_width(430.0).hint_text("A folder on a drive or NAS"));
-                if ui.button("Choose…").clicked() {
-                    if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                        let sub = if form.name.is_empty() { "backup".to_string() } else { form.name.clone() };
-                        form.destination = d.join("GBackup").join(sub).display().to_string();
-                    }
-                }
-            });
-            let holds_backup = !form.destination.is_empty() && std::path::Path::new(&form.destination).join("config").is_file();
-            if holds_backup {
-                ui.label(RichText::new("This folder already holds a backup. Enter its recovery password to connect to it. Nothing in it will be erased.").color(WARN));
-                ui.add(egui::TextEdit::singleline(&mut form.existing_password).password(true).desired_width(430.0).hint_text("Recovery password"));
-            } else {
-                form.existing_password.clear();
-            }
-            ui.label(RichText::new("The backup is encrypted. Only someone with the recovery password can read it.").color(DIM).small());
-            egui::CollapsingHeader::new(RichText::new("Not sure where? A short guide").color(ACCENT)).show(ui, |ui| {
+            card(ui, |ui| {
                 for (title, body) in [
-                    ("An external drive", "The simplest choice. Plug in a USB drive with more free space than your folders use, then press Choose and pick it. Leave it plugged in, or plug it in now and then: GBackup starts by itself when it sees the drive."),
-                    ("A NAS (Synology, QNAP…)", "Connect to the NAS share first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Then press Choose and pick it. Good for laptops: backups wait while you are away and start when the share is connected again."),
-                    ("Somewhere outside your home", "A drive at home is lost with the computer in a fire or theft. For the things you could never replace, add a second backup that lives elsewhere: a drive kept at work, a NAS at a relative's house, or cloud storage."),
+                    ("You choose the folders", "Documents, photos, projects: whatever you could not replace."),
+                    ("You choose where the copy lives", "An external drive or a network storage box. Anything connected now is listed for you."),
+                    ("GBackup does the rest", "It encrypts the copy, keeps a history you can go back to, and carries on by itself each day. If the connection drops it picks up where it stopped."),
                 ] {
                     ui.label(RichText::new(title).strong());
                     ui.label(RichText::new(body).color(DIM));
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                 }
-                ui.label(RichText::new("GBackup makes its own folder at the place you choose and does not touch anything else there.").color(DIM).small());
+                ui.label(RichText::new("Your files are only ever read, never changed.").color(DIM).small());
             });
-        });
-        ui.add_space(6.0);
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| {
+                if primary(ui, "Set up my first backup", true).clicked() {
+                    form.step = 1;
+                }
+            });
+            return;
+        }
 
-        card(ui, |ui| {
-            ui.label(RichText::new("3.  Fast restore (optional)").strong());
-            ui.checkbox(&mut form.fast, "Also keep a copy on this computer, so restores are instant and work offline");
-            if form.fast {
-                ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut form.fast_path).desired_width(430.0).hint_text("Folder for the local copy"));
-                    if ui.button("Choose…").clicked() {
-                        if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                            form.fast_path = d.join("GBackup-fast-restore").display().to_string();
-                        }
-                    }
-                    if ui.add_enabled(!form.sources.is_empty() && !form.fast_path.is_empty(), egui::Button::new("Check space")).clicked() {
-                        let (sources, path, out, ctx) = (form.sources.clone(), PathBuf::from(&form.fast_path), form.preview.clone(), ctx.clone());
-                        std::thread::spawn(move || {
-                            let r = space::fast_restore_preview(&sources, &path).map_err(|e| e.to_string());
-                            if let Ok(mut o) = out.lock() {
-                                *o = Some(r);
-                            }
-                            ctx.request_repaint();
-                        });
-                    }
-                });
-                match form.preview.lock().ok().and_then(|p| p.clone()) {
-                    Some(Ok(p)) => {
-                        let color = if p.fits { ACCENT } else { BAD };
-                        ui.label(RichText::new(format!(
-                            "This will use up to {} on this computer. {} is free now{}.",
-                            human::bytes(p.estimated_bytes),
-                            human::bytes(p.free_bytes),
-                            match p.free_after_bytes {
-                                Some(a) => format!(", about {} afterwards", human::bytes(a)),
-                                None => ", which is not enough".into(),
-                            }
-                        )).color(color));
-                        ui.label(RichText::new("The copy is compressed, so it is usually smaller, and grows slowly as history builds up.").color(DIM).small());
-                    }
-                    Some(Err(e)) => {
-                        ui.label(RichText::new(e).color(BAD));
-                    }
-                    None => {
-                        ui.label(RichText::new("Press Check space to see exactly how much room it needs before you turn it on.").color(DIM).small());
-                    }
+        // Where we are.
+        ui.heading(if form.first_run { "Your first backup" } else { "New backup" });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for (i, name) in PAGES.iter().enumerate() {
+                let n = i + 1;
+                let (fill, text) = if n == form.step {
+                    (ACCENT, Color32::from_rgb(8, 22, 34))
+                } else if n < form.step {
+                    (Color32::from_rgb(52, 60, 74), TEXT)
+                } else {
+                    (Color32::from_rgb(32, 36, 45), DIM)
+                };
+                let label = egui::Button::new(RichText::new(format!("{n}  {name}")).size(12.5).color(text)).fill(fill).corner_radius(14);
+                // Earlier pages can be revisited with a click.
+                if ui.add_enabled(n <= form.step, label).clicked() {
+                    form.step = n;
                 }
             }
         });
         ui.add_space(10.0);
 
+        let name_taken = existing_names.iter().any(|n| n == &form.name);
+        let mut can_go_on = true;
+        let mut why_not = String::new();
+
+        match form.step {
+            1 => {
+                card(ui, |ui| {
+                    ui.label(RichText::new("Which folders should be protected?").size(16.0).strong());
+                    ui.label(RichText::new("Pick the ones you could not re-create. You can add more later.").color(DIM));
+                    ui.add_space(6.0);
+                    for (label, path) in form.suggested.clone() {
+                        let mut on = form.sources.contains(&path);
+                        if ui.checkbox(&mut on, format!("{label}   {}", path.display())).changed() {
+                            if on {
+                                form.sources.push(path);
+                            } else {
+                                form.sources.retain(|p| p != &path);
+                            }
+                        }
+                    }
+                    let suggested: Vec<PathBuf> = form.suggested.iter().map(|(_, p)| p.clone()).collect();
+                    let mut drop = None;
+                    for (i, p) in form.sources.iter().enumerate().filter(|(_, p)| !suggested.contains(p)) {
+                        ui.horizontal(|ui| {
+                            ui.label(p.display().to_string());
+                            if ui.small_button("Remove").clicked() {
+                                drop = Some(i);
+                            }
+                        });
+                    }
+                    if let Some(i) = drop {
+                        form.sources.remove(i);
+                    }
+                    ui.add_space(4.0);
+                    if ui.button("Add another folder…").clicked() {
+                        if let Some(dirs) = rfd::FileDialog::new().pick_folders() {
+                            for d in dirs {
+                                if !form.sources.contains(&d) {
+                                    form.sources.push(d);
+                                }
+                            }
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                card(ui, |ui| {
+                    ui.label(RichText::new("Give this backup a name").strong());
+                    if form.name.is_empty() {
+                        if let Some(n) = form.sources.first().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
+                            form.name = n.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
+                        }
+                    }
+                    ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(260.0).hint_text("documents"));
+                    ui.label(RichText::new("Letters, numbers and dashes. It is just a label for you.").color(DIM).small());
+                });
+                let valid_name = !form.name.is_empty() && form.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+                if form.sources.is_empty() {
+                    (can_go_on, why_not) = (false, "Choose at least one folder.".into());
+                } else if !valid_name {
+                    (can_go_on, why_not) = (false, "Give it a name using letters, numbers and dashes.".into());
+                } else if name_taken {
+                    (can_go_on, why_not) = (false, format!("There is already a backup called \"{}\".", form.name));
+                }
+            }
+            2 => {
+                card(ui, |ui| {
+                    ui.label(RichText::new("What should be left out?").size(16.0).strong());
+                    ui.label(RichText::new("These are things most people do not need in a backup. The ticked ones are our suggestion; change anything you like. Your documents, photos and other work are never left out by these.").color(DIM));
+                    ui.add_space(8.0);
+                    filter_picker(ui, &mut form.skip_build_files, &mut form.filters, &mut form.excludes, &mut form.new_exclude);
+                });
+            }
+            3 => {
+                card(ui, |ui| {
+                    ui.label(RichText::new("Where should the backup be kept?").size(16.0).strong());
+                    ui.label(RichText::new("Somewhere that is not this computer's own disk. GBackup makes its own folder there and touches nothing else.").color(DIM));
+                    ui.add_space(8.0);
+                    if form.places.is_empty() {
+                        ui.label(RichText::new("No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.").color(WARN));
+                    } else {
+                        ui.label(RichText::new("Connected now").strong());
+                    }
+                    for place in form.places.clone() {
+                        let target = place.path.join("GBackup").join(&form.name).display().to_string();
+                        let chosen = form.destination == target;
+                        ui.horizontal(|ui| {
+                            if ui.radio(chosen, RichText::new(&place.name).strong()).clicked() {
+                                form.destination = target.clone();
+                            }
+                            ui.label(RichText::new(format!("{} free", human::bytes(place.free_bytes))).color(DIM));
+                        });
+                    }
+                    ui.horizontal(|ui| {
+                        if ui.button("Look again").clicked() {
+                            form.places = space::connected_places();
+                        }
+                        if ui.button("Choose another folder…").clicked() {
+                            if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                                // A folder that already is a backup is used as it is.
+                                form.destination = if d.join("config").is_file() {
+                                    d.display().to_string()
+                                } else {
+                                    d.join("GBackup").join(&form.name).display().to_string()
+                                };
+                            }
+                        }
+                    });
+                    if !form.destination.is_empty() {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("The backup will go to").color(DIM).small());
+                        ui.add(egui::TextEdit::singleline(&mut form.destination).desired_width(520.0));
+                    }
+                    let holds_backup = !form.destination.is_empty() && std::path::Path::new(&form.destination).join("config").is_file();
+                    if holds_backup {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("This folder already holds a backup. Enter its recovery password to connect to it. Nothing in it will be erased.").color(WARN));
+                        ui.add(egui::TextEdit::singleline(&mut form.existing_password).password(true).desired_width(360.0).hint_text("Recovery password"));
+                        if form.existing_password.is_empty() {
+                            (can_go_on, why_not) = (false, "Enter the recovery password for that backup.".into());
+                        }
+                    } else {
+                        form.existing_password.clear();
+                    }
+                });
+                ui.add_space(6.0);
+                egui::CollapsingHeader::new(RichText::new("Not sure which to use? A short guide").color(ACCENT)).show(ui, |ui| {
+                    for (title, body) in [
+                        ("An external drive", "The simplest choice. Plug in a USB drive with more free space than your folders use. Leave it plugged in, or plug it in now and then: GBackup starts by itself when it sees the drive."),
+                        ("A network storage box (Synology, QNAP…)", "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back."),
+                        ("Somewhere outside your home", "A drive at home is lost with the computer in a fire or theft. For what you could never replace, add a second backup that lives elsewhere."),
+                    ] {
+                        ui.label(RichText::new(title).strong());
+                        ui.label(RichText::new(body).color(DIM));
+                        ui.add_space(4.0);
+                    }
+                });
+                if form.destination.is_empty() {
+                    (can_go_on, why_not) = (false, "Choose where the backup should be kept.".into());
+                }
+            }
+            4 => {
+                card(ui, |ui| {
+                    ui.label(RichText::new("How often should it back up?").size(16.0).strong());
+                    ui.label(RichText::new("It runs by itself. If the drive is not connected at that time, it waits and starts when it is.").color(DIM));
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        let daily = match form.schedule {
+                            Schedule::Daily { hour, minute } => Schedule::Daily { hour, minute },
+                            _ => Schedule::Daily { hour: 12, minute: 0 },
+                        };
+                        egui::ComboBox::from_id_salt("wiz-schedule").selected_text(form.schedule.describe()).show_ui(ui, |ui| {
+                            for option in [daily, Schedule::Every { hours: 1 }, Schedule::Every { hours: 6 }, Schedule::Every { hours: 12 }, Schedule::Off] {
+                                ui.selectable_value(&mut form.schedule, option, if option == Schedule::Off { "Only when I press the button".to_string() } else { option.describe() });
+                            }
+                        });
+                        if let Schedule::Daily { hour, minute } = form.schedule {
+                            let mut h = hour;
+                            egui::ComboBox::from_id_salt("wiz-hour").width(96.0).selected_text(schedule::clock(h, minute)).show_ui(ui, |ui| {
+                                for candidate in 0..24u8 {
+                                    ui.selectable_value(&mut h, candidate, schedule::clock(candidate, 0));
+                                }
+                            });
+                            form.schedule = Schedule::Daily { hour: h, minute: 0 };
+                        }
+                    });
+                });
+                ui.add_space(6.0);
+                card(ui, |ui| {
+                    ui.label(RichText::new("How much history should it keep?").size(16.0).strong());
+                    ui.label(RichText::new("Each backup is a moment you can go back to. Old ones are thinned out so the backup does not grow for ever.").color(DIM));
+                    ui.add_space(4.0);
+                    for (option, text) in [
+                        (Retention::Smart, "Smart (recommended): everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever"),
+                        (Retention::Recent { days: 30, weeks: 12 }, "Recent only: daily for 30 days, then weekly for 12 weeks"),
+                        (Retention::KeepAll, "Keep everything: nothing is ever removed"),
+                    ] {
+                        ui.radio_value(&mut form.retention, option, text);
+                    }
+                });
+                ui.add_space(6.0);
+                card(ui, |ui| {
+                    ui.label(RichText::new("Fast restore (optional)").size(16.0).strong());
+                    ui.checkbox(&mut form.fast, "Also keep a copy on this computer, so restores are instant and work offline");
+                    if form.fast {
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut form.fast_path).desired_width(400.0).hint_text("Folder for the local copy"));
+                            if ui.button("Choose…").clicked() {
+                                if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                                    form.fast_path = d.join("GBackup-fast-restore").display().to_string();
+                                }
+                            }
+                            if ui.add_enabled(!form.fast_path.is_empty(), egui::Button::new("Check space")).clicked() {
+                                let (sources, path, out, ctx) = (form.sources.clone(), PathBuf::from(&form.fast_path), form.preview.clone(), ctx.clone());
+                                std::thread::spawn(move || {
+                                    let r = space::fast_restore_preview(&sources, &path).map_err(|e| e.to_string());
+                                    if let Ok(mut o) = out.lock() {
+                                        *o = Some(r);
+                                    }
+                                    ctx.request_repaint();
+                                });
+                            }
+                        });
+                        match form.preview.lock().ok().and_then(|p| p.clone()) {
+                            Some(Ok(p)) => {
+                                ui.label(RichText::new(format!(
+                                    "This will use up to {} on this computer. {} is free now{}.",
+                                    human::bytes(p.estimated_bytes),
+                                    human::bytes(p.free_bytes),
+                                    match p.free_after_bytes {
+                                        Some(a) => format!(", about {} afterwards", human::bytes(a)),
+                                        None => ", which is not enough".into(),
+                                    }
+                                )).color(if p.fits { GOOD } else { BAD }));
+                            }
+                            Some(Err(e)) => {
+                                ui.label(RichText::new(e).color(BAD));
+                            }
+                            None => {
+                                ui.label(RichText::new("Press Check space to see how much room it needs before you turn it on.").color(DIM).small());
+                            }
+                        }
+                        if form.fast_path.is_empty() {
+                            (can_go_on, why_not) = (false, "Choose a folder for the local copy, or untick fast restore.".into());
+                        }
+                    } else {
+                        ui.label(RichText::new("You can turn this on later. It uses disk space on this computer.").color(DIM).small());
+                    }
+                });
+            }
+            _ => {
+                card(ui, |ui| {
+                    ui.label(RichText::new("Ready to create").size(16.0).strong());
+                    egui::Grid::new("review").num_columns(2).spacing([24.0, 8.0]).show(ui, |ui| {
+                        row(ui, "Name", form.name.clone());
+                        row(ui, "Protects", form.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"));
+                        let mut left_out: Vec<String> = gbackup_core::filters::LIBRARY.iter().filter(|f| form.filters.iter().any(|x| x == f.id)).map(|f| f.name.to_string()).collect();
+                        if form.skip_build_files {
+                            left_out.push("Developer build files".into());
+                        }
+                        left_out.extend(form.excludes.iter().map(|e| e.trim_start_matches("**/").to_string()));
+                        row(ui, "Leaves out", if left_out.is_empty() { "Nothing".to_string() } else { left_out.join(", ") });
+                        row(ui, "Kept at", form.destination.clone());
+                        row(ui, "Runs", if form.schedule == Schedule::Off { "Only when you press the button".to_string() } else { form.schedule.describe() });
+                        row(ui, "History", form.retention.short().to_string());
+                        row(ui, "Fast restore", if form.fast { format!("On, at {}", form.fast_path) } else { "Off".to_string() });
+                    });
+                });
+                ui.add_space(6.0);
+                card(ui, |ui| {
+                    ui.label(RichText::new("One thing to do after you press Create").strong().color(WARN));
+                    ui.label(RichText::new("GBackup will show you a recovery password. Write it down or save it in a password manager. It is the only way to open the backup if this computer is lost, and nobody can recover it for you.").color(DIM));
+                });
+            }
+        }
+
+        ui.add_space(10.0);
         if let Some(e) = &form.error {
             ui.label(RichText::new(e).color(BAD));
         }
+        if !can_go_on && !why_not.is_empty() {
+            ui.label(RichText::new(&why_not).color(DIM));
+        }
         ui.horizontal(|ui| {
-            let ready = !form.name.is_empty() && !form.sources.is_empty() && !form.destination.is_empty() && (!form.fast || !form.fast_path.is_empty());
-            create = primary(ui, "Create backup", ready && !busy).clicked();
+            if form.step > 1 && ui.button("Back").clicked() {
+                form.step -= 1;
+            }
+            if form.step < PAGES.len() {
+                if primary(ui, "Next", can_go_on).clicked() {
+                    form.step += 1;
+                    form.error = None;
+                }
+            } else {
+                create = primary(ui, "Create backup", can_go_on && !busy).clicked();
+            }
             cancel = ui.button("Cancel").clicked();
         });
 
@@ -1336,24 +1750,17 @@ impl App {
             let plan = Plan {
                 name: form.name.clone(),
                 sources: form.sources.clone(),
-                excludes: Vec::new(),
+                excludes: form.excludes.clone(),
+                filters: form.filters.clone(),
                 destination: form.destination.clone(),
                 destination_options: BTreeMap::new(),
                 fast_restore: form.fast.then(|| PathBuf::from(&form.fast_path)),
                 skip_build_files: form.skip_build_files,
-                schedule: Schedule::Daily { hour: 12, minute: 0 },
-                retention: gbackup_core::config::Retention::Smart,
+                schedule: form.schedule,
+                retention: form.retention,
                 retries: 8,
             };
-            if self.config.plan(&plan.name).is_ok() {
-                form.error = Some(format!("There is already a backup called \"{}\".", plan.name));
-                return;
-            }
             let existing = engine::destination_holds_backup(&plan);
-            if existing && form.existing_password.is_empty() {
-                form.error = Some("Enter the recovery password for the backup that is already in that folder.".into());
-                return;
-            }
             let given = form.existing_password.clone();
             self.form = None;
             let recovery = self.recovery.clone();
@@ -1365,14 +1772,49 @@ impl App {
                 engine::init_plan(&config, &plan, &password).map_err(|e| e.to_string())?;
                 secrets::set_password(&plan.name, &password).map_err(|e| e.to_string())?;
                 config.save().map_err(|e| e.to_string())?;
+                gbackup_core::logfile::write(&format!("[{}] backup created, kept at {}", plan.name, plan.destination));
                 if existing {
                     return Ok("Connected to the existing backup. Its points in time are listed below.".into());
                 }
                 if let Ok(mut r) = recovery.lock() {
                     *r = Some((plan.name.clone(), password));
                 }
-                Ok("Ready. Press Back Up Now to make the first backup.".into())
+                Ok("Ready. Save the recovery password above, then make the first backup.".into())
             });
+        }
+    }
+
+    /// Change what an existing backup leaves out.
+    fn filter_edit_ui(&mut self, ui: &mut egui::Ui) {
+        let Some((plan, skip_build, filters, excludes, new_exclude)) = self.filter_edit.as_mut() else { return };
+        let mut done = None;
+        ui.heading(format!("What \"{plan}\" leaves out"));
+        ui.label(RichText::new("Changes apply from the next backup. Files already backed up stay in the older points in time.").color(DIM));
+        ui.add_space(8.0);
+        card(ui, |ui| filter_picker(ui, skip_build, filters, excludes, new_exclude));
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            if primary(ui, "Save", true).clicked() {
+                done = Some(true);
+            }
+            if ui.button("Cancel").clicked() {
+                done = Some(false);
+            }
+        });
+        if let Some(save) = done {
+            if save {
+                if let Ok(mut fresh) = Config::load() {
+                    if let Ok(p) = fresh.plan_mut(plan) {
+                        p.skip_build_files = *skip_build;
+                        p.filters = filters.clone();
+                        p.excludes = excludes.clone();
+                    }
+                    if fresh.save().is_ok() {
+                        self.config = fresh;
+                    }
+                }
+            }
+            self.filter_edit = None;
         }
     }
 }

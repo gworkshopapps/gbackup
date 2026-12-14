@@ -65,6 +65,84 @@ pub fn free_space(path: &Path) -> Result<u64> {
     }
 }
 
+/// A place a backup could go: an attached drive or connected network share.
+#[derive(Debug, Clone, Serialize)]
+pub struct Place {
+    pub name: String,
+    pub path: PathBuf,
+    pub free_bytes: u64,
+}
+
+/// Drives and shares connected right now, other than the system disk.
+pub fn connected_places() -> Vec<Place> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(dir) = std::fs::read_dir("/Volumes") {
+            for entry in dir.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                // The startup disk appears in /Volumes as a link back to "/".
+                let is_system = std::fs::canonicalize(&path).map(|p| p == Path::new("/")).unwrap_or(true);
+                if is_system || name.starts_with('.') || name == "Recovery" || !path.is_dir() {
+                    continue;
+                }
+                if let Ok(free) = fs4::available_space(&path) {
+                    out.push(Place { name, path, free_bytes: free });
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for letter in b'D'..=b'Z' {
+            let root = format!("{}:\\", letter as char);
+            let path = PathBuf::from(&root);
+            if path.is_dir() {
+                if let Ok(free) = fs4::available_space(&path) {
+                    out.push(Place { name: format!("Drive {}:", letter as char), path, free_bytes: free });
+                }
+            }
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for base in ["/media", "/run/media", "/mnt"] {
+            let Ok(dir) = std::fs::read_dir(base) else { continue };
+            for entry in dir.flatten() {
+                let mut candidates = vec![entry.path()];
+                // /media/<user>/<drive> and /run/media/<user>/<drive>
+                if let Ok(inner) = std::fs::read_dir(entry.path()) {
+                    candidates.extend(inner.flatten().map(|e| e.path()));
+                }
+                for path in candidates {
+                    if path.is_dir() && std::fs::read_dir(&path).map(|mut d| d.next().is_some()).unwrap_or(false) {
+                        if let Ok(free) = fs4::available_space(&path) {
+                            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            out.push(Place { name, path, free_bytes: free });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out
+}
+
+/// The folders most people want protected, if they exist on this computer.
+pub fn suggested_folders() -> Vec<(String, PathBuf)> {
+    let Some(dirs) = directories::UserDirs::new() else { return Vec::new() };
+    [
+        ("Documents", dirs.document_dir()),
+        ("Desktop", dirs.desktop_dir()),
+        ("Pictures", dirs.picture_dir()),
+    ]
+    .into_iter()
+    .filter_map(|(name, path)| path.filter(|p| p.is_dir()).map(|p| (name.to_string(), p.to_path_buf())))
+    .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FastRestorePreview {
     pub path: PathBuf,

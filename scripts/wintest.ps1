@@ -62,6 +62,25 @@ Check 'resume sent only the missing part' ($added -lt 450MB -and $added -gt 0)
 Check 'resumed backup restores identical' (-not (Compare-Object (Hashes "$T\big") (Hashes "$T\bigout")))
 & $G -q check big --full | Out-Null; Check 'resumed backup verifies' ($LASTEXITCODE -eq 0)
 
+# Filters: ready-made ones and the user's own.
+New-Item -ItemType Directory -Force "$T\fsrc\Program Files\Tool","$T\fsrc\Work","$T\fsrc\Old Stuff" | Out-Null
+Set-Content "$T\fsrc\Program Files\Tool\tool.exe" 'app'; Set-Content "$T\fsrc\Thumbs.db" 'junk'
+Set-Content "$T\fsrc\Work\~`$report.docx" 'lock'; Set-Content "$T\fsrc\Work\movie.crdownload" 'part'; Set-Content "$T\fsrc\Work\report.docx" 'real'
+Set-Content "$T\fsrc\Work\poster.psd" 'art'; Set-Content "$T\fsrc\Old Stuff\a.txt" 'old'; Set-Content "$T\fsrc\Work\clip.mp4" 'vid'
+& $G plan add filt -s "$T\fsrc" --to "$T\frepo" --exclude '*.psd' --exclude 'Old Stuff' | Out-Null
+& $G -q backup filt | Out-Null; & $G -q restore filt --to "$T\fout" | Out-Null
+Check 'real work is kept' ((Test-Path "$T\fout\Work\report.docx") -and (Test-Path "$T\fout\Work\clip.mp4"))
+Check 'installed software is left out' (-not (Test-Path "$T\fout\Program Files"))
+Check 'system clutter is left out' (-not (Test-Path "$T\fout\Thumbs.db"))
+Check 'lock files and unfinished downloads are left out' (-not (Test-Path "$T\fout\Work\~`$report.docx") -and -not (Test-Path "$T\fout\Work\movie.crdownload"))
+Check 'own patterns are left out' (-not (Test-Path "$T\fout\Work\poster.psd") -and -not (Test-Path "$T\fout\Old Stuff"))
+& $G -q plan filter filt --on videos --off apps --unskip '*.psd' | Out-Null
+& $G -q backup filt | Out-Null; & $G -q restore filt --to "$T\fout2" | Out-Null
+Check 'switching filters changes the next backup' (-not (Test-Path "$T\fout2\Work\clip.mp4") -and (Test-Path "$T\fout2\Program Files\Tool\tool.exe") -and (Test-Path "$T\fout2\Work\poster.psd"))
+$log = (& $G logs -n 400) -join "`n"
+Check 'the log records what happened' ($log -match '\[filt\] backup to .* finished')
+Check 'the log never holds the password' (-not (Select-String -Path "$env:GBACKUP_HOME\logs\*" -Pattern 'test-pass-123' -Quiet))
+
 # Keep rule: 40 simulated daily backups, then thin them out.
 New-Item -ItemType Directory -Force "$T\hist" | Out-Null; Set-Content "$T\hist\a.txt" 'one'
 & $G plan add hist -s "$T\hist" --to "$T\histrepo" --keep all | Out-Null

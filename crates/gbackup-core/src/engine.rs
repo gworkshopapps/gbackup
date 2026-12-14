@@ -208,11 +208,13 @@ fn backup_once(
     // The engine's glob list is an allow-list unless a pattern starts with `!`,
     // so plan excludes are passed as negated patterns.
     let presets = if plan.skip_build_files { crate::config::BUILD_FILE_GLOBS } else { &[] };
+    let library = crate::filters::patterns(&plan.filters);
     let globs: Vec<String> = plan
         .excludes
         .iter()
         .map(String::as_str)
         .chain(presets.iter().copied())
+        .chain(library.iter().copied())
         .map(|g| if g.starts_with('!') { g.to_string() } else { format!("!{g}") })
         .collect();
     opts.excludes = Excludes::default().globs(globs);
@@ -285,6 +287,25 @@ fn backoff_secs(attempt: u32) -> u64 {
 /// already reached the destination is not sent again on a retry or on the
 /// next run: the repository is deduplicated, so only missing pieces upload.
 pub fn run_backup(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<BackupReport> {
+    let sink = crate::logfile::tee(sink, &plan.name);
+    crate::logfile::record(
+        &plan.name,
+        &format!("backup to {}", plan.destination),
+        |r: &BackupReport| {
+            format!(
+                "{} files, {} bytes checked, {} bytes new, {} retries{}",
+                r.destination.files,
+                r.destination.bytes_processed,
+                r.destination.bytes_added,
+                r.retries_used,
+                r.fast_restore_problem.as_ref().map(|p| format!("; fast-restore copy not updated: {p}")).unwrap_or_default()
+            )
+        },
+        || run_backup_inner(config, plan, sink),
+    )
+}
+
+fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<BackupReport> {
     let password = secrets::get_password(&plan.name)?;
     let mut state = config.state(&plan.name);
     // `in_progress` still set from a previous run means that run never finished
@@ -572,6 +593,22 @@ pub fn restore(
     target: &Path,
     sink: Arc<dyn EventSink>,
 ) -> Result<RestoreReport> {
+    let sink = crate::logfile::tee(sink, &plan.name);
+    crate::logfile::record(
+        &plan.name,
+        &format!("restore of {snapshot} into {}", target.display()),
+        |r: &RestoreReport| format!("{} files, {} bytes, from {:?}", r.files, r.bytes, r.source),
+        || restore_inner(config, plan, snapshot, target, sink),
+    )
+}
+
+fn restore_inner(
+    config: &Config,
+    plan: &Plan,
+    snapshot: &str,
+    target: &Path,
+    sink: Arc<dyn EventSink>,
+) -> Result<RestoreReport> {
     let password = secrets::get_password(&plan.name)?;
     let tag = plan_tag(&plan.name);
 
@@ -708,6 +745,22 @@ fn check_one(
 
 /// Verify the backup is intact. `read_data` reads every stored byte back (slow, thorough).
 pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
+    let sink = crate::logfile::tee(sink, &plan.name);
+    crate::logfile::record(
+        &plan.name,
+        if read_data { "verify (every byte)" } else { "verify (structure)" },
+        |r: &CheckReport| {
+            if r.ok {
+                format!("intact, {} notes", r.warnings.len())
+            } else {
+                format!("PROBLEMS: {}", [r.destination_problems.clone(), r.fast_restore_problems.clone()].concat().join("; "))
+            }
+        },
+        || check_inner(config, plan, read_data, sink),
+    )
+}
+
+fn check_inner(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
     let password = secrets::get_password(&plan.name)?;
     let (destination_problems, mut warnings) = check_one(
         config.dir(),
@@ -852,6 +905,19 @@ pub fn clean_up(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn Event
     if plan.retention == Retention::KeepAll {
         return Ok(CleanupReport { preview, ..Default::default() });
     }
+    if preview {
+        return clean_up_inner(config, plan, true, sink);
+    }
+    let sink = crate::logfile::tee(sink, &plan.name);
+    crate::logfile::record(
+        &plan.name,
+        &format!("clean-up ({})", plan.retention.short()),
+        |r: &CleanupReport| format!("removed {} of {} points in time, kept {}, space reclaimed: {}", r.removed, r.total, r.kept, r.space_reclaimed),
+        || clean_up_inner(config, plan, false, sink),
+    )
+}
+
+fn clean_up_inner(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn EventSink>) -> Result<CleanupReport> {
     let password = secrets::get_password(&plan.name)?;
     let mut state = config.state(&plan.name);
     let due = state.last_cleanup_unix.is_none_or(|t| now_unix() - t >= RECLAIM_EVERY_DAYS * 86_400);

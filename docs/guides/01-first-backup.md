@@ -2,31 +2,35 @@
 
 About five minutes, plus the time the first backup takes to copy.
 
-## 1. Open GBackup and press "New backup"
+The first time you open GBackup it walks you through this. Later, press **New backup** for the same steps.
 
-## 2. What to back up
+## 1. What to protect
 
-Press **Add folder** and choose the folder you care about most, for example Documents. You can add more than one.
+Tick the folders you could not re-create. Documents, Desktop and Pictures are offered; **Add another folder** picks any other.
 
-Leave "Skip files that can be re-created" ticked unless you know you need them.
+## 2. What to leave out
 
-## 3. Where the backup goes
+Things most people do not need in a backup are already ticked: installed apps, caches, temporary files. Leave it as it is, or see [What gets left out](10-filters.md).
 
-Press **Choose** and pick the drive or network share to keep the copy on. GBackup makes its own `GBackup` folder there and does not touch anything else on that drive.
+## 3. Where to keep it
 
-Not sure where? See [external drive](02-external-drive.md) or [NAS](03-nas.md).
+Drives and network shares that are connected right now are listed with their free space. Pick one, or press **Choose another folder**. GBackup makes its own `GBackup` folder there and touches nothing else.
 
-## 4. Fast restore (optional)
+Nothing listed? Plug in a drive or connect to your storage box, then press **Look again**. See [external drive](02-external-drive.md) or [NAS](03-nas.md).
 
-Skip this for now. You can turn it on later. See [Fast restore](06-fast-restore.md).
+## 4. How often
 
-## 5. Press "Create backup"
+Daily is right for most people. Leave "Smart" selected for history, and leave fast restore off for now; you can turn it on later ([Fast restore](06-fast-restore.md)).
 
-GBackup shows a **recovery password**. Write it down or save it in a password manager.
+## 5. Check and create
+
+Look over the summary and press **Create backup**. GBackup shows a **recovery password**. Write it down or save it in a password manager.
 
 > The recovery password is the only way to open the backup if this computer is lost. It is saved in this computer's keychain so you are not asked for it day to day, but that does not help if the computer itself is gone. Nobody, including us, can recover it for you.
 
-## 6. Press "Back Up Now"
+## 6. Start the first backup
+
+Press **I saved it. Start the first backup**.
 
 The ring shows the percentage, with the speed and time left beside it. You can keep working. You can close the window; GBackup stays in the menu bar and keeps going.
 

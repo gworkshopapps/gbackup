@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- A walkthrough opens the first time you start the app: what to protect, what to leave out, where to keep it, how often, then check and create. Connected drives are listed for you.
+- Filters: a library of ready-made filters (installed software, system clutter, temporary files, unfinished downloads, app caches, installers, logs, virtual machines, videos), each aware of Mac, Windows and Linux, plus your own names and file types.
+- A log of every run, with `gbackup logs` and **Open log** in the app.
+- **Report a bug** copies the version, system and recent log for a report. **Donate** link, which can be hidden.
+- New icon, at the GWorkshop icon size.
+
 ## 0.2.0
 
 - Browse inside any point in time in the app, find files by name, and restore a single file or folder.

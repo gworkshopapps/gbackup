@@ -14,6 +14,7 @@ gbackup find documents invoice         # find a file by name
 gbackup versions documents <path>      # every saved version of one file
 gbackup restore documents --to ~/restored
 gbackup check documents --full         # verify every stored byte
+gbackup logs                           # what happened, and what went wrong
 ```
 
 ## Setting up
@@ -26,6 +27,18 @@ gbackup plan remove documents          # removes the plan, never the backed-up d
 ```
 
 Extra exclusions: `--exclude '**/*.iso'`. To include build files: `--keep-build-files`.
+
+## When something goes wrong
+
+GBackup keeps a plain-text log of every backup, restore, verify and clean-up: when it started, each step, connection retries, warnings, and the full error if it failed. Passwords and storage credentials are never written to it.
+
+```sh
+gbackup logs              # the last 60 lines
+gbackup logs -n 300
+gbackup logs --path       # where the file is
+```
+
+In the app, **Open log** is at the bottom left, and **Report a bug** copies the version, your system and the recent log so you can paste them into a report.
 
 ## For scripts and AI agents
 

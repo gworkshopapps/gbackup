@@ -89,6 +89,17 @@ enum Command {
     },
     /// Show every plan and how healthy it is.
     Status,
+    /// Show the log of what GBackup did and what went wrong.
+    Logs {
+        /// How many lines from the end.
+        #[arg(long, short = 'n', default_value_t = 60)]
+        lines: usize,
+        /// Only print where the log file is.
+        #[arg(long)]
+        path: bool,
+    },
+    /// List the ready-made filters.
+    Filters,
     /// Run every scheduled plan that is due (for cron, Task Scheduler, or an agent).
     /// Plans whose destination is not connected are skipped quietly.
     RunDue,
@@ -115,6 +126,22 @@ enum PlanCmd {
     Schedule { name: String, when: String },
     /// Set how much history is kept: all, smart, recent, recent:30d:12w.
     Keep { name: String, rule: String },
+    /// Choose what a plan leaves out. With no options, shows the current choices.
+    Filter {
+        name: String,
+        /// Switch a ready-made filter on (see `gbackup filters`). Repeatable.
+        #[arg(long)]
+        on: Vec<String>,
+        /// Switch a ready-made filter off. Repeatable.
+        #[arg(long)]
+        off: Vec<String>,
+        /// Skip a name or file type of your own, e.g. '*.psd' or 'Old Stuff'. Repeatable.
+        #[arg(long)]
+        skip: Vec<String>,
+        /// Stop skipping one of your own patterns. Repeatable.
+        #[arg(long)]
+        unskip: Vec<String>,
+    },
 }
 
 #[derive(Args)]
@@ -141,6 +168,12 @@ struct AddArgs {
     /// Run by itself: off, hourly, every:6h, daily@14:30.
     #[arg(long)]
     schedule: Option<String>,
+    /// Ready-made filter to switch on (repeatable). Default: the recommended ones. See `gbackup filters`.
+    #[arg(long = "filter")]
+    filters: Vec<String>,
+    /// Start with no ready-made filters at all.
+    #[arg(long)]
+    no_filters: bool,
     /// How much history to keep: smart (default), all, recent, recent:30d:12w.
     #[arg(long, default_value = "smart")]
     keep: String,
@@ -317,7 +350,19 @@ fn run(cli: &Cli) -> Result<()> {
             let plan = Plan {
                 name: a.name.clone(),
                 sources,
-                excludes: a.excludes.clone(),
+                excludes: a.excludes.iter().filter_map(|e| gbackup_core::filters::normalize(e)).collect(),
+                filters: if a.no_filters {
+                    Vec::new()
+                } else if a.filters.is_empty() {
+                    gbackup_core::filters::recommended()
+                } else {
+                    for id in &a.filters {
+                        if gbackup_core::filters::get(id).is_none() {
+                            bail!("no filter called `{id}` (see `gbackup filters`)");
+                        }
+                    }
+                    a.filters.clone()
+                },
                 destination: a.to.clone(),
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
@@ -437,6 +482,46 @@ fn run(cli: &Cli) -> Result<()> {
                 out(serde_json::json!({ "ok": true, "schedule": schedule }));
             } else {
                 println!("\"{name}\" automatic backups: {}", schedule.describe());
+            }
+        }
+        Command::Plan(PlanCmd::Filter { name, on, off, skip, unskip }) => {
+            for id in on.iter().chain(off.iter()) {
+                if gbackup_core::filters::get(id).is_none() {
+                    bail!("no filter called `{id}` (see `gbackup filters`)");
+                }
+            }
+            let plan = config.plan_mut(name)?;
+            for id in on {
+                if !plan.filters.contains(id) {
+                    plan.filters.push(id.clone());
+                }
+            }
+            plan.filters.retain(|f| !off.contains(f));
+            for s in skip {
+                if let Some(p) = gbackup_core::filters::normalize(s) {
+                    if !plan.excludes.contains(&p) {
+                        plan.excludes.push(p);
+                    }
+                }
+            }
+            let drop: Vec<String> = unskip.iter().filter_map(|s| gbackup_core::filters::normalize(s)).collect();
+            plan.excludes.retain(|e| !drop.contains(e) && !unskip.contains(e));
+            let plan = plan.clone();
+            config.save()?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "filters": plan.filters, "skip": plan.excludes, "skip_build_files": plan.skip_build_files }));
+            } else {
+                println!("\"{name}\" leaves out:");
+                if plan.skip_build_files {
+                    println!("  [on]  Developer build files (dependencies, compiler output)");
+                }
+                for f in gbackup_core::filters::LIBRARY {
+                    println!("  [{}] {}", if plan.filters.iter().any(|x| x == f.id) { "on" } else { "  " }, f.name);
+                }
+                for e in &plan.excludes {
+                    println!("  [on]  your own: {e}");
+                }
+                println!("Changes apply from the next backup. Files already backed up stay in older points in time.");
             }
         }
         Command::Plan(PlanCmd::Keep { name, rule }) => {
@@ -708,6 +793,35 @@ fn run(cli: &Cli) -> Result<()> {
             }
         }
         Command::Mcp => {}
+        Command::Logs { lines, path } => {
+            let file = gbackup_core::logfile::path();
+            if *path {
+                println!("{}", file.map(|p| p.display().to_string()).unwrap_or_default());
+            } else if cli.json {
+                out(serde_json::json!({ "ok": true, "path": file, "lines": gbackup_core::logfile::tail(*lines) }));
+            } else {
+                let tail = gbackup_core::logfile::tail(*lines);
+                if tail.is_empty() {
+                    println!("The log is empty. It fills in as backups run.");
+                }
+                for line in tail {
+                    println!("{line}");
+                }
+            }
+        }
+        Command::Filters => {
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "filters": gbackup_core::filters::LIBRARY }));
+            } else {
+                for f in gbackup_core::filters::LIBRARY {
+                    println!("{:<18} {}{}", f.id, f.name, if f.recommended { "  (on for new backups)" } else { "" });
+                    println!("{:<18} {}", "", f.description);
+                    println!("{:<18} e.g. {}\n", "", f.examples());
+                }
+                println!("Switch them per backup:  gbackup plan filter <name> --on videos --off apps");
+                println!("Add your own pattern:    gbackup plan filter <name> --skip '*.psd' --skip 'Old Stuff'");
+            }
+        }
         Command::Status => {
             if cli.json {
                 let plans: Vec<_> = config

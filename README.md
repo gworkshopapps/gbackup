@@ -21,7 +21,8 @@
 - **Keeps itself tidy:** old points in time are thinned out automatically, so the backup does not grow for ever.
 - **Proves it works:** Verify reads the backup back and checks every stored byte.
 - **Tells you when something is wrong:** a notification when an automatic backup fails or goes overdue, and silence otherwise.
-- **Skips the junk:** dependency folders, compiler output and caches are left out by default. Your source code is always kept.
+- **A walkthrough for your first backup:** five short pages, with your connected drives listed for you.
+- **Leaves out what you can get again:** ready-made filters for installed apps, caches, temporary files and more, aware of Mac, Windows and Linux. Add your own names and file types.
 - **Open format:** backups are stored in the [restic](https://restic.net) repository format, so the free `restic` tool can read them with the same password.
 
 ## Install
