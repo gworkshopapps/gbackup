@@ -332,5 +332,14 @@
 "Adds every line of the text you copied as a rule.": "Aggiunge come regola ogni riga del testo che hai copiato.",
 "Copy rules": "Copia regole",
 "Copies your rules, one per line, to paste into another backup or computer.": "Copia le tue regole, una per riga, da incollare in un altro backup o su un altro computer.",
-"Ready-made": "Predefiniti"
+"Ready-made": "Predefiniti",
+"Problem reports": "Segnalazioni di problemi",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "Per migliorare GBackup, l'app invia una breve segnalazione al team di GBackup quando qualcosa va storto: il testo dell'errore, la versione dell'app e il tuo sistema (tipo di computer e sistema operativo).",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "Mai i tuoi file, nomi di file, nomi di cartelle, percorsi o password. Le segnalazioni sono conservate 30 giorni.",
+"Send problem reports to the GBackup team": "Invia segnalazioni di problemi al team di GBackup",
+"You can change this at any time in Settings.": "Puoi cambiarlo in qualsiasi momento in Impostazioni.",
+"Got it": "Ho capito",
+"Privacy policy": "Informativa sulla privacy",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Quando qualcosa va storto, GBackup invia il testo dell'errore, la sua versione e il tuo sistema, così possiamo risolvere il problema. Mai i tuoi file, nomi di file, nomi di cartelle, percorsi o password. Ogni segnalazione viene scritta anche nel registro.",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "I rapporti vengono inviati solo al team di GBackup. Non li condividiamo con nessuno e non vendiamo mai i dati."
 }

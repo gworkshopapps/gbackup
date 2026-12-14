@@ -184,11 +184,17 @@ pub struct Settings {
     /// Automatic backups wait for power when the battery is low.
     #[serde(default = "default_true")]
     pub wait_on_low_battery: bool,
+    /// Send a short report to the team when something goes wrong.
+    #[serde(default = "default_true")]
+    pub problem_reports: bool,
+    /// The person has been told about problem reports. Nothing is sent before.
+    #[serde(default)]
+    pub reports_notice_seen: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, reports_notice_seen: false }
     }
 }
 

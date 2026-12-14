@@ -3,6 +3,7 @@
 cd "${0:A:h}/.."
 G=$PWD/target/release/gbackup
 T=$(mktemp -d); export GBACKUP_HOME=$T/home GBACKUP_PASSWORD=test-pass-123 GBACKUP_NO_KEYCHAIN=1
+export GBACKUP_REPORT_URL=http://127.0.0.1:8794/api/error   # problem reports made by this test never leave this computer
 fail=0
 check() { if eval "$2"; then echo "PASS  $1"; else echo "FAIL  $1"; fail=$((fail+1)); fi }
 j() { python3 -c "import sys,json; d=json.load(sys.stdin); print($1)"; }
@@ -105,6 +106,35 @@ $G -q plan filter exact --skip "$EX/Old Stuff" --skip "$EX/keep/private.key" >/d
 $G -q backup exact >/dev/null; $G -q restore exact --to $T/exactout >/dev/null
 check 'a rule for one exact folder leaves out only that folder' '[ ! -e "$T/exactout/Old Stuff" ] && [ -f "$T/exactout/sub/Old Stuff/c.txt" ]'
 check 'a rule for one exact file leaves out only that file' '[ ! -e $T/exactout/keep/private.key ] && [ -f $T/exactout/keep/a.txt ]'
+
+# Problem reports: nothing before the person agrees, nothing personal in them, and off means off.
+cat > $T/sink.py <<'PY'
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        open(sys.argv[1], "ab").write(self.rfile.read(int(self.headers.get("Content-Length", 0))) + b"\n")
+        self.send_response(204); self.end_headers()
+    def log_message(self, *a): pass
+http.server.HTTPServer(("127.0.0.1", 8794), H).serve_forever()
+PY
+: > $T/got.jsonl; python3 $T/sink.py $T/got.jsonl & SINK=$!; for i in 1 2 3 4 5 6 7 8 9 10; do nc -z 127.0.0.1 8794 2>/dev/null && break; perl -e 'select(undef,undef,undef,0.2)'; done
+mkdir -p "$T/My Private Folder"; echo x > "$T/My Private Folder/tax return.pdf"
+$G plan add sam-taxes -s "$T/My Private Folder" --to $T/reprepo >/dev/null; $G -q backup sam-taxes >/dev/null
+echo garbage > $T/reprepo/config
+$G -q snapshots sam-taxes >/dev/null 2>&1
+check 'no problem report before the person has agreed' '[ ! -s $T/got.jsonl ] && ! $G reports test >/dev/null 2>&1 && [ ! -s $T/got.jsonl ]'
+$G reports on >/dev/null; $G -q snapshots sam-taxes >/dev/null 2>&1; $G -q snapshots sam-taxes >/dev/null 2>&1
+check 'a fault is reported once, not on every repeat' '[ "$(grep -c "GBackup: command line" $T/got.jsonl)" = 1 ]'
+check 'a report names no file, folder, backup, path or password' '! grep -q "Private\|tax return\|sam-taxes\|test-pass-123\|$T" $T/got.jsonl'
+check 'what was sent is in the log' '$G logs | grep -q "problem report sent to the GBackup team"'
+N=$(wc -l < $T/got.jsonl); rm -f $T/home/state/last-report
+GBACKUP_PASSWORD=not-it $G -q snapshots docs >/dev/null 2>&1
+check 'a wrong password is not reported' '[ "$(wc -l < $T/got.jsonl)" = "$N" ]'
+$G reports off >/dev/null; rm -f $T/home/state/last-report; $G -q snapshots sam-taxes >/dev/null 2>&1
+check 'switched off, nothing is sent' '[ "$(wc -l < $T/got.jsonl)" = "$N" ]'
+$G reports on >/dev/null; rm -f $T/home/state/last-report; GBACKUP_NO_REPORTS=1 $G -q snapshots sam-taxes >/dev/null 2>&1
+check 'the environment switch stops reports too' '[ "$(wc -l < $T/got.jsonl)" = "$N" ]'
+$G reports off >/dev/null; kill $SINK 2>/dev/null
 
 # Recovery drive: a full copy that restores on another computer with nothing else.
 mkdir -p $T/usb

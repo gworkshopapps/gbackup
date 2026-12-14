@@ -332,5 +332,14 @@
 "Adds every line of the text you copied as a rule.": "Ajoute chaque ligne du texte copié comme règle.",
 "Copy rules": "Copier les règles",
 "Copies your rules, one per line, to paste into another backup or computer.": "Copie vos règles, une par ligne, pour les coller dans une autre sauvegarde ou sur un autre ordinateur.",
-"Ready-made": "Prêts à l'emploi"
+"Ready-made": "Prêts à l'emploi",
+"Problem reports": "Rapports de problèmes",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "Pour améliorer GBackup, l'application envoie un court rapport à l'équipe GBackup quand quelque chose ne va pas : le texte de l'erreur, la version de l'application et votre système (type d'ordinateur et système d'exploitation).",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "Jamais vos fichiers, noms de fichiers, noms de dossiers, chemins ni mots de passe. Les rapports sont gardés 30 jours.",
+"Send problem reports to the GBackup team": "Envoyer les rapports de problèmes à l'équipe GBackup",
+"You can change this at any time in Settings.": "Vous pouvez modifier cela à tout moment dans les Paramètres.",
+"Got it": "Compris",
+"Privacy policy": "Politique de confidentialité",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Quand quelque chose ne va pas, GBackup envoie le texte de l'erreur, sa version et votre système, afin que nous puissions corriger le problème. Jamais vos fichiers, noms de fichiers, noms de dossiers, chemins ni mots de passe. Chaque rapport est aussi écrit dans le journal.",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Les rapports sont envoyés uniquement à l'équipe GBackup. Nous ne les partageons avec personne et ne vendons jamais de données."
 }

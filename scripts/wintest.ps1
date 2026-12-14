@@ -4,6 +4,7 @@ $G = Join-Path $PSScriptRoot '..\target\release\gbackup.exe'
 $T = Join-Path $env:TEMP ("gbackup-test-" + [guid]::NewGuid().ToString('N').Substring(0,8))
 New-Item -ItemType Directory -Force "$T\src\sub","$T\src\node_modules" | Out-Null
 $env:GBACKUP_HOME = "$T\home"; $env:GBACKUP_PASSWORD = 'test-pass-123'; $env:GBACKUP_NO_KEYCHAIN = '1'
+$env:GBACKUP_REPORT_URL = 'http://127.0.0.1:9/api/error'   # problem reports made by this test never leave this computer
 $fail = 0
 function Check($name, $ok) { if ($ok) { "PASS  $name" } else { "FAIL  $name"; $script:fail++ } }
 function Hashes($dir) { Get-ChildItem $dir -Recurse -File | Where-Object { $_.FullName -notmatch 'node_modules' } | ForEach-Object { $_.FullName.Substring($dir.Length) + ' ' + (Get-FileHash $_.FullName -Algorithm SHA256).Hash } | Sort-Object }
@@ -109,6 +110,17 @@ $ex = (Resolve-Path "$T\exact").Path
 & $G -q backup exact | Out-Null; & $G -q restore exact --to "$T\exactout" | Out-Null
 Check 'a rule for one exact folder leaves out only that folder' (-not (Test-Path "$T\exactout\Old Stuff") -and (Test-Path "$T\exactout\sub\Old Stuff\c.txt"))
 Check 'a rule for one exact file leaves out only that file' (-not (Test-Path "$T\exactout\keep\private.key") -and (Test-Path "$T\exactout\keep\a.txt"))
+
+# Problem reports: nothing is tried before the person agrees.
+$status = (& $G reports) -join ' '
+cmd /c "`"$G`" reports test >nul 2>nul"
+Check 'no problem report before the person has agreed' ($status -match 'waiting for your say' -and $LASTEXITCODE -ne 0)
+& $G reports on | Out-Null
+$out = (cmd /c "`"$G`" reports test 2>&1") -join ' '
+Check 'after agreeing, a report is attempted' ($out -match 'could not be sent')
+Check 'the attempt is written to the log' (((& $G logs) -join ' ') -match 'problem report could not be sent')
+& $G reports off | Out-Null
+Check 'switched off again' (((& $G reports) -join ' ') -match 'are off')
 
 # Recovery drive: a full copy that restores on another computer with nothing else.
 New-Item -ItemType Directory -Force "$T\usb" | Out-Null

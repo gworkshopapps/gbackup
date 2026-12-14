@@ -104,6 +104,13 @@ enum Command {
     Filters,
     /// Reconnect the network share a plan's backup lives on, if it has dropped.
     Reconnect { plan: String },
+    /// Problem reports to the GBackup team: `on`, `off`, `status` (the default)
+    /// or `test`. A report is the error's wording, the app version and your
+    /// system. Never file names, folder names, paths or passwords.
+    Reports {
+        #[arg(value_parser = ["on", "off", "status", "test"], default_value = "status")]
+        action: String,
+    },
     /// Make (or bring up to date) a recovery drive: a full copy of the backup,
     /// a copy of GBackup and instructions, on a drive you can restore from
     /// anywhere. The recovery password is never written to it.
@@ -230,8 +237,17 @@ fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    // A crash is written to the log, and reported if the person allows reports.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        gbackup_core::report::crash(info, "cli");
+    }));
     let cli = Cli::parse();
     if let Err(e) = run(&cli) {
+        if let Some(sending) = gbackup_core::report::problem("command line", &format!("{e:#}"), "cli") {
+            let _ = sending.join();
+        }
         if cli.json {
             println!("{}", serde_json::json!({ "ok": false, "error": format!("{e:#}") }));
         } else {
@@ -906,6 +922,38 @@ fn run(cli: &Cli) -> Result<()> {
                     println!("Connected to \"{}\". See its points in time with:  gbackup snapshots {}", plan.name, plan.name);
                 }
                 println!("Nothing in the backup was changed. Restore with:  gbackup restore <name> --to <folder>");
+            }
+        }
+        Command::Reports { action } => {
+            use gbackup_core::report;
+            if action == "on" || action == "off" {
+                config.settings.problem_reports = action == "on";
+                // Turning them on here is the person saying yes; the app's notice is not needed again.
+                config.settings.reports_notice_seen = true;
+                config.save()?;
+            }
+            let on = report::enabled(&config);
+            if action == "test" {
+                if !on {
+                    bail!("problem reports are off, so nothing was sent. Turn them on with: gbackup reports on");
+                }
+                let sent = report::send("test", "a test report asked for with `gbackup reports test`", "cli");
+                if cli.json {
+                    out(serde_json::json!({ "sent": sent }));
+                } else {
+                    println!("{}", if sent { "Test report sent. Thank you." } else { "The test report could not be sent. Check the internet connection." });
+                }
+                if !sent {
+                    std::process::exit(1);
+                }
+            } else if cli.json {
+                out(serde_json::json!({ "problem_reports": on }));
+            } else if on {
+                println!("Problem reports are on. When something goes wrong, GBackup sends the error's wording, its version and your system to the GBackup team.\nNever file names, folder names, paths or passwords. Reports go only to the GBackup team and are never shared or sold.\nEach one is also written to the log (gbackup logs).\nTurn them off with: gbackup reports off     Privacy: {}", report::PRIVACY_URL);
+            } else if config.settings.problem_reports && std::env::var_os(report::OFF_ENV).is_none() {
+                println!("Problem reports are waiting for your say. Nothing has been sent.\nA report is the error's wording, GBackup's version and your system. Never file names, folder names, paths or passwords.\nTurn them on with: gbackup reports on     or off with: gbackup reports off     Privacy: {}", report::PRIVACY_URL);
+            } else {
+                println!("Problem reports are off. Nothing is sent.\nTurn them on with: gbackup reports on");
             }
         }
         Command::Reconnect { plan } => {

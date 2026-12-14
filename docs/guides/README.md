@@ -16,6 +16,7 @@ New to backups? Start with the first guide. Each one is short and assumes no exp
 | [How much history is kept](09-history.md) | You wonder why old versions disappear, or the backup is getting big |
 | [Command line](08-command-line.md) | You script things |
 | [Using GBackup with an AI assistant](11-ai-assistants.md) | You want an assistant to check, set up or restore backups with you |
+| [Problem reports and your privacy](13-problem-reports.md) | You want to know what GBackup sends to its makers, and how to turn it off |
 
 ## The three things to decide
 

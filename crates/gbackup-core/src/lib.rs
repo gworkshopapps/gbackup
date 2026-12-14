@@ -12,6 +12,7 @@ pub mod filters;
 pub mod human;
 pub mod logfile;
 pub mod progress;
+pub mod report;
 pub mod schedule;
 pub mod secrets;
 pub mod share;

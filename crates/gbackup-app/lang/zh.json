@@ -332,5 +332,14 @@
 "Adds every line of the text you copied as a rule.": "将你复制的文本中的每一行添加为一条规则。",
 "Copy rules": "复制规则",
 "Copies your rules, one per line, to paste into another backup or computer.": "按每行一条复制你的规则，可粘贴到另一个备份或另一台电脑中。",
-"Ready-made": "预设"
+"Ready-made": "预设",
+"Problem reports": "问题报告",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "为了让 GBackup 更好用，出现问题时它会向 GBackup 团队发送一份简短报告：错误的文字内容、应用版本和你的系统（电脑类型和操作系统）。",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "绝不发送你的文件、文件名、文件夹名、路径或密码。报告保留 30 天。",
+"Send problem reports to the GBackup team": "向 GBackup 团队发送问题报告",
+"You can change this at any time in Settings.": "你可以随时在“设置”中更改。",
+"Got it": "知道了",
+"Privacy policy": "隐私政策",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "出现问题时，GBackup 会发送错误的文字内容、版本和你的系统，以便我们修复。绝不发送你的文件、文件名、文件夹名、路径或密码。每份报告也会写入日志。",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "报告只会发送给 GBackup 团队。我们不会与任何人分享，也绝不出售数据。"
 }

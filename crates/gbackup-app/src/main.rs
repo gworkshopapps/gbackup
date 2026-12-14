@@ -44,6 +44,12 @@ fn set_dock_badge(label: Option<&str>) {
 fn set_dock_badge(_label: Option<&str>) {}
 
 fn main() -> eframe::Result {
+    // A crash is written to the log, and reported if the person allows reports.
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default_hook(info);
+        gbackup_core::report::crash(info, "desktop");
+    }));
     // Only one copy of the app at a time: a second launch just exits.
     let lock_path = gbackup_core::config::home_dir().map(|d| d.join("app.lock")).unwrap_or_else(|_| std::env::temp_dir().join("gbackup-app.lock"));
     if let Some(parent) = lock_path.parent() {
@@ -610,6 +616,10 @@ impl App {
         std::thread::spawn(move || {
             let sink: Arc<dyn EventSink> = Arc::new(Sink { run: run.clone(), ctx: ctx.clone() });
             let outcome = work(sink);
+            if let Err(problem) = &outcome {
+                // Sent only if the person allows reports, and only for faults that are ours to fix.
+                let _ = gbackup_core::report::problem(kind, problem, "desktop");
+            }
             if let Ok(mut guard) = run.lock() {
                 if let Some(r) = guard.as_mut() {
                     r.outcome = Some(outcome);
@@ -1122,6 +1132,37 @@ impl eframe::App for App {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
 
+        // Shown once, before any report can be sent: what is sent, and the switch.
+        if !self.config.settings.reports_notice_seen {
+            let mut done = false;
+            egui::Window::new(RichText::new(tr("Problem reports")).strong())
+                .collapsible(false)
+                .resizable(false)
+                .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .show(&ctx, |ui| {
+                    ui.set_width(470.0);
+                    ui.add_space(4.0);
+                    ui.label(tr("To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system."));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.")).color(DIM));
+                    ui.label(RichText::new(tr("Reports go only to the GBackup team. We share them with no one and never sell data.")).color(DIM));
+                    ui.add_space(10.0);
+                    ui.checkbox(&mut self.config.settings.problem_reports, tr("Send problem reports to the GBackup team"));
+                    ui.label(RichText::new(tr("You can change this at any time in Settings.")).color(DIM).small());
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        done = primary(ui, "Got it", true).clicked();
+                        if ui.add(egui::Button::new(ic(icon::SHIELD_CHECK, "Privacy policy")).min_size(egui::vec2(0.0, 36.0))).clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::report::PRIVACY_URL));
+                        }
+                    });
+                });
+            if done {
+                self.config.settings.reports_notice_seen = true;
+                self.save_settings();
+            }
+        }
+
         egui::Panel::left("plans")
             .exact_size(230.0)
             .resizable(false)
@@ -1348,6 +1389,21 @@ impl App {
                 if mac { "Show the percentage on the Dock icon" } else { "Show progress on the taskbar icon" },
                 "A small number on the app's icon while a backup is running.",
             );
+        });
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            section(ui, &ic(icon::PAPER_PLANE_TILT, "Problem reports"));
+            option(
+                ui,
+                &mut self.config.settings.problem_reports,
+                "Send problem reports to the GBackup team",
+                "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.",
+            );
+            ui.label(RichText::new(tr("Reports go only to the GBackup team. We share them with no one and never sell data.")).color(DIM).small());
+            ui.add_space(4.0);
+            if ui.button(ic(icon::SHIELD_CHECK, "Privacy policy")).clicked() {
+                ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::report::PRIVACY_URL));
+            }
         });
         ui.add_space(6.0);
         card(ui, |ui| {

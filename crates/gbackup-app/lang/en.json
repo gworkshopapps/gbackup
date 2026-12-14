@@ -332,5 +332,14 @@
 "{} with fast restore": "{} with fast restore",
 "~$report.docx, *.tmp, *.swp": "~$report.docx, *.tmp, *.swp",
 "~$report.docx, *.tmp, the Temp folder": "~$report.docx, *.tmp, the Temp folder",
-"·  last backup {}": "·  last backup {}"
+"·  last backup {}": "·  last backup {}",
+"Problem reports": "Problem reports",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.",
+"Send problem reports to the GBackup team": "Send problem reports to the GBackup team",
+"You can change this at any time in Settings.": "You can change this at any time in Settings.",
+"Got it": "Got it",
+"Privacy policy": "Privacy policy",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Reports go only to the GBackup team. We share them with no one and never sell data."
 }

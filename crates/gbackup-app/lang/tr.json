@@ -332,5 +332,14 @@
 "Adds every line of the text you copied as a rule.": "Kopyaladığınız metnin her satırını bir kural olarak ekler.",
 "Copy rules": "Kuralları kopyala",
 "Copies your rules, one per line, to paste into another backup or computer.": "Kurallarınızı, her satırda bir tane olacak şekilde kopyalar; başka bir yedeğe veya bilgisayara yapıştırabilirsiniz.",
-"Ready-made": "Hazır"
+"Ready-made": "Hazır",
+"Problem reports": "Sorun raporları",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "GBackup'ı daha iyi hale getirmek için, bir şeyler ters gittiğinde GBackup ekibine kısa bir rapor gönderir: hatanın metni, uygulamanın sürümü ve sisteminiz (bilgisayar türü ve işletim sistemi).",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "Dosyalarınız, dosya adlarınız, klasör adlarınız, yollar veya parolalarınız asla gönderilmez. Raporlar 30 gün saklanır.",
+"Send problem reports to the GBackup team": "Sorun raporlarını GBackup ekibine gönder",
+"You can change this at any time in Settings.": "Bunu istediğiniz zaman Ayarlar'dan değiştirebilirsiniz.",
+"Got it": "Anladım",
+"Privacy policy": "Gizlilik politikası",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Bir şeyler ters gittiğinde GBackup, sorunu düzeltebilmemiz için hatanın metnini, sürümünü ve sisteminizi gönderir. Dosyalarınız, dosya adlarınız, klasör adlarınız, yollar veya parolalarınız asla gönderilmez. Her rapor ayrıca günlüğe de yazılır.",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Raporlar yalnızca GBackup ekibine gider. Bunları kimseyle paylaşmayız ve verileri asla satmayız."
 }

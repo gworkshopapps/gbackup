@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Problem reports: when something goes wrong inside GBackup, it can send the error's wording, its version and your kind of system to the GBackup team, so faults get fixed quickly. The app tells you about it on first start and nothing is sent before that. Never file names, folder names, paths, backup names or passwords. One switch in Settings turns it off; `gbackup reports on|off|test` at a terminal. Every report is written to the log. See the new guide.
+- Crashes are written to the log.
+- The app's Guides button and the recovery drive's instruction page point to gbackupapp.com.
+
 ## 0.5.1
 
 - Fixed: in 0.5.0 the large page titles (a backup's name, "Welcome to GBackup") were blank.

@@ -332,5 +332,14 @@
 "Adds every line of the text you copied as a rule.": "Voegt elke regel van de gekopieerde tekst toe als regel.",
 "Copy rules": "Regels kopiëren",
 "Copies your rules, one per line, to paste into another backup or computer.": "Kopieert je regels, één per regel, om te plakken in een andere back-up of op een andere computer.",
-"Ready-made": "Kant-en-klaar"
+"Ready-made": "Kant-en-klaar",
+"Problem reports": "Probleemmeldingen",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "Om GBackup beter te maken, stuurt de app een korte melding naar het GBackup-team als er iets misgaat: de tekst van de foutmelding, de versie van de app en je systeem (type computer en besturingssysteem).",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "Nooit je bestanden, bestandsnamen, mapnamen, paden of wachtwoorden. Meldingen worden 30 dagen bewaard.",
+"Send problem reports to the GBackup team": "Probleemmeldingen naar het GBackup-team sturen",
+"You can change this at any time in Settings.": "Je kunt dit op elk moment wijzigen in Instellingen.",
+"Got it": "Begrepen",
+"Privacy policy": "Privacybeleid",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "Als er iets misgaat, stuurt GBackup de tekst van de foutmelding, de versie en je systeem, zodat we het kunnen oplossen. Nooit je bestanden, bestandsnamen, mapnamen, paden of wachtwoorden. Elke melding wordt ook in het logboek geschreven.",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "Meldingen gaan alleen naar het GBackup-team. We delen ze met niemand en verkopen nooit gegevens."
 }

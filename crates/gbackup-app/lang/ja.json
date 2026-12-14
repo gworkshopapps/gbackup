@@ -332,5 +332,14 @@
 "Adds every line of the text you copied as a rule.": "コピーしたテキストの各行をルールとして追加します。",
 "Copy rules": "ルールをコピー",
 "Copies your rules, one per line, to paste into another backup or computer.": "ルールを1行に1つずつコピーします。別のバックアップや別のコンピューターに貼り付けられます。",
-"Ready-made": "あらかじめ用意されたもの"
+"Ready-made": "あらかじめ用意されたもの",
+"Problem reports": "問題レポート",
+"To make GBackup better, it sends a short report to the GBackup team when something goes wrong: the error's wording, the app's version and your system.": "GBackupをより良くするため、問題が起きたときにGBackupチームへ短いレポートを送信します。内容は、エラーの文面、アプリのバージョン、お使いのコンピューターとOSの種類です。",
+"Never your files, file names, folder names, paths or passwords. Reports are kept for 30 days.": "ファイル、ファイル名、フォルダー名、パス、パスワードは送信しません。レポートは30日間保存されます。",
+"Send problem reports to the GBackup team": "問題レポートをGBackupチームに送信する",
+"You can change this at any time in Settings.": "この設定は、「設定」からいつでも変更できます。",
+"Got it": "了解",
+"Privacy policy": "プライバシーポリシー",
+"When something goes wrong, GBackup sends the error's wording, its version and your system, so we can fix it. Never your files, file names, folder names, paths or passwords. Each report is also written to the log.": "問題が起きたとき、GBackupはエラーの文面、バージョン、お使いのコンピューターとOSの種類を送信します。問題の修正に役立てるためです。ファイル、ファイル名、フォルダー名、パス、パスワードは送信しません。レポートはログにも記録されます。",
+"Reports go only to the GBackup team. We share them with no one and never sell data.": "レポートはGBackupチームにのみ送信されます。誰とも共有せず、データを販売することもありません。"
 }
