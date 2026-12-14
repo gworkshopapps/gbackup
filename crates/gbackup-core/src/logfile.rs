@@ -39,9 +39,31 @@ pub fn write(line: &str) {
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
         for part in line.lines() {
-            let _ = writeln!(file, "{stamp}  {part}");
+            let _ = writeln!(file, "{stamp}  {}", without_sign_in(part));
         }
     }
+}
+
+/// A line with any `user:password@` taken out of web addresses in it
+/// (`rest:https://sam:secret@host/` becomes `rest:https://…@host/`), so sign-in
+/// details for a storage service never reach the log.
+pub fn without_sign_in(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        out.push_str(before);
+        let end = after.find(|c: char| c.is_whitespace() || c == '/' || c == '"' || c == '\'').unwrap_or(after.len());
+        match after[..end].rfind('@') {
+            Some(sign) => {
+                out.push('…');
+                rest = &after[sign..];
+            }
+            None => rest = after,
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The last `lines` lines of the log, oldest first.

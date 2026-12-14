@@ -45,11 +45,16 @@ fn engine_err(e: Box<RusticError>) -> Error {
 }
 
 /// Errors that will not get better by waiting and trying again.
+/// Failures that trying again cannot fix. Everything else (a dropped
+/// connection, a share that went away) is retried.
 fn is_permanent(e: &Error) -> bool {
-    matches!(
-        e,
-        Error::Invalid(_) | Error::NoPassword(_) | Error::Keychain(_) | Error::NotEnoughSpace { .. }
-    )
+    if matches!(e, Error::Invalid(_) | Error::NoPassword(_) | Error::Keychain(_) | Error::NotEnoughSpace { .. } | Error::Busy(_)) {
+        return true;
+    }
+    let text = e.to_string().to_lowercase();
+    ["cryptographic", "wrong password", "no space left", "disk full", "permission denied", "access is denied", "read-only file system", "operation not permitted"]
+        .iter()
+        .any(|k| text.contains(k))
 }
 
 fn open_backends(
@@ -91,6 +96,18 @@ fn init_one(
     options: &BTreeMap<String, String>,
     password: &str,
 ) -> Result<()> {
+    // A backup is only ever made in a folder of its own: a new one, an empty
+    // one, or one that already holds a backup. Never in among other files,
+    // where turning the backup off later could take those files with it.
+    if local_parent(location).is_some() {
+        let folder = Path::new(location);
+        if folder.is_dir() && !folder_is_empty(folder) && !holds_only_a_backup(folder) {
+            return Err(Error::Invalid(format!(
+                "{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it",
+                folder.display()
+            )));
+        }
+    }
     if exists(config_dir, location, options)? {
         // Already a repository: just prove the password opens it.
         let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
@@ -107,6 +124,19 @@ fn init_one(
         )
         .map_err(engine_err)?;
     Ok(())
+}
+
+fn folder_is_empty(folder: &Path) -> bool {
+    std::fs::read_dir(folder).is_ok_and(|mut d| !d.any(|e| e.is_ok_and(|e| e.file_name() != ".DS_Store")))
+}
+
+/// True when `folder` holds a backup and nothing else: only then is it safe
+/// to delete as a whole.
+pub fn holds_only_a_backup(folder: &Path) -> bool {
+    const PARTS: [&str; 7] = ["config", "data", "index", "keys", "snapshots", "locks", ".DS_Store"];
+    folder.join("config").is_file()
+        && folder.join("data").is_dir()
+        && std::fs::read_dir(folder).is_ok_and(|mut d| d.all(|e| e.is_ok_and(|e| e.file_name().to_str().is_some_and(|n| PARTS.contains(&n)))))
 }
 
 /// Create the destination (and the fast-restore copy, if the plan has one).
@@ -188,6 +218,9 @@ pub struct CopyReport {
     /// New data actually written after deduplication and compression.
     pub bytes_added: u64,
     pub seconds: f64,
+    /// Files and folders that could not be read (no permission, locked by
+    /// another program, only in the cloud) and so are NOT in this backup.
+    pub unreadable: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -243,6 +276,24 @@ fn backup_once(
         .chain(library.iter().copied())
         .map(|g| if g.starts_with('!') { g.to_string() } else { format!("!{g}") })
         .collect();
+    // A backup kept inside one of the folders it protects (or its fast-restore
+    // copy, or GBackup's own settings and cache) must not be backed up into
+    // itself: it would grow with every run.
+    let mut globs = globs;
+    let own: Vec<PathBuf> = local_parent(&plan.destination)
+        .map(Path::to_path_buf)
+        .into_iter()
+        .chain(plan.fast_restore.clone())
+        .chain(std::iter::once(config_dir.to_path_buf()))
+        .collect();
+    for folder in own {
+        let folder = folder.canonicalize().unwrap_or(folder);
+        if plan.sources.iter().any(|s| folder.starts_with(s.canonicalize().unwrap_or_else(|_| s.clone()))) {
+            if let Some(text) = folder.to_str() {
+                globs.push(format!("!{}", crate::filters::literal(&text.replace('\\', "/"))));
+            }
+        }
+    }
     opts.excludes = Excludes::default().globs(globs);
     if plan.skip_build_files {
         opts.ignore_filter_opts = LocalSourceFilterOptions::default()
@@ -290,6 +341,7 @@ fn copy_report(snap: &SnapshotFile) -> CopyReport {
         bytes_processed: s.map(|s| s.total_bytes_processed).unwrap_or(0),
         bytes_added: s.map(|s| s.data_added_packed).unwrap_or(0),
         seconds: s.map(|s| s.total_duration).unwrap_or(0.0),
+        unreadable: s.map(|s| s.error_count).unwrap_or(0),
     }
 }
 
@@ -329,18 +381,48 @@ pub fn run_backup(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Res
                 r.fast_restore_problem.as_ref().map(|p| format!("; fast-restore copy not updated: {p}")).unwrap_or_default()
             )
         },
-        || run_backup_inner(config, plan, sink),
+        || {
+            // One program at a time per backup: the app, the command line, a
+            // scheduled command and an assistant must never work on it together.
+            let _lock = plan_lock(config, &plan.name)?;
+            run_backup_inner(config, plan, sink)
+        },
     )
 }
 
+/// Held for as long as one program is backing up, cleaning or copying a plan.
+/// Dropping it (or the program ending for any reason) lets the next one in.
+pub struct PlanLock(#[allow(dead_code)] std::fs::File);
+
+/// Take the plan's lock, or say plainly that something else has it.
+pub fn plan_lock(config: &Config, plan: &str) -> Result<PlanLock> {
+    let dir = config.dir().join("state");
+    std::fs::create_dir_all(&dir)?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(dir.join(format!("{plan}.lock")))?;
+    match fs4::fs_std::FileExt::try_lock_exclusive(&file) {
+        Ok(true) => Ok(PlanLock(file)),
+        _ => Err(Error::Busy(plan.to_string())),
+    }
+}
+
 fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<BackupReport> {
-    let password = secrets::get_password(&plan.name)?;
     let mut state = config.state(&plan.name);
     // `in_progress` still set from a previous run means that run never finished
     // (crash, power loss, closed laptop): recover its uploads before continuing.
+    // (The plan's lock is held, so it cannot be another program still at work.)
     let mut needs_recovery = state.in_progress;
     let fast_needs_recovery = state.in_progress;
     state.last_attempt_unix = Some(now_unix());
+    // The attempt is on record before anything can fail, so a missing password
+    // shows up as this backup needing attention and waits its turn like any other failure.
+    let password = match secrets::get_password(&plan.name) {
+        Ok(p) => p,
+        Err(e) => {
+            state.last_error = Some(e.to_string());
+            config.save_state(&plan.name, &state)?;
+            return Err(e);
+        }
+    };
     state.in_progress = true;
     config.save_state(&plan.name, &state)?;
 
@@ -443,6 +525,37 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         }
     };
 
+    // Nothing at all could be read: that is a failure, however politely the
+    // engine finished. (Typical cause: the program has no permission to read
+    // the folders, as with a scheduled command on macOS.)
+    if destination.files == 0 && destination.unreadable > 0 {
+        let msg = format!(
+            "none of the files could be read ({} items refused). GBackup may not have permission to read these folders",
+            destination.unreadable
+        );
+        state.last_error = Some(msg.clone());
+        state.in_progress = false;
+        config.save_state(&plan.name, &state)?;
+        return Err(Error::Invalid(msg));
+    }
+    // A backup that suddenly holds far fewer files than the last one (an
+    // unmounted disk, an emptied folder) or that had to skip files is kept, but
+    // it must not push good older points in time out: no thinning this run.
+    let previous_files = state.last_files.unwrap_or(0);
+    let shrank = previous_files >= 20 && destination.files * 2 < previous_files;
+    let suspicious = shrank || destination.unreadable > 0;
+    if shrank {
+        sink.emit(Event::Warning {
+            message: format!(
+                "this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept",
+                destination.files, previous_files
+            ),
+        });
+    }
+    if destination.unreadable > 0 {
+        sink.emit(Event::Warning { message: format!("{} files or folders could not be read and are not in this backup", destination.unreadable) });
+    }
+    state.last_unreadable = destination.unreadable;
     state.last_success_unix = Some(now_unix());
     state.last_error = None;
     state.in_progress = false;
@@ -454,7 +567,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
 
     // Thin out old points in time according to the plan's keep rule. A failure
     // here never fails the backup that has just succeeded.
-    let cleanup = match clean_up(config, plan, false, sink.clone()) {
+    let cleanup = match if suspicious { Ok(CleanupReport::default()) } else { clean_up_locked(config, plan, false, sink.clone()) } {
         Ok(report) => Some(report),
         Err(e) => {
             sink.emit(Event::Warning { message: format!("old backups were not cleaned up: {e}") });
@@ -590,7 +703,7 @@ fn restore_from(
     // whole original path (/Users/name/...) underneath it.
     let paths: Vec<&String> = snap.paths.iter().collect();
     let full_path = match (snap_path.contains(':'), paths.as_slice()) {
-        (false, [only]) => format!("{}:{}", snap.id, only),
+        (false, [only]) => format!("{}:{}", snap.id, tree_path(only)),
         (false, _) => snap.id.to_string(),
         (true, _) => snap_path.to_string(),
     };
@@ -893,7 +1006,16 @@ fn cleanup_one(
         .collect();
     let total = snaps.len();
     let now = rustic_core::jiff::Zoned::now();
-    let decided = keep.apply(snaps, &now).map_err(engine_err)?;
+    // The rule is applied to each computer's points in time separately, so two
+    // computers that share a backup never thin out each other's history.
+    let mut by_host: BTreeMap<String, Vec<SnapshotFile>> = BTreeMap::new();
+    for snap in snaps {
+        by_host.entry(snap.hostname.clone()).or_default().push(snap);
+    }
+    let mut decided = Vec::new();
+    for (_, group) in by_host {
+        decided.extend(keep.apply(group, &now).map_err(engine_err)?);
+    }
     let mut doomed: Vec<&SnapshotFile> = decided.iter().filter(|d| !d.keep).map(|d| &d.snapshot).collect();
     doomed.sort_by_key(|s| std::cmp::Reverse(s.time.timestamp()));
     let mut report = CleanupReport {
@@ -933,6 +1055,13 @@ const RECLAIM_EVERY_DAYS: i64 = 7;
 /// report says what would happen. Removal only ever touches this plan's own
 /// points in time, and the newest ones are always kept.
 pub fn clean_up(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn EventSink>) -> Result<CleanupReport> {
+    // A preview changes nothing and needs no lock; a real clean-up does.
+    let _lock = if preview { None } else { Some(plan_lock(config, &plan.name)?) };
+    clean_up_locked(config, plan, preview, sink)
+}
+
+/// The clean-up itself, for callers that already hold the plan's lock.
+fn clean_up_locked(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn EventSink>) -> Result<CleanupReport> {
     if plan.retention == Retention::KeepAll {
         return Ok(CleanupReport { preview, ..Default::default() });
     }
@@ -1054,9 +1183,22 @@ fn open_for_reading(
 fn snapshot_root(snap: &SnapshotFile) -> String {
     let paths: Vec<&String> = snap.paths.iter().collect();
     match paths.as_slice() {
-        [only] => (*only).clone(),
+        [only] => tree_path(only),
         _ => "/".to_string(),
     }
+}
+
+/// Where a backed-up folder sits inside the backup, as this computer has to
+/// ask for it. A backup made on Windows records `C:\Users\Sam\Documents` and
+/// keeps it as C / Users / Sam / Documents; a Mac or Linux computer reading
+/// that backup must ask for `/C/Users/Sam/Documents`, or it finds nothing.
+fn tree_path(stored: &str) -> String {
+    let b = stored.as_bytes();
+    let windows_made = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/');
+    if cfg!(windows) || !windows_made {
+        return stored.to_string();
+    }
+    format!("/{}/{}", stored[..1].to_string(), stored[3..].replace('\\', "/"))
 }
 
 // "For this my son was dead, and is alive again; he was lost, and is found. And they began to be merry."
@@ -1200,6 +1342,7 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
         |r: &RecoveryDriveReport| format!("{} points in time on the drive ({} added), {} bytes", r.points_in_time, r.points_added, r.bytes),
         || {
             let sink = crate::logfile::tee(sink, &plan.name);
+            let _lock = plan_lock(config, &plan.name)?;
             if !drive.is_dir() {
                 return Err(Error::Invalid(format!("{} is not a folder that is connected right now", drive.display())));
             }

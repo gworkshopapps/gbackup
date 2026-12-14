@@ -8,7 +8,7 @@
 
 **Everything.** Press **Restore all…** next to a date and choose a folder.
 
-**Restore into a new, empty folder**, not on top of your current files. Then look through it and copy back what you need. This way a restore can never overwrite newer work.
+**A restore never writes over your current files.** If the folder you choose already has files in it, GBackup makes a new folder inside it called "Restored" with today's date and puts the files there. Look through it and copy back what you need.
 
 Rows marked **fast restore** come from the copy on this computer, with no download. Rows marked **download** are fetched from the destination.
 

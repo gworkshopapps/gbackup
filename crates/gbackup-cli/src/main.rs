@@ -48,9 +48,13 @@ enum Command {
         /// Snapshot id or `latest`. Add `:sub/path` to restore one folder or file.
         #[arg(default_value = "latest")]
         snapshot: String,
-        /// Folder to restore into.
+        /// Folder to restore into. A new or empty folder, unless --overwrite is given.
         #[arg(long)]
         to: PathBuf,
+        /// Restore into a folder that already has files. Files there with the
+        /// same names are replaced by the backed-up versions.
+        #[arg(long)]
+        overwrite: bool,
     },
     /// List a folder inside a backup. Add `:path` to the snapshot to look deeper.
     Ls {
@@ -151,8 +155,15 @@ enum PlanCmd {
     List,
     /// Show one plan.
     Show { name: String },
-    /// Remove a plan (the backed-up data is left untouched).
-    Remove { name: String },
+    /// Remove a plan. The backed-up data is left untouched, and so is its
+    /// recovery password in the keychain, so the backup can be connected again.
+    Remove {
+        name: String,
+        /// Also delete the recovery password from the keychain. Without it the
+        /// backup can never be opened again unless you wrote the password down.
+        #[arg(long)]
+        forget_password: bool,
+    },
     /// Store the password for an existing backup in the system keychain.
     Password { name: String },
     /// Show a backup's recovery password, so you can write it down.
@@ -483,19 +494,35 @@ fn run(cli: &Cli) -> Result<()> {
             let mut plan = plan;
             plan.share = engine::share_of(&plan);
             config.add_plan(plan.clone())?;
-            engine::init_plan(&config, &plan, &password)?;
+            // The password is kept before anything is made at the destination, so a
+            // failure can never leave a backup nobody can open.
             let stored = secrets::set_password(&plan.name, &password);
+            // A password GBackup made up is shown to a person at a terminal, never
+            // into a pipe, a script's output or JSON.
+            let show = generated && std::io::stdout().is_terminal() && !cli.json;
+            if generated && stored.is_err() && !show {
+                bail!("the new backup's recovery password could not be saved to the keychain, and there is no terminal to show it on, so the backup was not created. Run this at a terminal, or give your own password with --password-stdin");
+            }
+            if let Err(e) = engine::init_plan(&config, &plan, &password) {
+                if stored.is_ok() {
+                    let _ = secrets::delete_password(&plan.name);
+                }
+                return Err(e.into());
+            }
             config.save()?;
             if cli.json {
                 out(serde_json::json!({
                     "ok": true, "plan": plan,
-                    "generated_password": generated.then_some(&password),
+                    "password_generated": generated,
                     "password_in_keychain": stored.is_ok(),
+                    "see_the_password": generated.then(|| format!("at a terminal: gbackup plan recovery {}", plan.name)),
                 }));
             } else {
                 println!("Plan \"{}\" is ready.", plan.name);
-                if generated {
+                if show {
                     println!("\nRecovery password (write it down, it is the only way to open this backup):\n\n    {password}\n");
+                } else if generated {
+                    println!("A recovery password was made and saved in the keychain. See it at a terminal with:  gbackup plan recovery {}", plan.name);
                 }
                 match stored {
                     Ok(()) => println!("The password is saved in this computer's keychain."),
@@ -523,14 +550,21 @@ fn run(cli: &Cli) -> Result<()> {
                 print_plan(&config, plan);
             }
         }
-        Command::Plan(PlanCmd::Remove { name }) => {
+        Command::Plan(PlanCmd::Remove { name, forget_password }) => {
             let plan = config.remove_plan(name)?;
             config.save()?;
-            let _ = secrets::delete_password(name);
+            if *forget_password {
+                secrets::delete_password(name)?;
+            }
             if cli.json {
-                out(serde_json::json!({ "ok": true, "removed": plan.name }));
+                out(serde_json::json!({ "ok": true, "removed": plan.name, "password_forgotten": forget_password }));
             } else {
                 println!("Removed plan \"{name}\". The backup data at {} was not touched.", plan.destination);
+                if *forget_password {
+                    println!("Its recovery password was deleted from the keychain. Only a copy you wrote down can open that backup now.");
+                } else {
+                    println!("Its recovery password is still in the keychain, so you can connect to it again with:  gbackup connect <folder>");
+                }
             }
         }
         Command::Plan(PlanCmd::Password { name }) => {
@@ -542,6 +576,14 @@ fn run(cli: &Cli) -> Result<()> {
                 std::io::stdin().read_to_string(&mut s)?;
                 s.trim_end_matches(['\r', '\n']).to_string()
             };
+            if password.is_empty() {
+                bail!("the password cannot be empty; nothing was changed");
+            }
+            // Never replace a working password with one that does not open the backup.
+            let plan = config.plan(name)?;
+            if engine::destination_holds_backup(plan) {
+                engine::init_plan(&config, plan, &password).context("that password does not open this backup; the saved one was not changed")?;
+            }
             secrets::set_password(name, &password)?;
             if cli.json {
                 out(serde_json::json!({ "ok": true }));
@@ -555,7 +597,9 @@ fn run(cli: &Cli) -> Result<()> {
             if !std::io::stdout().is_terminal() || cli.json {
                 bail!("the recovery password is only shown at a terminal, to a person");
             }
-            let password = secrets::get_password(name)?;
+            // From the keychain only: the environment override is one value for
+            // every backup and may not be this backup's password at all.
+            let password = secrets::keychain_password(name).context("this backup's recovery password is not in the keychain on this computer")?;
             println!("Recovery password for \"{name}\":\n\n    {password}\n");
             println!("Write it down or save it in a password manager. It is the only way to open\nthis backup if this computer is lost.");
         }
@@ -831,9 +875,14 @@ fn run(cli: &Cli) -> Result<()> {
                 }
             }
         }
-        Command::Restore { plan, snapshot, to } => {
+        Command::Restore { plan, snapshot, to, overwrite } => {
             let plan = config.plan(plan)?;
             let target = absolute(to.clone())?;
+            // Restoring over a folder replaces newer files with the backed-up ones.
+            let has_files = std::fs::read_dir(&target).is_ok_and(|mut d| d.any(|e| e.is_ok_and(|e| e.file_name() != ".DS_Store")));
+            if has_files && !overwrite {
+                bail!("{} already has files in it. Restore into a new or empty folder, or add --overwrite to replace files there with the backed-up versions", target.display());
+            }
             let r = engine::restore(&config, plan, snapshot, &target, sink.clone())?;
             ui.clear();
             if cli.json {
@@ -1088,12 +1137,12 @@ fn run(cli: &Cli) -> Result<()> {
             config.save()?;
             let mut freed = None;
             if let (Some(path), true) = (&old, delete) {
-                // Only ever delete a folder that really is a backup repository.
-                if path.join("config").is_file() && path.join("data").is_dir() {
+                // Only ever delete a folder that holds a backup and nothing else.
+                if engine::holds_only_a_backup(path) {
                     freed = Some(space::dir_size(path));
                     std::fs::remove_dir_all(path)?;
                 } else {
-                    bail!("{} does not look like a gbackup copy, so nothing was deleted", path.display());
+                    bail!("{} holds other files besides the local copy, so nothing was deleted. Fast restore is off; remove the copy by hand if you want the space back", path.display());
                 }
             }
             if cli.json {

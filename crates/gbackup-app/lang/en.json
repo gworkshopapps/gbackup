@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   ({} checked, {} new)",
-" The fast-restore copy was NOT updated: {}": " The fast-restore copy was NOT updated: {}",
-" {} old points in time were thinned out; {} are kept.": " {} old points in time were thinned out; {} are kept.",
 "\"{}\" has not been backed up for more than 3 days.": "\"{}\" has not been backed up for more than 3 days.",
 ", about {} afterwards": ", about {} afterwards",
 ", which is not enough": ", which is not enough",
@@ -346,5 +344,17 @@
 "No, don't send": "No, don't send",
 "Start GBackup when I log in": "Start GBackup when I log in",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.",
-"The GBackup app could not be found.": "The GBackup app could not be found."
+"The GBackup app could not be found.": "The GBackup app could not be found.",
+"The fast-restore copy was NOT updated: {}": "The fast-restore copy was NOT updated: {}",
+"{} old points in time were thinned out; {} are kept.": "{} old points in time were thinned out; {} are kept.",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "{} files or folders could not be read and are NOT in this backup. Open the log to see which.",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.",
+"Yes, change it": "Yes, change it",
+"Keep it as it was": "Keep it as it was",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackup hit an internal fault and stopped this job. The details are in the log.",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "none of the files could be read ({} items refused). GBackup may not have permission to read these folders",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept",
+"{} files or folders could not be read and are not in this backup": "{} files or folders could not be read and are not in this backup"
 }

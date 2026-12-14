@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   (확인 {}, 새 데이터 {})",
-" The fast-restore copy was NOT updated: {}": " 빠른 복원 사본은 업데이트되지 않았어요: {}",
-" {} old points in time were thinned out; {} are kept.": " 오래된 시점 {}개를 정리했고, {}개는 남겨 두었어요.",
 "\"{}\" has not been backed up for more than 3 days.": "\"{}\" 백업이 3일 넘게 이루어지지 않았어요.",
 ", about {} afterwards": ", 사용 후 약 {} 남아요",
 ", which is not enough": ", 공간이 부족해요",
@@ -346,5 +344,17 @@
 "No, don't send": "아니요, 보내지 않기",
 "Start GBackup when I log in": "로그인할 때 GBackup 시작",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "앱을 열지 않아도 예약된 백업이 실행돼요. 조용히 시작되며 메뉴 막대나 시스템 트레이에 아이콘만 표시돼요.",
-"The GBackup app could not be found.": "GBackup 앱을 찾을 수 없어요."
+"The GBackup app could not be found.": "GBackup 앱을 찾을 수 없어요.",
+"The fast-restore copy was NOT updated: {}": "빠른 복원 사본은 업데이트되지 않았어요: {}",
+"{} old points in time were thinned out; {} are kept.": "오래된 시점 {}개를 정리했고, {}개는 남겨 두었어요.",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "파일 또는 폴더 {}개를 읽지 못해서 이 백업에 포함되지 않았어요. 로그를 열어 어떤 것인지 확인하세요.",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "\"{}\"(으)로 바꿀까요? 다음 백업 때 이 규칙이 보관하는 기간보다 오래된 시점은 영구적으로 삭제돼요.",
+"Yes, change it": "네, 바꿀게요",
+"Keep it as it was": "그대로 두기",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackup에 내부 오류가 생겨서 이 작업을 멈췄어요. 자세한 내용은 로그에 있어요.",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "\"{}\"은(는) 다른 GBackup 창이나 명령이 이미 작업 중이에요. 끝난 뒤에 다시 시도하세요",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "읽을 수 있는 파일이 하나도 없어요({} 항목 거부됨). GBackup에 이 폴더들을 읽을 권한이 없을 수 있어요",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{}에는 이미 다른 파일이 있어요. 백업용으로 새 폴더나 빈 폴더를 선택하세요. 예를 들면 그 안에 만든 폴더예요",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "이 백업은 지난번보다 파일이 훨씬 적어요(지금 {}개, 이전 {}개). 이전 시점은 모두 보관했어요",
+"{} files or folders could not be read and are not in this backup": "파일 또는 폴더 {}개를 읽지 못해서 이 백업에 들어 있지 않아요"
 }

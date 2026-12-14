@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   ({}を確認、新規{})",
-" The fast-restore copy was NOT updated: {}": " 高速復元用のコピーは更新されませんでした：{}",
-" {} old points in time were thinned out; {} are kept.": " 古い復元ポイントを{}件整理しました。残っているのは{}件です。",
 "\"{}\" has not been backed up for more than 3 days.": "「{}」は3日以上バックアップされていません。",
 ", about {} afterwards": "、その後の空きは約{}",
 ", which is not enough": "、これでは足りません",
@@ -346,5 +344,17 @@
 "No, don't send": "いいえ、送信しない",
 "Start GBackup when I log in": "ログイン時にGBackupを起動",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "アプリを開かなくても、スケジュールされたバックアップが実行されます。静かに起動し、メニューバーまたはシステムトレイにアイコンだけが表示されます。",
-"The GBackup app could not be found.": "GBackupアプリが見つかりませんでした。"
+"The GBackup app could not be found.": "GBackupアプリが見つかりませんでした。",
+"The fast-restore copy was NOT updated: {}": "高速復元用のコピーは更新されませんでした：{}",
+"{} old points in time were thinned out; {} are kept.": "古い復元ポイントを{}件整理しました。残っているのは{}件です。",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "{}個のファイルまたはフォルダーを読み取れず、このバックアップには含まれていません。どれかはログを開いて確認してください。",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "\"{}\"に変更しますか？次回のバックアップで、このルールが保持する期間より古い復元ポイントは完全に削除されます。",
+"Yes, change it": "はい、変更する",
+"Keep it as it was": "そのままにする",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackupで内部的な不具合が発生し、この処理を停止しました。詳細はログに記録されています。",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "\"{}\"は、別のGBackupウィンドウまたはコマンドですでに処理中です。完了してからもう一度お試しください",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "読み取れたファイルはありませんでした（{}件が拒否されました）。GBackupにこれらのフォルダーを読み取る権限がない可能性があります",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{}にはすでに他のファイルがあります。バックアップ用に、新しいフォルダーか空のフォルダーを選んでください。たとえば、その中に作ったフォルダーです",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "このバックアップのファイル数は前回よりかなり少なくなっています（今回{}件、前回{}件）。古い復元ポイントはすべて保持されました",
+"{} files or folders could not be read and are not in this backup": "{}個のファイルまたはフォルダーを読み取れず、このバックアップには含まれていません"
 }

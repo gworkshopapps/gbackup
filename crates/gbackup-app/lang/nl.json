@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   ({} gecontroleerd, {} nieuw)",
-" The fast-restore copy was NOT updated: {}": " De kopie voor snel herstel is NIET bijgewerkt: {}",
-" {} old points in time were thinned out; {} are kept.": " {} oude herstelpunten zijn uitgedund; er blijven er {} bewaard.",
 "\"{}\" has not been backed up for more than 3 days.": "Van \"{}\" is al meer dan 3 dagen geen back-up gemaakt.",
 ", about {} afterwards": ", daarna ongeveer {}",
 ", which is not enough": ", en dat is niet genoeg",
@@ -346,5 +344,17 @@
 "No, don't send": "Nee, niet sturen",
 "Start GBackup when I log in": "GBackup starten bij het inloggen",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "Zodat geplande back-ups draaien zonder dat je de app opent. De app start op de achtergrond, alleen met zijn icoon in de menubalk of het systeemvak.",
-"The GBackup app could not be found.": "De GBackup-app is niet gevonden."
+"The GBackup app could not be found.": "De GBackup-app is niet gevonden.",
+"The fast-restore copy was NOT updated: {}": "De kopie voor snel herstel is NIET bijgewerkt: {}",
+"{} old points in time were thinned out; {} are kept.": "{} oude herstelpunten zijn uitgedund; er blijven er {} bewaard.",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "{} bestanden of mappen konden niet worden gelezen en staan NIET in deze back-up. Open het logboek om te zien welke.",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "Wijzigen naar \"{}\"? Bij de volgende back-up worden herstelpunten die ouder zijn dan wat deze regel bewaart, voorgoed verwijderd.",
+"Yes, change it": "Ja, wijzigen",
+"Keep it as it was": "Laten zoals het was",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackup is op een interne fout gestuit en heeft deze taak gestopt. De details staan in het logboek.",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "Een ander GBackup-venster of een andere opdracht is al bezig met \"{}\". Probeer het opnieuw als dat klaar is",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "geen van de bestanden kon worden gelezen ({} items geweigerd). GBackup heeft mogelijk geen toestemming om deze mappen te lezen",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{} bevat al andere bestanden. Kies een nieuwe of lege map voor de back-up, bijvoorbeeld een map daarbinnen",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "deze back-up bevat veel minder bestanden dan de vorige ({} nu, {} eerder). Oudere herstelpunten zijn allemaal bewaard",
+"{} files or folders could not be read and are not in this backup": "{} bestanden of mappen konden niet worden gelezen en staan niet in deze back-up"
 }

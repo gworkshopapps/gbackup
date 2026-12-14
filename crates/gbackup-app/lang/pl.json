@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   (sprawdzone: {}, nowe: {})",
-" The fast-restore copy was NOT updated: {}": " Kopia do szybkiego przywracania NIE została zaktualizowana: {}",
-" {} old points in time were thinned out; {} are kept.": " Przerzedzone stare punkty przywracania: {}; zachowane: {}.",
 "\"{}\" has not been backed up for more than 3 days.": "\"{}\" nie ma nowej kopii od ponad 3 dni.",
 ", about {} afterwards": ", po tym około {}",
 ", which is not enough": ", co nie wystarczy",
@@ -346,5 +344,17 @@
 "No, don't send": "Nie, nie wysyłaj",
 "Start GBackup when I log in": "Uruchamiaj GBackup po zalogowaniu",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "Aby zaplanowane kopie działały bez otwierania aplikacji. Uruchamia się po cichu, pokazując tylko ikonę na pasku menu lub w obszarze powiadomień.",
-"The GBackup app could not be found.": "Nie znaleziono aplikacji GBackup."
+"The GBackup app could not be found.": "Nie znaleziono aplikacji GBackup.",
+"The fast-restore copy was NOT updated: {}": "Kopia do szybkiego przywracania NIE została zaktualizowana: {}",
+"{} old points in time were thinned out; {} are kept.": "Przerzedzone stare punkty przywracania: {}; zachowane: {}.",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "Nie udało się odczytać plików lub folderów ({}). NIE ma ich w tej kopii. Otwórz dziennik, aby zobaczyć, których.",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "Zmienić na \"{}\"? Przy następnej kopii punkty przywracania starsze, niż zachowuje ta reguła, zostaną usunięte na stałe.",
+"Yes, change it": "Tak, zmień",
+"Keep it as it was": "Zostaw jak było",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackup napotkał błąd wewnętrzny i zatrzymał to zadanie. Szczegóły są w dzienniku.",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "Z \"{}\" pracuje już inne okno lub polecenie GBackup. Spróbuj ponownie, gdy skończy",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "nie udało się odczytać żadnego z plików (odmowa dla {} elementów). GBackup może nie mieć uprawnień do odczytu tych folderów",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "W {} są już inne pliki. Wybierz nowy lub pusty folder na kopię, na przykład folder wewnątrz niego",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "ta kopia zawiera znacznie mniej plików niż poprzednia (teraz {}, wcześniej {}). Wszystkie starsze punkty przywracania zostały zachowane",
+"{} files or folders could not be read and are not in this backup": "nie udało się odczytać plików lub folderów ({}); nie ma ich w tej kopii"
 }

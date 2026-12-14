@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   (已检查 {}，新增 {})",
-" The fast-restore copy was NOT updated: {}": " 快速恢复副本未能更新：{}",
-" {} old points in time were thinned out; {} are kept.": " 已精简 {} 个较旧的时间点，保留 {} 个。",
 "\"{}\" has not been backed up for more than 3 days.": "“{}”已超过 3 天没有备份。",
 ", about {} afterwards": "，之后约剩 {}",
 ", which is not enough": "，但空间不够",
@@ -346,5 +344,17 @@
 "No, don't send": "否，不发送",
 "Start GBackup when I log in": "登录时启动 GBackup",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "这样无需打开应用，计划的备份也会照常运行。它会安静地启动，只在菜单栏或系统托盘中显示图标。",
-"The GBackup app could not be found.": "找不到 GBackup 应用。"
+"The GBackup app could not be found.": "找不到 GBackup 应用。",
+"The fast-restore copy was NOT updated: {}": "快速恢复副本未能更新：{}",
+"{} old points in time were thinned out; {} are kept.": "已精简 {} 个较旧的时间点，保留 {} 个。",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "有 {} 个文件或文件夹无法读取，没有保存在这个备份中。打开日志查看是哪些。",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "改为\"{}\"吗？下次备份时，比此规则所保留范围更早的时间点将被永久删除。",
+"Yes, change it": "是，更改",
+"Keep it as it was": "保持原样",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackup 遇到内部故障，已停止此任务。详细信息在日志中。",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "\"{}\"正被另一个 GBackup 窗口或命令占用。请在它完成后再试",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "所有文件都无法读取（{} 项被拒绝）。GBackup 可能没有读取这些文件夹的权限",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{} 中已有其他文件。请为备份选择一个新的或空的文件夹，例如其中的一个文件夹",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "这个备份的文件数量比上一次少得多（现在 {}，之前 {}）。较早的时间点都已保留",
+"{} files or folders could not be read and are not in this backup": "有 {} 个文件或文件夹无法读取，不在这个备份中"
 }

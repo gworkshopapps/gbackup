@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.0
+
+A safety release, from a full review of the code by three independent reviewers.
+
+Protecting your backups:
+- Only one program can work on a backup at a time. The app, the command line, a scheduled command and an assistant can no longer run the same backup together.
+- A backup that could not read some files now says so, on the backup's page and in the result, instead of showing a plain success. If nothing could be read, it is a failure.
+- After a backup that skipped files, or that suddenly holds far fewer files than the last one (an unplugged disk, an emptied folder), no older points in time are removed.
+- History is thinned for each computer separately, so two computers sharing a backup cannot remove each other's history.
+- A backup is only created in a new or empty folder, never among other files, and `fast-restore disable --delete` only deletes a folder that holds nothing but the local copy.
+- A backup kept inside a folder it protects is no longer backed up into itself.
+- Choosing a shorter "History kept" asks before it applies.
+- Backups made on Windows can now be browsed and restored on a Mac or Linux computer.
+
+Restoring:
+- The app never restores over existing files: if the chosen folder has files, they go into a new "Restored" folder inside it.
+- `gbackup restore` refuses a folder that has files unless `--overwrite` is given.
+
+Assistants:
+- An assistant can no longer shorten the history rule or add a rule that leaves out everything.
+- A malformed message or an internal fault no longer ends the assistant session.
+
+Passwords and privacy:
+- A generated recovery password is shown only at a terminal, never into a pipe or `--json`.
+- `plan remove` keeps the recovery password in the keychain; `plan password` refuses an empty or wrong password; `plan recovery` shows the keychain's password, not the environment override.
+- Problem reports and the "Report a bug" text are scrubbed more strictly; sign-in details in storage addresses no longer reach the log; the settings file is private to you.
+
+Fixes:
+- Translations no longer rewrite your own folder names, paths or error messages.
+- A job that hits an internal fault ends with an error instead of leaving the app stuck.
+- A failed setup shows why and keeps your answers.
+- "Start at login" turned on from the command line on a Mac started the wrong program.
+- Windows: Settings no longer flashes console windows.
+- A daily time that does not exist on the day the clocks go forward runs an hour later instead of skipping the day; a wrong computer clock no longer stops backups for good.
+- Errors that retrying cannot fix (full disk, no permission, damaged backup) are no longer retried for minutes.
+- Filters: "Installed software" no longer leaves out folders merely named Windows or snap, Store app data, or Xcode archives. A chosen folder with brackets in its name is left out exactly.
+- One notification per failure, not one every 15 minutes.
+
 ## 0.6.2
 
 - Linux: GBackup now has Linux builds for Intel/AMD (x86_64) and ARM (aarch64) computers, as a `.deb` for Debian and Ubuntu and as a `.tar.gz` with an installer for other systems. The app, the command line and the system tray icon all work; the filters know where Linux keeps apps and caches.

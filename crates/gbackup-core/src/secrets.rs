@@ -44,6 +44,20 @@ pub fn get_password(plan: &str) -> Result<String> {
     }
 }
 
+/// The password as the keychain holds it, ignoring the environment override.
+/// This is the one to show a person who wants to write it down: the override
+/// is the same for every backup and may belong to none of them.
+pub fn keychain_password(plan: &str) -> Result<String> {
+    if keychain_off() {
+        return Err(Error::NoPassword(plan.to_string()));
+    }
+    match entry(plan)?.get_password() {
+        Ok(p) => Ok(p),
+        Err(keyring::Error::NoEntry) => Err(Error::NoPassword(plan.to_string())),
+        Err(e) => Err(Error::Keychain(e.to_string())),
+    }
+}
+
 pub fn delete_password(plan: &str) -> Result<()> {
     if keychain_off() {
         return Ok(());

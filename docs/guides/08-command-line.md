@@ -64,7 +64,12 @@ export GBACKUP_NO_KEYCHAIN=1
 
 ## Safe by design for automation
 
-- No command deletes backed-up data except `fast-restore disable --delete`, which removes only the local copy and refuses if the folder does not look like one.
+- Old points in time are removed only by the history rule you chose for the backup (`gbackup plan keep`), after a backup or with `gbackup cleanup`. `gbackup cleanup --preview` shows what a rule would remove without removing anything. A backup that could not read some files, or that suddenly holds far fewer files than the last one, removes nothing.
+- `fast-restore disable --delete` removes only the local copy, and refuses if that folder holds anything besides it.
+- `restore` writes into a new or empty folder. To restore over a folder that has files, and replace them with the backed-up versions, add `--overwrite`.
+- `plan remove` leaves the backed-up data and its recovery password in place. `--forget-password` also deletes the password from the keychain.
+- Only one program works on a backup at a time: a second `gbackup backup` of the same plan, or the app, is told it is busy and stops.
+- A generated recovery password is shown only at a terminal, never in piped output or `--json`.
 - Creating a plan against an existing backup reuses it and never wipes it.
 - An interrupted backup can simply be run again.
 

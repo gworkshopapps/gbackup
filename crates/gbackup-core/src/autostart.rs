@@ -13,21 +13,33 @@ use crate::error::{Error, Result};
 
 /// The app (not the command line) that belongs to the running program.
 pub fn app_binary() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
+    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
     let dir = exe.parent()?;
-    let candidates: Vec<PathBuf> = if cfg!(target_os = "macos") {
-        // The command line lives in GBackup.app/Contents/Resources/bin.
-        vec![dir.join("GBackup"), dir.join("../../MacOS/GBackup"), dir.join("gbackup-app")]
-    } else if cfg!(target_os = "windows") {
-        vec![dir.join("GBackup-App.exe"), dir.join("gbackup-app.exe")]
-    } else {
-        vec![dir.join("gbackup-app")]
-    };
-    let is_app = |p: &Path| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_lowercase().contains("app") || n == "GBackup");
-    if is_app(&exe) {
+    let name = exe.file_name()?.to_str()?.to_lowercase();
+    // Asked from the app itself. (Not decided by name alone on a Mac, where the
+    // disk ignores letter case: "GBackup" and "gbackup" are one file there.)
+    if name.starts_with("gbackup-app") || (cfg!(target_os = "macos") && dir.ends_with("Contents/MacOS")) {
         return Some(exe);
     }
-    candidates.into_iter().find(|p| p.is_file()).and_then(|p| p.canonicalize().ok())
+    // Asked from the command line: the app that came with it.
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if cfg!(target_os = "macos") {
+        // Installed: GBackup.app/Contents/Resources/bin/gbackup next to Contents/MacOS/GBackup.
+        if let Some(bundle) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) {
+            candidates.push(bundle.join("Contents/MacOS/GBackup"));
+        }
+        candidates.push(dir.join("gbackup-app"));
+    } else if cfg!(target_os = "windows") {
+        candidates.push(dir.join("GBackup-App.exe"));
+        candidates.push(dir.join("gbackup-app.exe"));
+    } else {
+        candidates.push(dir.join("gbackup-app"));
+    }
+    candidates
+        .into_iter()
+        .filter_map(|p| p.canonicalize().ok())
+        // Never the running program itself: starting the command line at login does nothing.
+        .find(|p| p.is_file() && *p != exe)
 }
 
 #[cfg(target_os = "macos")]
@@ -45,6 +57,13 @@ fn entry() -> Result<PathBuf> {
 #[cfg(windows)]
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
+/// A helper program run from a windowed app must not flash a console window.
+#[cfg(windows)]
+fn quiet(command: &mut std::process::Command) -> &mut std::process::Command {
+    use std::os::windows::process::CommandExt;
+    command.creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+}
+
 /// Whether GBackup is set to start at login.
 pub fn enabled() -> bool {
     #[cfg(unix)]
@@ -53,7 +72,7 @@ pub fn enabled() -> bool {
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("reg").args(["query", RUN_KEY, "/v", "GBackup"]).output().is_ok_and(|o| o.status.success())
+        quiet(std::process::Command::new("reg").args(["query", RUN_KEY, "/v", "GBackup"])).output().is_ok_and(|o| o.status.success())
     }
 }
 
@@ -117,7 +136,7 @@ pub fn set(on: bool, app: &Path) -> Result<()> {
             }
             command.args(["delete", RUN_KEY, "/v", "GBackup", "/f"]);
         }
-        let done = command.output()?;
+        let done = quiet(&mut command).output()?;
         if done.status.success() {
             Ok(())
         } else {

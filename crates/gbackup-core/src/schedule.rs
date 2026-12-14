@@ -67,19 +67,29 @@ const RETRY_AFTER_FAILURE_SECS: i64 = 15 * 60;
 /// When the plan should next run by itself (unix seconds). `None` if not scheduled.
 /// A time at or before `now` means it is due.
 pub fn next_run(schedule: Schedule, state: &PlanState, now: i64) -> Option<i64> {
+    // A last backup dated in the future means the clock was wrong when it ran.
+    // Trusting it would put the next run off until that date: treat it as unknown.
+    let last_success = state.last_success_unix.filter(|t| *t <= now + 3600);
     let wanted = match schedule {
         Schedule::Off => return None,
-        Schedule::Every { hours } => match state.last_success_unix {
+        Schedule::Every { hours } => match last_success {
             Some(last) => last + i64::from(hours.max(1)) * 3600,
             None => now,
         },
         Schedule::Daily { hour, minute } => {
             let time = NaiveTime::from_hms_opt(u32::from(hour), u32::from(minute), 0)?;
             let now_local = Local.timestamp_opt(now, 0).single()?;
-            let today = Local.from_local_datetime(&now_local.date_naive().and_time(time)).earliest()?.timestamp();
+            // On the day the clocks go forward the chosen time may not exist
+            // (02:30 in most of the US and Europe): use the hour after it.
+            let on_day = now_local.date_naive().and_time(time);
+            let today = Local
+                .from_local_datetime(&on_day)
+                .earliest()
+                .or_else(|| Local.from_local_datetime(&(on_day + chrono::Duration::hours(1))).earliest())?
+                .timestamp();
             // The most recent scheduled moment that has already passed.
             let slot = if today <= now { today } else { today - 86_400 };
-            match state.last_success_unix {
+            match last_success {
                 Some(last) if last >= slot => slot + 86_400,
                 Some(_) => slot,
                 None => now,

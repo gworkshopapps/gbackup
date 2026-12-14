@@ -68,7 +68,6 @@ pub const LIBRARY: &[FilterSet] = &[
             "**/Library/Developer/CoreSimulator",
             "**/Library/Developer/Xcode/iOS DeviceSupport",
             "**/Library/Developer/Xcode/watchOS DeviceSupport",
-            "**/Library/Developer/Xcode/Archives",
             "**/homebrew/Cellar",
             "**/Homebrew/Cellar",
             "**/homebrew/Caskroom",
@@ -79,19 +78,16 @@ pub const LIBRARY: &[FilterSet] = &[
             "**/Program Files",
             "**/Program Files (x86)",
             "**/ProgramData/Package Cache",
-            "**/Windows",
             "**/Windows.old",
             "**/$WINDOWS.~BT",
             "**/$WinREAgent",
             "**/AppData/Local/Programs",
-            "**/AppData/Local/Packages",
             "**/AppData/Local/Microsoft/WindowsApps",
             "**/scoop/apps",
             "**/chocolatey/lib",
             "**/MSOCache",
         ],
         linux: &[
-            "**/snap",
             "**/.local/share/flatpak",
             "**/.var/app/*/cache",
             "**/.linuxbrew",
@@ -244,6 +240,24 @@ pub fn patterns(ids: &[String]) -> Vec<&'static str> {
     ids.iter().filter_map(|id| get(id)).flat_map(|f| f.active_patterns()).collect()
 }
 
+/// A path as a rule that matches that one path and nothing else: the
+/// characters rules give a special meaning (`[ ] { } * ?`) are written so
+/// they stand for themselves. "Photos [2019]" must not come to mean "Photos 2".
+pub fn literal(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 8);
+    for c in path.chars() {
+        match c {
+            '[' | ']' | '{' | '}' | '*' | '?' => {
+                out.push('[');
+                out.push(c);
+                out.push(']');
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// A pattern the user typed. Accepts a plain name ("Old Stuff"), a file type
 /// ("*.psd" or ".psd"), or a full pattern, and returns the pattern to store.
 pub fn normalize(input: &str) -> Option<String> {
@@ -255,7 +269,10 @@ pub fn normalize(input: &str) -> Option<String> {
         return Some(s.replace('\\', "/"));
     }
     // ".psd" means the file type.
-    if s.starts_with('.') && !s[1..].contains('.') && !s.contains('/') && s.len() <= 8 && s[1..].chars().all(|c| c.is_ascii_alphanumeric()) {
+    // Except the hidden folders and files people know by name (`.config`,
+    // `.cache`, `.git`): those are names, and are left out as such.
+    const DOT_NAMES: [&str; 16] = [".config", ".cache", ".local", ".ssh", ".git", ".env", ".npm", ".vscode", ".idea", ".gnupg", ".aws", ".docker", ".cargo", ".gradle", ".m2", ".venv"];
+    if s.starts_with('.') && !s[1..].contains('.') && !s.contains('/') && s.len() <= 8 && s[1..].chars().all(|c| c.is_ascii_alphanumeric()) && !DOT_NAMES.contains(&s.to_lowercase().as_str()) {
         return Some(format!("**/*{s}"));
     }
     Some(format!("**/{}", s.trim_start_matches("./").trim_end_matches('/')))

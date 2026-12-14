@@ -46,17 +46,21 @@ pub fn scrub(message: &str) -> String {
             _ => {}
         }
     }
-    let ends_a_name = |w: &str| w.ends_with([':', ',', ';', ')', '"', '\'', '`', ']']);
+    // A path may hold spaces, commas and brackets ("My Project (old)/notes.txt"),
+    // so once one starts nothing after it is trusted: everything is dropped up
+    // to the closing backtick when the engine quoted the path, otherwise up to
+    // a word ending in a colon (which no Windows name and almost no other name
+    // contains). If neither comes, the rest of the message is dropped.
     let mut out: Vec<String> = Vec::new();
-    // A path may hold spaces ("My Project/notes.txt"), so once one starts,
-    // everything up to the next punctuation that could end it is dropped too.
-    let mut in_path = false;
+    let mut until: Option<char> = None;
     for word in one_line.split(' ').filter(|w| !w.is_empty()) {
-        if in_path {
-            if ends_a_name(word) {
-                in_path = false;
-                if let (Some(last), Some(mark)) = (out.last_mut(), word.chars().last()) {
-                    last.push(mark);
+        if let Some(mark) = until {
+            if word.contains(mark) {
+                until = None;
+                if mark == ':' {
+                    if let Some(last) = out.last_mut() {
+                        last.push(':');
+                    }
                 }
             }
             continue;
@@ -67,15 +71,29 @@ pub fn scrub(message: &str) -> String {
             && !core.contains(":\\")
             && !core.contains("Users/")
             && !core.contains("home/");
-        let version = core.trim_start_matches('v').split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+        let version = core.trim_start_matches('v').split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())) && core.split('.').count() <= 3;
         let link = core.starts_with("https://gworkshop.app") || core.starts_with("https://gbackupapp.com");
-        let named = core.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext.len() <= 5 && ext.chars().all(char::is_alphanumeric) && ext.chars().any(char::is_alphabetic));
+        let named = core.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext.chars().all(char::is_alphanumeric) && ext.chars().any(char::is_alphabetic));
+        let address = core.split('.').count() == 4 && core.split('.').all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()));
         let path = core.contains('/') || core.contains('\\') || core.starts_with('~');
-        if ours || version || link || !(path || named) {
+        let quoted = word.matches('`').count() == 1 || word.matches('\'').count() == 1;
+        if ours || link || (version && !address) || !(path || named || address || quoted) {
             out.push(word.to_string());
         } else {
-            out.push(word.replace(core, "file"));
-            in_path = path && !ends_a_name(word);
+            out.push("file".to_string());
+            let opener = word.chars().find(|c| matches!(c, '`' | '\''));
+            let closed = opener.is_some_and(|q| word.matches(q).count() >= 2);
+            until = match opener {
+                Some(_) if closed => None,
+                Some(q) => Some(q),
+                None if path && !word.ends_with(':') => Some(':'),
+                None => None,
+            };
+            if word.ends_with(':') {
+                if let Some(last) = out.last_mut() {
+                    last.push(':');
+                }
+            }
         }
     }
     let text = out.join(" ");
@@ -189,6 +207,15 @@ mod tests {
         assert_eq!(scrub("2025.pdf is locked"), "file is locked");
         assert_eq!(scrub("stat ~/Desktop: denied"), "stat file: denied");
         assert_eq!(scrub("backup \"sam taxes\" failed after 8 attempts"), "backup (name) failed after 8 attempts");
+        // Brackets, commas and semicolons inside a name must not switch the dropping off.
+        let s = scrub("Failed to read source path `/Users/sam/Docs (old) Jane Doe Records, final; v2/scan.pdf`. Please check");
+        assert!(!s.contains("Jane") && !s.contains("Doe") && !s.contains("Records") && !s.contains("final"), "{s}");
+        assert!(s.contains("Please check"), "{s}");
+        let s = scrub("cannot open /Volumes/Backup Drive/Jane (work), 2024/data");
+        assert!(!s.contains("Jane") && !s.contains("2024") && !s.contains("Drive"), "{s}");
+        assert_eq!(scrub("connect to 192.168.1.20 refused"), "connect to file refused");
+        let s = scrub("file 'Jane Doe notes' missing here");
+        assert!(!s.contains("Jane") && !s.contains("Doe"), "{s}");
         let s = scrub("snapshot `/Volumes/Backups/me/repo` broken\nsecond line");
         assert!(!s.contains("Volumes") && s.contains("broken"), "{s}");
     }

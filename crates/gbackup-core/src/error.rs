@@ -2,6 +2,8 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum Error {
+    #[error("\"{0}\" is already being worked on by another GBackup window or command. Try again when that has finished")]
+    Busy(String),
     #[error("no backup plan named \"{0}\"")]
     PlanNotFound(String),
     #[error("a backup plan named \"{0}\" already exists")]

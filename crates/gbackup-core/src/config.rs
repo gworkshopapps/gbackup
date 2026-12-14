@@ -161,6 +161,9 @@ pub struct PlanState {
     /// Set while a backup runs. Still set at the next start means it was cut short.
     #[serde(default)]
     pub in_progress: bool,
+    /// Files and folders the last backup could not read, and so does not hold.
+    #[serde(default)]
+    pub last_unreadable: u64,
 }
 
 /// App-wide preferences.
@@ -321,8 +324,26 @@ fn validate_name(name: &str) -> Result<()> {
 
 /// Write to a temp file then rename, so a crash never leaves a half-written file.
 fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(&tmp, path)?;
+    use std::io::Write;
+    // A temporary name of this program's own, so two programs saving at the
+    // same moment cannot write into each other's file; flushed to the disk
+    // before it replaces the real one, so a power cut leaves the old file whole.
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    {
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).truncate(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600); // settings can hold storage sign-in details: the person's eyes only
+        }
+        let mut file = options.open(&tmp)?;
+        file.write_all(data)?;
+        file.sync_all()?;
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
     Ok(())
 }

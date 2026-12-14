@@ -64,7 +64,8 @@ pub fn set(code: &str) {
                 .map(|(k, v)| (k.split("{}").map(str::to_string).collect(), v.clone()))
                 .collect();
             let fixed = |p: &Vec<String>| p.iter().map(String::len).sum::<usize>();
-            patterns.sort_by(|a, b| fixed(&b.0).cmp(&fixed(&a.0)));
+            // Most fixed text first; the same order every time for equal ones.
+            patterns.sort_by(|a, b| fixed(&b.0).cmp(&fixed(&a.0)).then_with(|| a.0.cmp(&b.0)));
             pack = Some(Pack { code, map, patterns, cache: HashMap::new() });
         }
     }
@@ -102,12 +103,22 @@ pub fn tr(text: impl AsRef<str>) -> String {
     out
 }
 
+/// A sentence with values in it, in the current language: `pattern` is
+/// translated and the values are then put in exactly as given. This is the
+/// way to show anything that holds a name, a path or an error: those are
+/// never looked at, matched or changed.
+pub fn tf(pattern: &str, args: &[&str]) -> String {
+    let translated = PACK.read().ok().and_then(|g| g.as_ref().and_then(|p| p.map.get(pattern).cloned())).unwrap_or_else(|| pattern.to_string());
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    fill(&translated, &args)
+}
+
 /// Match a finished sentence back to a pattern and rebuild it translated.
 fn translate_sentence(text: &str) -> String {
     let found = {
         let Ok(guard) = PACK.read() else { return text.to_string() };
         let Some(pack) = guard.as_ref() else { return text.to_string() };
-        pack.patterns.iter().find_map(|(pieces, translated)| capture(text, pieces).map(|args| (translated.clone(), args)))
+        pack.patterns.iter().find_map(|(pieces, translated)| capture(text, pieces).filter(|args| trusted(pieces, args)).map(|args| (translated.clone(), args)))
     };
     let Some((translated, args)) = found else { return text.to_string() };
     // The pieces that were filled in may themselves be phrases ("37 min ago").
@@ -115,13 +126,37 @@ fn translate_sentence(text: &str) -> String {
     fill(&translated, &args)
 }
 
-/// A filled-in piece, translated when it is a known phrase or pattern.
+/// Whether a match may be believed. A pattern with little fixed text
+/// ("{} of {}", "{} files") fits far too much, including people's own folder
+/// names ("Lord of the Rings", "Tax files"): it only counts when every value
+/// in it starts with a digit, as GBackup's own counts and sizes do.
+fn trusted(pieces: &[String], args: &[&str]) -> bool {
+    let letters = pieces.iter().map(|p| p.chars().filter(|c| c.is_alphabetic()).count()).sum::<usize>();
+    letters >= 12 || args.iter().all(|a| a.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// A filled-in piece, translated only when it is one of GBackup's own short
+/// phrases with numbers in it ("3 min ago", "1.5 MB"). Anything else (a name,
+/// a path, an error from the system) is left exactly as it is.
 fn lookup(piece: &str) -> String {
     if piece.chars().filter(|c| c.is_alphabetic()).count() < 2 {
         return piece.to_string();
     }
-    let exact = PACK.read().ok().and_then(|g| g.as_ref().and_then(|p| p.map.get(piece).cloned()));
-    exact.unwrap_or_else(|| translate_sentence(piece))
+    let found = {
+        let Ok(guard) = PACK.read() else { return piece.to_string() };
+        let Some(pack) = guard.as_ref() else { return piece.to_string() };
+        if !piece.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+            // A whole known phrase with no values in it ("just now", "never").
+            return pack.map.get(piece).filter(|_| !piece.contains(['/', '\\'])).cloned().unwrap_or_else(|| piece.to_string());
+        }
+        pack.patterns.iter().find_map(|(pieces, translated)| {
+            capture(piece, pieces).filter(|args| args.iter().all(|a| a.trim_start().starts_with(|c: char| c.is_ascii_digit()))).map(|args| (translated.clone(), args.iter().map(|a| a.to_string()).collect::<Vec<_>>()))
+        })
+    };
+    match found {
+        Some((translated, args)) => fill(&translated, &args),
+        None => piece.to_string(),
+    }
 }
 
 /// If `text` fits the fixed `pieces` of a pattern, the parts in between.
@@ -186,6 +221,18 @@ mod tests {
         assert_eq!(capture("Something else entirely", &pieces), None);
         let bare: Vec<String> = "{}/{}".split("{}").map(str::to_string).collect();
         assert_eq!(capture("3/7", &bare), None);
+    }
+
+    #[test]
+    fn peoples_own_names_are_not_patterns() {
+        let of: Vec<String> = "{} of {}".split("{}").map(str::to_string).collect();
+        let lord = capture("Lord of the Rings", &of).expect("fits the shape");
+        assert!(!trusted(&of, &lord), "a folder name must not count as '{{}} of {{}}'");
+        let sizes = capture("2.0 GB of 3.0 GB", &of).expect("fits the shape");
+        assert!(trusted(&of, &sizes));
+        let files: Vec<String> = "{} files".split("{}").map(str::to_string).collect();
+        assert!(!trusted(&files, &capture("Tax files", &files).unwrap()));
+        assert!(trusted(&files, &capture("508 files", &files).unwrap()));
     }
 
     #[test]

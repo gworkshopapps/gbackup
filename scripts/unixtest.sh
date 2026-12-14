@@ -49,7 +49,7 @@ rm -rf $T/big $T/bigrepo $T/bigout   # 1.8 GB: a small temp disk (Linux keeps /t
 # Filters: ready-made ones and the user's own.
 # Each system keeps its apps and caches in its own places, and the filters know them.
 if [ "$(uname)" = Darwin ]; then APPDIR=Applications/Tool.app; APPFILE=$APPDIR/Contents/bin; CACHEDIR=Library/Caches
-else APPDIR=snap/tool; APPFILE=$APPDIR/current/bin; CACHEDIR=.cache; fi
+else APPDIR=.local/share/flatpak; APPFILE=$APPDIR/app/tool/bin; CACHEDIR=.cache; fi
 mkdir -p $T/fsrc/${APPFILE:h} $T/fsrc/$CACHEDIR/x $T/fsrc/Work "$T/fsrc/Old Stuff"
 echo app > $T/fsrc/$APPFILE; echo c > $T/fsrc/$CACHEDIR/x/blob; echo junk > $T/fsrc/.DS_Store
 echo lock > "$T/fsrc/Work/~\$report.docx"; echo part > $T/fsrc/Work/movie.crdownload; echo real > $T/fsrc/Work/report.docx
@@ -82,7 +82,7 @@ for line in open(sys.argv[1]):
         if m.get('id') == int(sys.argv[2]):
             r = m['result']; sys.exit(0 if r['isError'] and sys.argv[3] in r['content'][0]['text'] else 1)
 sys.exit(1)" $T/mcp.out "$1" "$2"; }
-check 'assistant cannot create a backup whose password cannot be saved' 'mcp_err 4 keychain && ! $G plan list | grep -q viamcp'
+check 'assistant cannot create a backup it could not give its own password' 'mcp_err 4 "own password" && ! $G plan list | grep -q viamcp'
 check 'a refused backup leaves nothing behind at the destination' '[ ! -e $T/mcprepo/config ]'
 check 'assistant cannot restore over existing files' 'mcp_err 5 "already has files"'
 check 'nothing the assistant is given holds the password' '! grep -q "test-pass-123" $T/mcp.out'
@@ -93,6 +93,19 @@ $G plan add hist -s $T/hist --to $T/histrepo --keep all >/dev/null
 for d in $(seq 40 -1 1); do GBACKUP_TEST_SNAPSHOT_TIME="$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=$d)).strftime('%Y-%m-%dT12:00:00Z'))")[UTC]" $G -q backup hist >/dev/null 2>&1; done
 $G -q backup hist >/dev/null
 BEFORE=$($G -q --json snapshots hist | j 'len(d["snapshots"])')
+# An assistant may not shorten history or leave out everything: those delete or empty backups.
+print -r -- "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","keep":"recent:10d:2w"}}}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","skip":["*"]}}}' 'this is not json' '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"status","arguments":{}}}' | $G mcp 2>/dev/null)" > $T/mcp2.out
+mcp2_err() { python3 -c "
+import sys, json
+for line in open(sys.argv[1]):
+    if line.strip():
+        m = json.loads(line)
+        if m.get('id') == int(sys.argv[2]):
+            r = m['result']; sys.exit(0 if r['isError'] and sys.argv[3] in r['content'][0]['text'] else 1)
+sys.exit(1)" $T/mcp2.out "$1" "$2"; }
+check 'assistant cannot shorten history' 'mcp2_err 2 "would remove" && [ "$($G -q --json snapshots hist | j "len(d[\"snapshots\"])")" = $BEFORE ] && $G plan show hist | grep -qi "keep everything\|nothing is ever removed\|all"'
+check 'assistant cannot leave out everything' 'mcp2_err 3 "leave out everything"'
+check 'a malformed message does not end the assistant session' 'grep -q "\"id\":4" $T/mcp2.out && grep -q "32700" $T/mcp2.out'
 $G -q plan keep hist recent:10d:2w >/dev/null
 KEPT=$($G -q --json cleanup hist --preview | j 'd["cleanup"]["kept"]')
 check 'preview removes nothing' '[ "$($G -q --json snapshots hist | j "len(d[\"snapshots\"])")" = $BEFORE ]'
@@ -101,6 +114,20 @@ AFTER=$($G -q --json snapshots hist | j 'len(d["snapshots"])'); echo "      $BEF
 check 'clean-up thins history as previewed' '[ $AFTER = $KEPT ] && [ $AFTER -lt $BEFORE ] && [ $AFTER -ge 3 ]'
 $G -q check hist --full >/dev/null; check 'backup verifies after clean-up' '[ $? = 0 ]'
 $G -q restore hist --to $T/histout >/dev/null; check 'newest restore intact after clean-up' '[ "$(cat $T/histout/a.txt)" = one ]'
+
+# Nothing the person already has is written over, and a backup is never made among other files.
+check 'restore refuses a folder that has files' '! $G -q restore docs --to $T/out >/dev/null 2>&1'
+check 'restore --overwrite is the deliberate way' '$G -q restore docs --to $T/out --overwrite >/dev/null'
+mkdir -p $T/busyfolder; echo mine > $T/busyfolder/keep.txt
+check 'a backup is not created among other files' '! $G plan add mixed -s $T/src --to $T/busyfolder >/dev/null 2>&1 && [ -f $T/busyfolder/keep.txt ] && [ ! -e $T/busyfolder/config ]'
+( exec 9>$T/home/state/docs.lock; python3 - <<'PY' &
+import fcntl, time, os
+f = os.fdopen(9, "w"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(6)
+PY
+) ; perl -e 'select(undef,undef,undef,0.8)'
+check 'a backup already being worked on is not started twice' '! $G -q backup docs >/dev/null 2>$T/busy.err && grep -q "already being worked on" $T/busy.err'
+perl -e 'select(undef,undef,undef,6)'
+check 'and runs again once the other has finished' '$G -q backup docs >/dev/null'
 
 # A rule that names one exact folder or file leaves out only that one.
 mkdir -p "$T/exact/keep" "$T/exact/Old Stuff" "$T/exact/sub/Old Stuff"; echo a > $T/exact/keep/a.txt; echo b > "$T/exact/Old Stuff/b.txt"; echo c > "$T/exact/sub/Old Stuff/c.txt"; echo d > $T/exact/keep/private.key

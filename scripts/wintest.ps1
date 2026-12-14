@@ -101,6 +101,15 @@ Check 'clean-up thins history as previewed' ($after -eq $pre.kept -and $after -l
 & $G -q restore hist --to "$T\histout" | Out-Null
 Check 'newest restore intact after clean-up' ((Get-Content "$T\histout\a.txt" -Raw).Trim() -eq 'one')
 
+# Nothing the person already has is written over, and a backup is never made among other files.
+cmd /c "`"$G`" -q restore docs --to `"$T\out`" >nul 2>nul"
+Check 'restore refuses a folder that has files' ($LASTEXITCODE -ne 0)
+& $G -q restore docs --to "$T\out" --overwrite | Out-Null
+Check 'restore --overwrite is the deliberate way' ($LASTEXITCODE -eq 0)
+New-Item -ItemType Directory -Force "$T\busyfolder" | Out-Null; Set-Content "$T\busyfolder\keep.txt" 'mine'
+cmd /c "`"$G`" plan add mixed -s `"$T\src`" --to `"$T\busyfolder`" >nul 2>nul"
+Check 'a backup is not created among other files' ($LASTEXITCODE -ne 0 -and (Test-Path "$T\busyfolder\keep.txt") -and -not (Test-Path "$T\busyfolder\config"))
+
 # A rule that names one exact folder or file leaves out only that one.
 New-Item -ItemType Directory -Force "$T\exact\keep","$T\exact\Old Stuff","$T\exact\sub\Old Stuff" | Out-Null
 Set-Content "$T\exact\keep\a.txt" 'a'; Set-Content "$T\exact\Old Stuff\b.txt" 'b'; Set-Content "$T\exact\sub\Old Stuff\c.txt" 'c'; Set-Content "$T\exact\keep\private.key" 'd'

@@ -255,6 +255,18 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                     ));
                 }
             }
+            // Not into a folder that is being backed up, nor into a backup itself.
+            let inside = |outer: &std::path::Path| target.starts_with(outer);
+            if config.plans.iter().any(|p| p.sources.iter().any(|s| inside(s)) || inside(std::path::Path::new(&p.destination)) || p.fast_restore.as_deref().is_some_and(inside)) {
+                return Err("Choose a folder outside the folders being backed up and outside the backup itself.".into());
+            }
+            // The restored files are the person's own: private to them from the start.
+            std::fs::create_dir_all(&target).map_err(|err| err.to_string())?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700));
+            }
             let snapshot = args.get("snapshot").and_then(Value::as_str).unwrap_or("latest");
             let report = engine::restore(&config, plan, snapshot, &target, sink()).map_err(e)?;
             Ok(json!({ "restore": report }))
@@ -272,6 +284,11 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
         "create_backup" => {
             use gbackup_core::config::Retention;
             use gbackup_core::schedule::Schedule;
+            // With the override set, every backup would be opened with that one
+            // password instead of its own, and the new backup could never be opened.
+            if std::env::var(gbackup_core::secrets::PASSWORD_ENV).is_ok_and(|p| !p.is_empty()) {
+                return Err(format!("{} is set for this program, so a new backup cannot be given its own password safely. Unset it and try again.", gbackup_core::secrets::PASSWORD_ENV));
+            }
             let mut config = config;
             let name = arg(args, "name")?.to_string();
             let strings = |key: &str| -> Vec<String> {
@@ -371,6 +388,28 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 Some(s) => Some(Retention::parse(s).ok_or_else(|| format!("unknown history rule `{s}`"))?),
                 None => None,
             };
+            // An assistant may never cause backed-up history to be removed. A
+            // history rule that would remove even one existing point in time is
+            // the person's own decision, made in the app or at a terminal.
+            if let Some(rule) = &retention {
+                let mut trial = config.plan(&name).map_err(e)?.clone();
+                trial.retention = rule.clone();
+                let preview = engine::clean_up(&config, &trial, true, sink())
+                    .map_err(|err| format!("the history rule was not changed, because GBackup could not check what it would remove ({err})"))?;
+                if preview.removed > 0 {
+                    return Err(format!(
+                        "That history rule would remove {} of {} points in time, so it was not applied. Shortening history is for the person to do themselves: in GBackup under \"History kept\", or with `gbackup plan keep`. Nothing was changed.",
+                        preview.removed, preview.total
+                    ));
+                }
+            }
+            // Nor may a rule leave out everything, which would empty every new backup.
+            for x in strings("skip") {
+                let bare: String = x.chars().filter(|c| !matches!(c, '*' | '/' | '\\' | '.' | '?' | ' ')).collect();
+                if bare.is_empty() {
+                    return Err(format!("`{x}` would leave out everything, so it was not added. Name a folder, a file or a file type."));
+                }
+            }
             let plan = config.plan_mut(&name).map_err(e)?;
             if let Some(s) = schedule {
                 plan.schedule = s;
@@ -489,12 +528,15 @@ fn handle(request: &Value) -> Option<Value> {
     let id = id?;
     let result = match method {
         "initialize" => {
-            let version = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL_VERSION);
+            // Answer with the client's version when this server speaks it, else with the newest it does.
+            const SPOKEN: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+            let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(PROTOCOL_VERSION);
+            let version = if SPOKEN.contains(&asked) { asked } else { PROTOCOL_VERSION };
             Ok(json!({
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "gbackup", "title": "GBackup", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "GBackup manages encrypted, versioned backups on this computer. You are helping a person who may know nothing about backups: use plain words, and say what you are about to do before you change anything.\n\nStart with `status`. To set up a first backup, use `list_places` and `list_filters`, agree the folders and the destination with the person, then `create_backup` and `backup`. After creating a backup, always tell them to open GBackup and write down the recovery password: you are never shown it, and must not ask for it.\n\nSafe at any time: status, backup, run_due, verify, snapshots, browse, find, file_versions, logs, list_places, list_filters, cleanup_preview, reconnect. `restore` only writes into a new or empty folder, so it can never overwrite work. `change_backup` alters schedule, history and filters; explain the effect first. Nothing here deletes backed-up data except the automatic thinning of old history according to the rule the person chose. If something fails, read `logs` and explain the cause in one or two sentences.\n\nTo be ready for a lost computer, offer `recovery_drive`: it puts a full copy of the backup, the app and the steps on a USB drive. On a new computer the person opens GBackup and chooses 'I already have a backup' themselves, because that asks for the recovery password."
+                "instructions": "GBackup manages encrypted, versioned backups on this computer. You are helping a person who may know nothing about backups: use plain words, and say what you are about to do before you change anything.\n\nStart with `status`. To set up a first backup, use `list_places` and `list_filters`, agree the folders and the destination with the person, then `create_backup` and `backup`. After creating a backup, always tell them to open GBackup and write down the recovery password: you are never shown it, and must not ask for it.\n\nSafe at any time: status, backup, run_due, verify, snapshots, browse, find, file_versions, logs, list_places, list_filters, cleanup_preview, reconnect. `restore` only writes into a new or empty folder, so it can never overwrite work. `change_backup` alters schedule, history and filters; explain the effect first. It refuses a history rule that would remove any existing point in time, and a rule that leaves out everything: those are the person's own to make in the app. Nothing here deletes backed-up data except the automatic thinning of old history according to the rule the person chose. If something fails, read `logs` and explain the cause in one or two sentences.\n\nTo be ready for a lost computer, offer `recovery_drive`: it puts a full copy of the backup, the app and the steps on a USB drive. On a new computer the person opens GBackup and chooses 'I already have a backup' themselves, because that asks for the recovery password."
             }))
         }
         "ping" => Ok(json!({})),
@@ -519,13 +561,20 @@ fn handle(request: &Value) -> Option<Value> {
 pub fn serve() -> anyhow::Result<()> {
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout();
-    for line in stdin.lock().lines() {
-        let line = line?;
+    // One bad message, or a fault inside one tool, must not end the session.
+    for line in stdin.lock().split(b'\n') {
+        let line = String::from_utf8_lossy(&line?).into_owned();
         if line.trim().is_empty() {
             continue;
         }
         let reply = match serde_json::from_str::<Value>(&line) {
-            Ok(request) => handle(&request),
+            Ok(request) if request.is_object() => {
+                let id = request.get("id").cloned();
+                std::panic::catch_unwind(|| handle(&request)).unwrap_or_else(|_| {
+                    id.map(|id| json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32603, "message": "GBackup hit an internal fault handling that request; it is in the log" } }))
+                })
+            }
+            Ok(_) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32600, "message": "a request must be a JSON object" } })),
             Err(e) => Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": format!("parse error: {e}") } })),
         };
         if let Some(reply) = reply {

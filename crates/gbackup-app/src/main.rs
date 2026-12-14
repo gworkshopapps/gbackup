@@ -232,7 +232,7 @@ struct Browser {
     data: Arc<Mutex<BrowseData>>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct NewPlan {
     name: String,
     sources: Vec<PathBuf>,
@@ -256,11 +256,17 @@ struct NewPlan {
     places: Vec<space::Place>,
     suggested: Vec<(String, PathBuf)>,
     error: Option<String>,
+    /// The person has typed in the name box, so it is theirs and is not filled in for them again.
+    name_touched: bool,
+    /// The destination last looked at, and whether it already holds a backup.
+    checked_destination: (String, bool),
 }
 
 /// Connecting this computer to a backup that already exists.
 struct Connect {
     folder: PathBuf,
+    /// Whether a backup was found there, looked up once when the folder was chosen.
+    found: bool,
     password: String,
     error: Option<String>,
 }
@@ -268,6 +274,14 @@ struct Connect {
 struct App {
     config: Config,
     connect: Option<Connect>,
+    /// The walkthrough's answers while its backup is being set up, to give back if that fails.
+    setting_up: Option<NewPlan>,
+    /// A history rule the person picked that would remove old points in time, waiting for their yes.
+    pending_keep: Option<(String, Retention)>,
+    /// The last failure each backup told the person about, so the same one is said once.
+    told: BTreeMap<String, String>,
+    /// Whether GBackup starts at login, read when Settings opens (asking the system each frame is slow).
+    at_login: bool,
     selected: Option<String>,
     run: Shared,
     info: Arc<Mutex<BTreeMap<String, Info>>>,
@@ -306,13 +320,14 @@ struct App {
 }
 
 use egui_phosphor::regular as icon;
-use i18n::tr;
+use i18n::{tf, tr};
 
 /// The icon in the menu bar or system tray.
 ///
 /// macOS and Windows make it on the app's own thread. Linux trays are drawn by
 /// GTK, which needs a thread and an event loop of its own: that thread is
-/// started once, lives as long as the app, and takes messages.
+/// started once, lives as long as the app, and is sent plain data only (the
+/// picture, the menu wording), never anything GTK owns.
 enum Tray {
     #[cfg(not(target_os = "linux"))]
     Native(tray_icon::TrayIcon),
@@ -320,30 +335,39 @@ enum Tray {
     Gtk(std::sync::mpsc::Sender<TrayMsg>),
 }
 
+/// The two menu items, known by name so any thread can tell which was chosen.
+const TRAY_OPEN: &str = "gbackup-open";
+const TRAY_QUIT: &str = "gbackup-quit";
+
 #[cfg(target_os = "linux")]
 enum TrayMsg {
-    Show(tray_icon::Icon, tray_icon::menu::Menu),
+    Show { rgba: Vec<u8>, size: u32, open: String, quit: String, done: std::sync::mpsc::Sender<bool> },
     Hide,
     Title(Option<String>),
 }
 
-// The icon and menu are plain data until GTK shows them, which happens on the tray thread only.
-#[cfg(target_os = "linux")]
-unsafe impl Send for TrayMsg {}
+fn tray_menu(open: &str, quit: &str) -> tray_icon::menu::Menu {
+    use tray_icon::menu::{Menu, MenuItem};
+    let menu = Menu::new();
+    let _ = menu.append(&MenuItem::with_id(TRAY_OPEN, open, true, None));
+    let _ = menu.append(&MenuItem::with_id(TRAY_QUIT, quit, true, None));
+    menu
+}
 
 impl Tray {
     #[cfg(not(target_os = "linux"))]
-    fn show(icon: tray_icon::Icon, menu: tray_icon::menu::Menu) -> Result<Self, String> {
+    fn show(rgba: Vec<u8>, size: u32, open: String, quit: String) -> Result<Self, String> {
+        let icon = tray_icon::Icon::from_rgba(rgba, size, size).map_err(|e| e.to_string())?;
         let builder = tray_icon::TrayIconBuilder::new();
         #[cfg(target_os = "macos")]
         let builder = builder.with_icon_templated(icon);
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(icon);
-        builder.with_tooltip("GBackup").with_menu(Box::new(menu)).build().map(Tray::Native).map_err(|e| e.to_string())
+        builder.with_tooltip("GBackup").with_menu(Box::new(tray_menu(&open, &quit))).build().map(Tray::Native).map_err(|e| e.to_string())
     }
 
     #[cfg(target_os = "linux")]
-    fn show(icon: tray_icon::Icon, menu: tray_icon::menu::Menu) -> Result<Self, String> {
+    fn show(rgba: Vec<u8>, size: u32, open: String, quit: String) -> Result<Self, String> {
         use std::sync::mpsc::{channel, Sender};
         use std::sync::{Mutex, OnceLock};
         static THREAD: OnceLock<Mutex<Option<Sender<TrayMsg>>>> = OnceLock::new();
@@ -378,13 +402,21 @@ impl Tray {
                 gtk::glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
                     while let Ok(msg) = rx.try_recv() {
                         match msg {
-                            TrayMsg::Show(icon, menu) => match &tray {
-                                Some(t) => {
-                                    t.set_menu(Some(Box::new(menu)));
-                                    let _ = t.set_visible(true);
+                            TrayMsg::Show { rgba, size, open, quit, done } => {
+                                let menu = tray_menu(&open, &quit);
+                                match &tray {
+                                    Some(t) => {
+                                        t.set_menu(Some(Box::new(menu)));
+                                        let _ = t.set_visible(true);
+                                    }
+                                    None => {
+                                        tray = tray_icon::Icon::from_rgba(rgba, size, size)
+                                            .ok()
+                                            .and_then(|icon| tray_icon::TrayIconBuilder::new().with_icon(icon).with_tooltip("GBackup").with_menu(Box::new(menu)).build().ok());
+                                    }
                                 }
-                                None => tray = tray_icon::TrayIconBuilder::new().with_icon(icon).with_tooltip("GBackup").with_menu(Box::new(menu)).build().ok(),
-                            },
+                                let _ = done.send(tray.is_some());
+                            }
                             TrayMsg::Hide => {
                                 if let Some(t) = &tray {
                                     let _ = t.set_visible(false);
@@ -405,8 +437,15 @@ impl Tray {
             Mutex::new(ok.then_some(tx))
         });
         let tx = slot.lock().ok().and_then(|s| s.clone()).ok_or("this desktop has no system tray GBackup can use")?;
-        tx.send(TrayMsg::Show(icon, menu)).map_err(|e| e.to_string())?;
-        Ok(Tray::Gtk(tx))
+        // Wait to hear whether the icon really appeared: an app that believes
+        // it has a tray when it has none would hide itself with no way back.
+        let (done, shown) = channel::<bool>();
+        tx.send(TrayMsg::Show { rgba, size, open, quit, done }).map_err(|e| e.to_string())?;
+        if shown.recv_timeout(std::time::Duration::from_secs(3)).unwrap_or(false) {
+            Ok(Tray::Gtk(tx))
+        } else {
+            Err("the system tray did not accept GBackup's icon; GBackup runs without one".into())
+        }
     }
 
     fn set_title(&self, title: Option<&str>) {
@@ -494,10 +533,30 @@ fn open_in_system(path: &std::path::Path) {
 
 /// What to paste into a bug report: version, system and the recent log, with
 /// the home folder's name taken out.
+/// Where a restore really goes. Restoring into a folder that already has
+/// files in it would replace those with the older, backed-up versions, so
+/// the files go into a new folder inside it instead, named for today.
+/// Nothing the person has now is ever written over.
+fn safe_restore_target(picked: PathBuf) -> PathBuf {
+    let empty = std::fs::read_dir(&picked).is_ok_and(|mut d| !d.any(|e| e.is_ok_and(|e| e.file_name() != ".DS_Store")));
+    if empty || !picked.exists() {
+        return picked;
+    }
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H.%M").to_string();
+    let mut target = picked.join(format!("Restored {stamp}"));
+    let mut n = 2;
+    while target.exists() {
+        target = picked.join(format!("Restored {stamp} ({n})"));
+        n += 1;
+    }
+    target
+}
+
 fn diagnostics() -> String {
     let mut text = format!("{}\n\nRecent activity:\n", gbackup_core::logfile::system_line());
     for line in gbackup_core::logfile::tail(80) {
-        text.push_str(&line);
+        // The same scrubbing as an automatic report: no file names, folders or paths.
+        text.push_str(&gbackup_core::report::scrub(&line));
         text.push('\n');
     }
     if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
@@ -627,6 +686,10 @@ impl App {
             settings_open: false,
             revealed: None,
             connect: None,
+            setting_up: None,
+            pending_keep: None,
+            told: BTreeMap::new(),
+            at_login: gbackup_core::autostart::enabled(),
             toast: None,
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
@@ -671,7 +734,7 @@ impl App {
             if let Some(folder) = args.iter().position(|a| a == "--connect").and_then(|i| args.get(i + 1)) {
                 let folder = PathBuf::from(folder);
                 let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
-                app.connect = Some(Connect { folder, password: String::new(), error });
+                app.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
             }
         }
         if std::env::args().any(|a| a == "--settings") {
@@ -756,7 +819,10 @@ impl App {
         let (run, ctx) = (self.run.clone(), ctx.clone());
         std::thread::spawn(move || {
             let sink: Arc<dyn EventSink> = Arc::new(Sink { run: run.clone(), ctx: ctx.clone() });
-            let outcome = work(sink);
+            // A fault inside the job must end as an error on screen, never as a
+            // job that looks as if it is still running for ever.
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(sink)))
+                .unwrap_or_else(|_| Err("GBackup hit an internal fault and stopped this job. The details are in the log.".to_string()));
             if let Err(problem) = &outcome {
                 // Sent only if the person allows reports, and only for faults that are ours to fix.
                 let _ = gbackup_core::report::problem(kind, problem, "desktop");
@@ -782,17 +848,24 @@ impl App {
         self.start(ctx, &name, "Backing up", move |sink| {
             let config = Config::load().map_err(|e| e.to_string())?;
             let r = engine::run_backup(&config, &plan, sink).map_err(|e| e.to_string())?;
-            let mut msg = format!(
+            // Each sentence is put into the person's language on its own, with
+            // the numbers placed afterwards, so nothing in it can be mistaken
+            // for part of another sentence.
+            let mut msg = tf(
                 "Backup complete. {} files checked ({}), {} of new data sent.",
-                r.destination.files,
-                human::bytes(r.destination.bytes_processed),
-                human::bytes(r.destination.bytes_added)
+                &[&r.destination.files.to_string(), &human::bytes(r.destination.bytes_processed), &human::bytes(r.destination.bytes_added)],
             );
+            if r.destination.unreadable > 0 {
+                msg.push(' ');
+                msg.push_str(&tf("{} files or folders could not be read and are NOT in this backup. Open the log to see which.", &[&r.destination.unreadable.to_string()]));
+            }
             if let Some(p) = r.fast_restore_problem {
-                msg.push_str(&format!(" The fast-restore copy was NOT updated: {p}"));
+                msg.push(' ');
+                msg.push_str(&tf("The fast-restore copy was NOT updated: {}", &[&tr(&p)]));
             }
             if let Some(c) = r.cleanup.filter(|c| c.removed > 0) {
-                msg.push_str(&format!(" {} old points in time were thinned out; {} are kept.", c.removed, c.kept));
+                msg.push(' ');
+                msg.push_str(&tf("{} old points in time were thinned out; {} are kept.", &[&c.removed.to_string(), &c.kept.to_string()]));
             }
             Ok(msg)
         });
@@ -867,13 +940,13 @@ impl App {
 
     /// Ask where to put it, then restore one file or folder from a point in time.
     fn restore_item(&mut self, ctx: &egui::Context, plan: Plan, snapshot: String, path: String) {
-        let Some(target) = rfd::FileDialog::new().set_title("Restore into this folder").pick_folder() else { return };
+        let Some(target) = rfd::FileDialog::new().set_title(tr("Restore into this folder")).pick_folder().map(safe_restore_target) else { return };
         let name = plan.name.clone();
         self.browser = None;
         self.start(ctx, &name, "Restoring", move |sink| {
             let config = Config::load().map_err(|e| e.to_string())?;
             let r = engine::restore(&config, &plan, &format!("{snapshot}:{path}"), &target, sink).map_err(|e| e.to_string())?;
-            Ok(format!("Restored {} ({}) to {}.", path.rsplit('/').next().unwrap_or(&path), human::bytes(r.bytes), r.target.display()))
+            Ok(tf("Restored {} ({}) to {}.", &[path.rsplit('/').next().unwrap_or(&path), &human::bytes(r.bytes), &r.target.display().to_string()]))
         });
     }
 
@@ -904,23 +977,15 @@ impl App {
             // trays show the icon as drawn, so they get the full-colour mark.
             let size = if cfg!(target_os = "macos") { 44u32 } else { 32u32 };
             let rgba = if cfg!(target_os = "macos") { logo::render_template(size) } else { logo::render(size) };
-            if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
-                use tray_icon::menu::{Menu, MenuItem};
-                let menu = Menu::new();
-                let open = MenuItem::new(tr("Open GBackup"), true, None);
-                let quit = MenuItem::new(tr("Quit GBackup"), true, None);
-                let _ = menu.append(&open);
-                let _ = menu.append(&quit);
-                self.tray_open_id = Some(open.id().clone());
-                self.tray_quit_id = Some(quit.id().clone());
-                match Tray::show(icon, menu) {
-                    Ok(t) => self.tray = Some(t),
-                    Err(e) => {
-                        if !self.tray_failed {
-                            eprintln!("tray: {e}");
-                        }
-                        self.tray_failed = true;
+            self.tray_open_id = Some(tray_icon::menu::MenuId::new(TRAY_OPEN));
+            self.tray_quit_id = Some(tray_icon::menu::MenuId::new(TRAY_QUIT));
+            match Tray::show(rgba, size, tr("Open GBackup"), tr("Quit GBackup")) {
+                Ok(t) => self.tray = Some(t),
+                Err(e) => {
+                    if !self.tray_failed {
+                        gbackup_core::logfile::write(&format!("tray: {e}"));
                     }
+                    self.tray_failed = true;
                 }
             }
         }
@@ -1169,10 +1234,15 @@ impl App {
         // Closing the window keeps GBackup running in the menu bar, so
         // scheduled backups still happen. A running backup is never cut off.
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
-            let stay = self.busy() || (self.config.settings.menu_bar_icon && self.tray.is_some());
-            if stay {
+            let has_tray = self.config.settings.menu_bar_icon && self.tray.is_some();
+            if has_tray {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            } else if self.busy() {
+                // No tray icon to come back through: keep the window, out of the
+                // way, so the running job is neither cut off nor out of reach.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
         }
 
@@ -1211,7 +1281,7 @@ impl App {
             for name in overdue {
                 if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
                     self.overdue_notified.insert(name.clone(), Instant::now());
-                    self.notify(&tr("Backup is overdue"), &tr(format!("\"{name}\" has not been backed up for more than 3 days.")));
+                    self.notify(&tr("Backup is overdue"), &tf("\"{}\" has not been backed up for more than 3 days.", &[&name]));
                 }
             }
         }
@@ -1257,13 +1327,43 @@ impl eframe::App for App {
                 })
             });
             if let Some((plan, error)) = failed {
-                self.notify(&tr("Backup did not finish"), &format!("\"{plan}\": {}", tr(&error)));
+                // Said once per failure, not every time the same thing fails again.
+                if self.told.get(&plan) != Some(&error) && !error.contains("already being worked on") {
+                    self.notify(&tr("Backup did not finish"), &format!("\"{plan}\": {}", tr(&error)));
+                    self.told.insert(plan, error);
+                }
             }
             self.config = Config::load().unwrap_or_default();
-            if let Some(name) = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| r.plan.clone())) {
+            let ended = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| (r.plan.clone(), r.automatic, r.kind, r.outcome.clone())));
+            if let Some((name, automatic, kind, outcome)) = ended {
+                if matches!(outcome, Some(Ok(_))) {
+                    self.told.remove(&name);
+                }
                 if self.config.plan(&name).is_ok() {
-                    self.selected = Some(name.clone());
+                    self.setting_up = None;
+                    // A job the person started shows its result; one that ran by
+                    // itself does not pull them away from what they are reading.
+                    if !automatic || self.selected.is_none() {
+                        self.selected = Some(name.clone());
+                    }
                     self.load_info(&name, &ctx);
+                } else if kind == "Setting up" && matches!(outcome, Some(Ok(_))) {
+                    // Connected to an existing backup, which keeps its own name.
+                    self.setting_up = None;
+                    if let Some(newest) = self.config.plans.last().map(|p| p.name.clone()) {
+                        self.selected = Some(newest.clone());
+                        self.load_info(&newest, &ctx);
+                    }
+                } else if kind == "Setting up" {
+                    // Setting up failed: back to the walkthrough with every answer
+                    // still there and the reason on show.
+                    if let (Some(mut form), Some(Err(e))) = (self.setting_up.take(), outcome) {
+                        form.error = Some(e);
+                        self.form = Some(form);
+                        if let Ok(mut run) = self.run.lock() {
+                            *run = None;
+                        }
+                    }
                 }
             }
         }
@@ -1385,6 +1485,7 @@ impl App {
         }
         if let Some(name) = pick {
             self.form = None;
+            self.connect = None;
             self.browser = None;
             self.filter_edit = None;
             self.settings_open = false;
@@ -1428,6 +1529,7 @@ impl App {
             let selected = self.settings_open;
             if side_button(ui, icon::GEAR, "Settings", selected).clicked() {
                 self.settings_open = !selected;
+                self.at_login = gbackup_core::autostart::enabled();
                 if self.settings_open {
                     self.form = None;
                     self.browser = None;
@@ -1537,7 +1639,7 @@ impl App {
         ui.add_space(6.0);
         card(ui, |ui| {
             section(ui, &ic(icon::STACK, "Where GBackup shows up"));
-            let mut at_login = gbackup_core::autostart::enabled();
+            let mut at_login = self.at_login;
             let was = at_login;
             option(
                 ui,
@@ -1550,6 +1652,7 @@ impl App {
                 if let Err(e) = result {
                     self.toast = Some((e, Instant::now()));
                 }
+                self.at_login = gbackup_core::autostart::enabled();
             }
             option(
                 ui,
@@ -1594,10 +1697,10 @@ impl App {
         ui.add_space(6.0);
         card(ui, |ui| {
             section(ui, &ic(icon::INFO, "About"));
-            ui.label(tr(format!("GBackup {}", env!("CARGO_PKG_VERSION"))));
+            ui.label(format!("GBackup {}", env!("CARGO_PKG_VERSION")));
             ui.label(RichText::new(tr("Backups are stored in the open restic format. Part of GWorkshop.")).color(DIM).small());
             if let Some(path) = gbackup_core::config::home_dir().ok() {
-                ui.label(RichText::new(tr(format!("Settings and logs are kept in {}", path.display()))).color(DIM).small());
+                ui.label(RichText::new(tf("Settings and logs are kept in {}", &[&path.display().to_string()])).color(DIM).small());
             }
         });
 
@@ -1631,6 +1734,9 @@ impl App {
                     ui.label(RichText::new(tr(label)).color(color).strong());
                     ui.label(RichText::new(tr(format!("·  last backup {}", human::ago(state.last_success_unix)))).color(DIM));
                 });
+                if state.last_unreadable > 0 {
+                    ui.label(RichText::new(tf("{} files or folders could not be read and are NOT in this backup. Open the log to see which.", &[&state.last_unreadable.to_string()])).color(WARN));
+                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if primary(ui, &ic(icon::CLOUD_ARROW_UP, "Back Up Now"), !busy).clicked() {
@@ -1713,7 +1819,8 @@ impl App {
                                 vec![c + egui::vec2(-4.0, 0.0), c + egui::vec2(-1.0, 3.0), c + egui::vec2(4.5, -3.5)],
                                 egui::Stroke::new(2.0, BG),
                             );
-                            ui.label(tr(msg));
+                            // Already in the person's language (built with `tf` where it was made).
+                            ui.label(msg.as_str());
                         });
                         dismiss = ui.small_button(tr("Dismiss")).clicked();
                     }
@@ -1855,10 +1962,34 @@ impl App {
                         Retention::Smart => "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.".to_string(),
                         Retention::Recent { days, weeks } => format!("Daily for {days} days, then weekly for {weeks} weeks. Older versions are removed."),
                     })).color(DIM).small());
+                    let pending = self.pending_keep.as_ref().filter(|(name, _)| name == &plan.name).map(|(_, rule)| *rule);
+                    let mut apply = None;
                     if chosen != plan.retention {
+                        if chosen == Retention::KeepAll {
+                            apply = Some(chosen); // keeps more, removes nothing
+                        } else {
+                            self.pending_keep = Some((plan.name.clone(), chosen));
+                        }
+                    }
+                    if let Some(rule) = pending {
+                        // A shorter history deletes old points in time for good at the
+                        // next backup: that takes a deliberate second press.
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(tf("Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.", &[&tr(rule.short())])).color(WARN));
+                        ui.horizontal(|ui| {
+                            if ui.button(ic(icon::CHECK, "Yes, change it")).clicked() {
+                                apply = Some(rule);
+                            }
+                            if ui.button(tr("Keep it as it was")).clicked() {
+                                self.pending_keep = None;
+                            }
+                        });
+                    }
+                    if let Some(rule) = apply {
+                        self.pending_keep = None;
                         if let Ok(mut fresh) = Config::load() {
                             if let Ok(p) = fresh.plan_mut(&plan.name) {
-                                p.retention = chosen;
+                                p.retention = rule;
                             }
                             if fresh.save().is_ok() {
                                 self.config = fresh;
@@ -1888,7 +2019,7 @@ impl App {
                 ui.end_row();
                 match &plan.fast_restore {
                     Some(path) => {
-                        let mut s = tr(format!("On, at {}", path.display()));
+                        let mut s = tf("On, at {}", &[&path.display().to_string()]);
                         if let Some(b) = info.fast_bytes {
                             s.push('\n');
                             s.push_str(&tr(format!("Using {} on this computer", human::bytes(b))));
@@ -1940,11 +2071,9 @@ impl App {
                             self.start(ctx, &name, "Making a recovery drive", move |sink| {
                                 let config = Config::load().map_err(|e| e.to_string())?;
                                 let r = engine::make_recovery_drive(&config, &plan, &drive, sink).map_err(|e| e.to_string())?;
-                                Ok(format!(
+                                Ok(tf(
                                     "Recovery drive ready at {}. It holds {} points in time ({}). Keep the recovery password somewhere else: it is not on the drive.",
-                                    r.folder.display(),
-                                    r.points_in_time,
-                                    human::bytes(r.bytes)
+                                    &[&r.folder.display().to_string(), &r.points_in_time.to_string(), &human::bytes(r.bytes)],
                                 ))
                             });
                         }
@@ -1977,9 +2106,9 @@ impl App {
                 Ok(snaps) => {
                     egui::Grid::new("snaps").num_columns(6).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
                         for s in snaps.iter().rev().take(50) {
-                            ui.label(tr(date_text(s.time_unix)));
+                            ui.label(date_text(s.time_unix));
                             ui.label(RichText::new(tr(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default())).color(DIM));
-                            ui.label(RichText::new(tr(s.bytes.map(human::bytes).unwrap_or_default())).color(DIM));
+                            ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
                             if s.fast_restore {
                                 ui.label(RichText::new(ic(icon::LIGHTNING, "fast restore")).color(GOOD).small());
                             } else {
@@ -1996,20 +2125,22 @@ impl App {
                                 self.browse_load(ctx, None);
                             }
                             if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
-                                if let Some(target) = rfd::FileDialog::new().set_title("Restore into this folder").pick_folder() {
+                                if let Some(target) = rfd::FileDialog::new().set_title(tr("Restore into this folder")).pick_folder().map(safe_restore_target) {
                                     let (p, id) = (plan.clone(), s.id.clone());
                                     self.start(ctx, &plan.name, "Restoring", move |sink| {
                                         let config = Config::load().map_err(|e| e.to_string())?;
                                         let r = engine::restore(&config, &p, &id, &target, sink).map_err(|e| e.to_string())?;
-                                        Ok(format!(
+                                        Ok(tf(
                                             "Restored {} files ({}) to {} {}.",
-                                            r.files,
-                                            human::bytes(r.bytes),
-                                            r.target.display(),
-                                            match r.source {
-                                                engine::RestoreSource::FastRestore => "from the fast-restore copy, no download",
-                                                engine::RestoreSource::Destination => "by downloading from the destination",
-                                            }
+                                            &[
+                                                &r.files.to_string(),
+                                                &human::bytes(r.bytes),
+                                                &r.target.display().to_string(),
+                                                &tr(match r.source {
+                                                    engine::RestoreSource::FastRestore => "from the fast-restore copy, no download",
+                                                    engine::RestoreSource::Destination => "by downloading from the destination",
+                                                }),
+                                            ],
                                         ))
                                     });
                                 }
@@ -2040,14 +2171,14 @@ impl App {
     fn pick_existing(&mut self) {
         let Some(folder) = rfd::FileDialog::new().set_title(tr("Choose the drive or folder that holds the backup")).pick_folder() else { return };
         let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
-        self.connect = Some(Connect { folder, password: String::new(), error });
+        self.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
     }
 
     // "And the LORD shall guide thee continually" Isaiah 58:11 (KJV)
     /// Connect to a backup that already exists, to take files back from it.
     fn connect_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(c) = self.connect.as_mut() else { return };
-        let found = engine::find_backup_in(&c.folder).is_some();
+        let found = c.found;
         let (mut go, mut cancel, mut again) = (false, false, false);
         ui.heading(ic(icon::PLUGS_CONNECTED, "I already have a backup"));
         ui.label(RichText::new(tr("Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.")).color(DIM));
@@ -2212,12 +2343,14 @@ impl App {
                 ui.add_space(6.0);
                 card(ui, |ui| {
                     ui.label(RichText::new(tr("Give this backup a name")).strong());
-                    if form.name.is_empty() {
+                    if form.name.is_empty() && !form.name_touched {
                         if let Some(n) = form.sources.first().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
                             form.name = n.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
                         }
                     }
-                    ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(260.0).hint_text(tr("documents")));
+                    if ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(260.0).hint_text(tr("documents"))).changed() {
+                        form.name_touched = true;
+                    }
                     ui.label(RichText::new(tr("Letters, numbers and dashes. It is just a label for you.")).color(DIM).small());
                 });
                 let valid_name = !form.name.is_empty() && form.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -2277,7 +2410,13 @@ impl App {
                         ui.label(RichText::new(tr("The backup will go to")).color(DIM).small());
                         ui.add(egui::TextEdit::singleline(&mut form.destination).desired_width(520.0));
                     }
-                    let holds_backup = !form.destination.is_empty() && std::path::Path::new(&form.destination).join("config").is_file();
+                    // Looked up when the folder changes, not on every frame: a
+                    // network folder can be slow to answer.
+                    if form.checked_destination.0 != form.destination {
+                        let holds = !form.destination.is_empty() && std::path::Path::new(&form.destination).join("config").is_file();
+                        form.checked_destination = (form.destination.clone(), holds);
+                    }
+                    let holds_backup = form.checked_destination.1;
                     if holds_backup {
                         ui.add_space(4.0);
                         ui.label(RichText::new(tr("This folder already holds a backup. Enter its recovery password to connect to it. Nothing in it will be erased.")).color(WARN));
@@ -2410,7 +2549,7 @@ impl App {
                         row(ui, "Kept at", form.destination.clone());
                         row(ui, "Runs", if form.schedule == Schedule::Off { tr("Only when you press the button") } else { tr(form.schedule.describe()) });
                         row(ui, "History", tr(form.retention.short()));
-                        row(ui, "Fast restore", if form.fast { tr(format!("On, at {}", form.fast_path)) } else { tr("Off") });
+                        row(ui, "Fast restore", if form.fast { tf("On, at {}", &[&form.fast_path]) } else { tr("Off") });
                     });
                 });
                 ui.add_space(6.0);
@@ -2473,11 +2612,18 @@ impl App {
             };
             let existing = engine::destination_holds_backup(&plan);
             let given = form.existing_password.clone();
-            self.form = None;
+            self.setting_up = self.form.take();
             let recovery = self.recovery.clone();
             let name = plan.name.clone();
             self.start(ctx, &name, "Setting up", move |_sink| {
                 let mut config = Config::load().map_err(|e| e.to_string())?;
+                if existing {
+                    // An existing backup is connected to under its own name, so
+                    // its points in time are found. It gets no schedule: this
+                    // computer's folders may not be the ones it was made from.
+                    engine::connect_existing(&mut config, std::path::Path::new(&plan.destination), &given).map_err(|e| e.to_string())?;
+                    return Ok(tr("Connected to the existing backup. Its points in time are listed below."));
+                }
                 let password = if existing { given } else { secrets::generate_password() };
                 let mut plan = plan;
                 plan.share = engine::share_of(&plan);
@@ -2507,7 +2653,7 @@ impl App {
     fn filter_edit_ui(&mut self, ui: &mut egui::Ui) {
         let Some((plan, skip_build, filters, excludes, new_exclude)) = self.filter_edit.as_mut() else { return };
         let mut done = None;
-        ui.heading(tr(format!("What \"{plan}\" leaves out")));
+        ui.heading(tf("What \"{}\" leaves out", &[&plan]));
         ui.label(RichText::new(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).color(DIM));
         ui.add_space(8.0);
         card(ui, |ui| filter_picker(ui, skip_build, filters, excludes, new_exclude));
@@ -2768,8 +2914,8 @@ fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
         ui.painter().rect_filled(bar, 3.0, if hot { Color32::WHITE } else if s.fast_restore { GOOD } else { ACCENT });
         if hot {
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("gbackup-history"), egui::PopupAnchor::Pointer).show(|ui| {
-                ui.label(tr(date_text(s.time_unix)));
-                ui.label(tr(format!("{} new data", human::bytes(s.bytes_added.unwrap_or(0)))));
+                ui.label(date_text(s.time_unix));
+                ui.label(tf("{} new data", &[&human::bytes(s.bytes_added.unwrap_or(0))]));
             });
         }
     }
@@ -2801,9 +2947,9 @@ impl App {
                 close = true;
             }
             ui.vertical(|ui| {
-                ui.heading(tr(format!("Files in {}", plan.name)));
+                ui.heading(tf("Files in {}", &[&plan.name]));
                 if time_unix > 0 {
-                    ui.label(RichText::new(tr(format!("As they were on {}", date_text(time_unix)))).color(DIM));
+                    ui.label(RichText::new(tf("As they were on {}", &[&date_text(time_unix)])).color(DIM));
                 }
             });
         });
@@ -2842,8 +2988,8 @@ impl App {
                     Ok(list) => {
                         egui::Grid::new("versions").num_columns(3).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
                             for v in &list {
-                                ui.label(tr(date_text(v.time_unix)));
-                                ui.label(RichText::new(tr(human::bytes(v.size))).color(DIM));
+                                ui.label(date_text(v.time_unix));
+                                ui.label(RichText::new(human::bytes(v.size)).color(DIM));
                                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore this version…"))).clicked() {
                                     restore = Some((v.snapshot.clone(), path.clone()));
                                 }
@@ -2890,15 +3036,15 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let top = l.root.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Backup");
-                            if ui.small_button(tr(top)).clicked() {
+                            if ui.small_button(if top == "Backup" { tr(top) } else { top.to_string() }).clicked() {
                                 go = Some(None);
                             }
                             let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches('/');
                             let mut so_far = l.root.clone();
                             for part in below.split('/').filter(|p| !p.is_empty()) {
                                 so_far = format!("{}/{}", so_far.trim_end_matches('/'), part);
-                                ui.label(RichText::new(tr("/")).color(DIM));
-                                if ui.small_button(tr(part)).clicked() {
+                                ui.label(RichText::new("/").color(DIM));
+                                if ui.small_button(part).clicked() {
                                     go = Some(Some(so_far.clone()));
                                 }
                             }
@@ -2969,8 +3115,8 @@ fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, busy: bool) 
             } else {
                 ui.label(ic_raw(icon::FILE, &e.name));
             }
-            ui.label(RichText::new(tr(if e.is_dir { String::new() } else { human::bytes(e.size) })).color(DIM));
-            ui.label(RichText::new(tr(e.modified_unix.map(date_text).unwrap_or_default())).color(DIM));
+            ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
+            ui.label(RichText::new(e.modified_unix.map(date_text).unwrap_or_default()).color(DIM));
             ui.horizontal(|ui| {
                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore…"))).clicked() {
                     acts.push(RowAct::Restore(e.path.clone()));

@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   ({} kontrol edildi, {} yeni)",
-" The fast-restore copy was NOT updated: {}": " Hızlı geri yükleme kopyası güncellenemedi: {}",
-" {} old points in time were thinned out; {} are kept.": " {} eski zaman noktası ayıklandı; {} tanesi saklanıyor.",
 "\"{}\" has not been backed up for more than 3 days.": "\"{}\" 3 günden uzun süredir yedeklenmedi.",
 ", about {} afterwards": ", sonrasında yaklaşık {}",
 ", which is not enough": ", bu yeterli değil",
@@ -346,5 +344,17 @@
 "No, don't send": "Hayır, gönderme",
 "Start GBackup when I log in": "Oturum açtığımda GBackup'ı başlat",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "Zamanlanmış yedeklemeler, uygulamayı açmanıza gerek kalmadan çalışsın diye. Sessizce başlar; yalnızca simgesi menü çubuğunda veya sistem tepsisinde görünür.",
-"The GBackup app could not be found.": "GBackup uygulaması bulunamadı."
+"The GBackup app could not be found.": "GBackup uygulaması bulunamadı.",
+"The fast-restore copy was NOT updated: {}": "Hızlı geri yükleme kopyası güncellenemedi: {}",
+"{} old points in time were thinned out; {} are kept.": "{} eski zaman noktası ayıklandı; {} tanesi saklanıyor.",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "{} dosya veya klasör okunamadı ve bu yedekte YOK. Hangileri olduğunu görmek için günlüğü açın.",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "\"{}\" olarak değiştirilsin mi? Bir sonraki yedeklemede, bu kuralın sakladığından daha eski zaman noktaları kalıcı olarak silinir.",
+"Yes, change it": "Evet, değiştir",
+"Keep it as it was": "Olduğu gibi kalsın",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "GBackup dahili bir hatayla karşılaştı ve bu işi durdurdu. Ayrıntılar günlükte.",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "\"{}\" üzerinde başka bir GBackup penceresi veya komutu zaten çalışıyor. O bittiğinde tekrar deneyin",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "dosyaların hiçbiri okunamadı ({} öğe reddedildi). GBackup bu klasörleri okuma iznine sahip olmayabilir",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{} içinde zaten başka dosyalar var. Yedek için yeni veya boş bir klasör seçin, örneğin içinde bir klasör",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "bu yedek, öncekinden çok daha az dosya içeriyor (şimdi {}, önce {}). Daha eski zaman noktalarının hepsi korundu",
+"{} files or folders could not be read and are not in this backup": "{} dosya veya klasör okunamadı ve bu yedekte yok"
 }

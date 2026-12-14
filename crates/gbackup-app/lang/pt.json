@@ -1,7 +1,5 @@
 {
 "   ({} checked, {} new)": "   ({} verificados, {} novos)",
-" The fast-restore copy was NOT updated: {}": " A cópia de restauração rápida NÃO foi atualizada: {}",
-" {} old points in time were thinned out; {} are kept.": " {} pontos de restauração antigos foram reduzidos; {} foram mantidos.",
 "\"{}\" has not been backed up for more than 3 days.": "Não é feito backup de \"{}\" há mais de 3 dias.",
 ", about {} afterwards": ", cerca de {} depois",
 ", which is not enough": ", o que não é suficiente",
@@ -346,5 +344,17 @@
 "No, don't send": "Não, não enviar",
 "Start GBackup when I log in": "Iniciar o GBackup ao fazer login",
 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.": "Para que os backups agendados sejam executados sem você precisar abrir o app. Ele inicia em silêncio, apenas com o ícone na barra de menus ou na bandeja do sistema.",
-"The GBackup app could not be found.": "Não foi possível encontrar o app GBackup."
+"The GBackup app could not be found.": "Não foi possível encontrar o app GBackup.",
+"The fast-restore copy was NOT updated: {}": "A cópia de restauração rápida NÃO foi atualizada: {}",
+"{} old points in time were thinned out; {} are kept.": "{} pontos de restauração antigos foram reduzidos; {} foram mantidos.",
+"{} files or folders could not be read and are NOT in this backup. Open the log to see which.": "{} arquivos ou pastas não puderam ser lidos e NÃO estão neste backup. Abra o registro para ver quais.",
+"Change to \"{}\"? At the next backup, points in time older than this rule keeps are removed for good.": "Mudar para \"{}\"? No próximo backup, os pontos de restauração mais antigos do que esta regra mantém serão removidos para sempre.",
+"Yes, change it": "Sim, mudar",
+"Keep it as it was": "Manter como estava",
+"GBackup hit an internal fault and stopped this job. The details are in the log.": "O GBackup teve uma falha interna e parou esta tarefa. Os detalhes estão no registro.",
+"\"{}\" is already being worked on by another GBackup window or command. Try again when that has finished": "\"{}\" já está sendo usado por outra janela ou comando do GBackup. Tente de novo quando terminar",
+"none of the files could be read ({} items refused). GBackup may not have permission to read these folders": "nenhum dos arquivos pôde ser lido ({} itens recusados). O GBackup pode não ter permissão para ler estas pastas",
+"{} already has other files in it. Choose a new or empty folder for the backup, for example a folder inside it": "{} já tem outros arquivos. Escolha uma pasta nova ou vazia para o backup, por exemplo uma pasta dentro dela",
+"this backup holds far fewer files than the last one ({} now, {} before). Older points in time were all kept": "este backup tem bem menos arquivos que o anterior ({} agora, {} antes). Todos os pontos de restauração mais antigos foram mantidos",
+"{} files or folders could not be read and are not in this backup": "{} arquivos ou pastas não puderam ser lidos e não estão neste backup"
 }
