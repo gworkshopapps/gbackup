@@ -1320,9 +1320,9 @@ fn recovery_instructions(plan: &Plan, points: usize, app_included: bool) -> Stri
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let folders = plan.sources.iter().map(|p| format!("<li>{}</li>", esc(&p.display().to_string()))).collect::<String>();
     let app = if app_included {
-        "A copy of GBackup is on this drive, in this folder (<b>GBackup for Mac.zip</b> or <b>GBackup for Windows</b>). You can also download the newest one from <b>github.com/gworkshopapps/gbackup/releases</b>."
+        "A copy of GBackup is on this drive, in this folder (<b>GBackup for Mac.zip</b> or <b>GBackup for Windows</b>). You can also download the newest one from <b>gbackupapp.com</b>."
     } else {
-        "Download GBackup from <b>github.com/gworkshopapps/gbackup/releases</b>. It is free."
+        "Download GBackup from <b>gbackupapp.com</b>. It is free."
     };
     format!(
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>GBackup Recovery</title>

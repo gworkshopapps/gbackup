@@ -1365,7 +1365,7 @@ impl App {
                     self.report_bug(ctx);
                 }
                 if ui.button(ic(icon::BOOK_OPEN, "Guides")).clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab("https://github.com/gworkshopapps/gbackup/blob/main/docs/guides/README.md"));
+                    ctx.open_url(egui::OpenUrl::new_tab("https://gbackupapp.com/docs/"));
                 }
             });
             ui.add_space(4.0);

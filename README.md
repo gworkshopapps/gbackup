@@ -5,7 +5,7 @@
 [![Latest release](https://img.shields.io/github/v/release/gworkshopapps/gbackup?label=download&color=1a73e8)](https://github.com/gworkshopapps/gbackup/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/gworkshopapps/gbackup/total?color=1a73e8)](https://github.com/gworkshopapps/gbackup/releases)
 
-[**Download**](https://github.com/gworkshopapps/gbackup/releases/latest) · [Guides](docs/guides/README.md) · [Support](https://gworkshop.app/support/)
+[**Download**](https://github.com/gworkshopapps/gbackup/releases/latest) · [Guides](https://gbackupapp.com/docs/) · [Support](https://gworkshop.app/support/)
 
 ![GBackup](docs/screenshot.png)
 
