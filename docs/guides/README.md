@@ -1,0 +1,36 @@
+# GBackup guides
+
+New to backups? Start with the first guide. Each one is short and assumes no experience.
+
+| Guide | Read it when |
+|---|---|
+| [Your first backup](01-first-backup.md) | You just installed GBackup |
+| [Back up to an external drive](02-external-drive.md) | You have a USB or Thunderbolt drive |
+| [Back up to a NAS](03-nas.md) | You have a Synology, QNAP or other network storage box |
+| [Back up to cloud storage](04-cloud.md) | You want a copy outside your home or office |
+| [Getting files back](05-restore.md) | You deleted or damaged something |
+| [Fast restore](06-fast-restore.md) | You want restores without downloading |
+| [Automatic backups](07-automatic.md) | You want it to run by itself |
+| [Command line and AI agents](08-command-line.md) | You script things, or an AI assistant manages your machine |
+
+## The three things to decide
+
+1. **What to protect.** The folders you could not re-create: documents, photos, project source code. GBackup skips files that tools rebuild on their own (dependency folders, compiler output, caches), so pointing it at a whole projects folder is fine.
+2. **Where the copy lives.** Somewhere that is not the same disk. An external drive is the simplest. A NAS is better if you have one. A copy in another building or in cloud storage survives fire and theft.
+3. **How often.** Daily is right for most people.
+
+## A good setup for most people
+
+Two backups of the same folders:
+
+- one to a drive or NAS at home, for quick restores
+- one somewhere else, in case the home copy is lost with the computer
+
+One backup is far better than none. Start with one and add the second later.
+
+## What GBackup does to your files
+
+- Your original files are only ever read, never changed.
+- The backup is encrypted. Nobody can read it without the recovery password.
+- It keeps history: each run is a point in time you can go back to.
+- It stores backups in the restic format, an open format. If GBackup ever disappeared, the free `restic` tool can still read your backup with the same password.

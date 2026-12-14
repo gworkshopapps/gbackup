@@ -359,8 +359,10 @@ impl App {
             return;
         }
         if self.tray.is_none() && !self.tray_failed {
-            let size = 44u32;
-            let rgba = logo::render_template(size);
+            // macOS tints a one-colour "template" icon itself; Windows and Linux
+            // trays show the icon as drawn, so they get the full-colour mark.
+            let size = if cfg!(target_os = "macos") { 44u32 } else { 32u32 };
+            let rgba = if cfg!(target_os = "macos") { logo::render_template(size) } else { logo::render(size) };
             if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
                 use tray_icon::menu::{Menu, MenuItem};
                 let menu = Menu::new();
@@ -370,8 +372,12 @@ impl App {
                 let _ = menu.append(&quit);
                 self.tray_open_id = Some(open.id().clone());
                 self.tray_quit_id = Some(quit.id().clone());
-                match tray_icon::TrayIconBuilder::new()
-                    .with_icon_templated(icon)
+                let builder = tray_icon::TrayIconBuilder::new();
+                #[cfg(target_os = "macos")]
+                let builder = builder.with_icon_templated(icon);
+                #[cfg(not(target_os = "macos"))]
+                let builder = builder.with_icon(icon);
+                match builder
                     .with_tooltip("GBackup")
                     .with_menu(Box::new(menu))
                     .build()
@@ -1039,6 +1045,18 @@ impl App {
                 }
             });
             ui.label(RichText::new("The backup is encrypted. Only someone with the recovery password can read it.").color(DIM).small());
+            egui::CollapsingHeader::new(RichText::new("Not sure where? A short guide").color(ACCENT)).show(ui, |ui| {
+                for (title, body) in [
+                    ("An external drive", "The simplest choice. Plug in a USB drive with more free space than your folders use, then press Choose and pick it. Leave it plugged in, or plug it in now and then: GBackup starts by itself when it sees the drive."),
+                    ("A NAS (Synology, QNAP…)", "Connect to the NAS share first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Then press Choose and pick it. Good for laptops: backups wait while you are away and start when the share is connected again."),
+                    ("Somewhere outside your home", "A drive at home is lost with the computer in a fire or theft. For the things you could never replace, add a second backup that lives elsewhere: a drive kept at work, a NAS at a relative's house, or cloud storage."),
+                ] {
+                    ui.label(RichText::new(title).strong());
+                    ui.label(RichText::new(body).color(DIM));
+                    ui.add_space(4.0);
+                }
+                ui.label(RichText::new("GBackup makes its own folder at the place you choose and does not touch anything else there.").color(DIM).small());
+            });
         });
         ui.add_space(6.0);
 
