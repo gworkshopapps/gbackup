@@ -1,0 +1,79 @@
+# GBackup
+
+**Simple, reliable backups for Mac and Windows.** Pick the folders you care about and where to keep the copy. GBackup encrypts them, keeps a history you can go back to, picks up where it left off if the connection drops, and shows you exactly what it is doing while it works.
+
+[![Latest release](https://img.shields.io/github/v/release/gworkshopapps/gbackup?label=download&color=1a73e8)](https://github.com/gworkshopapps/gbackup/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/gworkshopapps/gbackup/total?color=1a73e8)](https://github.com/gworkshopapps/gbackup/releases)
+
+[**Download**](https://github.com/gworkshopapps/gbackup/releases/latest) · [Guides](docs/guides/README.md) · [Support](https://gworkshop.app/support/)
+
+![GBackup](docs/screenshot.png)
+
+## What it does
+
+- **Backs up to what you have:** an external drive, a NAS share, or (from the command line) S3-compatible storage, SFTP, WebDAV and other services.
+- **Encrypted and versioned:** each run is a point in time you can restore. Nobody can read the backup without your recovery password.
+- **Picks up where it stopped:** close the laptop or lose the connection, and the next run sends only what is missing.
+- **Shows its work:** percentage, speed and time left in the window, the menu bar and on the Dock icon.
+- **Fast restore:** optionally keep a local copy so restores need no download. It tells you how much space that takes before you turn it on.
+- **Runs by itself:** hourly or daily schedules that wait quietly when the drive is unplugged or the battery is low, and start when things are ready.
+- **Proves it works:** Verify reads the backup back and checks every stored byte.
+- **Skips the junk:** dependency folders, compiler output and caches are left out by default. Your source code is always kept.
+- **Open format:** backups are stored in the [restic](https://restic.net) repository format, so the free `restic` tool can read them with the same password.
+
+## Install
+
+### macOS (Apple silicon)
+
+With [Homebrew](https://brew.sh):
+
+```sh
+brew tap gworkshopapps/tap
+brew install --cask gbackup
+```
+
+That installs the app and the `gbackup` command. Or download `GBackup-<version>-macOS.dmg` from the [latest release](../../releases/latest), open it and drag GBackup to Applications. It is signed and notarized by Apple.
+
+### Windows 10 / 11 (64-bit)
+
+Download `GBackup-<version>-Windows-x64.zip` from the [latest release](../../releases/latest) and unzip it. `gbackup.exe` is the command line; `GBackup.exe` is the app.
+
+The command line is tested on Windows. The Windows app is an early preview. Neither is code-signed yet, so SmartScreen may say "unknown publisher": **More info → Run anyway**.
+
+`SHA256SUMS.txt` in each release lists a checksum for every file.
+
+## Getting started
+
+Open GBackup, press **New backup**, and follow the three steps. The [first backup guide](docs/guides/01-first-backup.md) walks through it.
+
+When you create a backup you are shown a **recovery password**. Save it somewhere safe. It is the only way to open the backup if this computer is lost, and nobody can recover it for you.
+
+## Command line
+
+Everything the app does is also a command, with `--json` output for scripts.
+
+```sh
+gbackup plan add documents --source ~/Documents --to /Volumes/Backups/GBackup/documents --schedule daily@02:00
+gbackup backup documents
+gbackup status
+gbackup restore documents --to ~/restored
+gbackup check documents --full
+```
+
+`gbackup mcp` serves the Model Context Protocol, so an AI assistant can check on and run backups. See the [command line guide](docs/guides/08-command-line.md).
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs) 1.85 or newer.
+
+```sh
+cargo build --release -p gbackup -p gbackup-app
+```
+
+The binaries are `target/release/gbackup` and `target/release/gbackup-app`. On macOS, `scripts/bundle-mac.sh` makes `dist/GBackup.app`.
+
+## Licence
+
+Free to download and use. See [LICENSE](LICENSE) and [THIRD_PARTY.md](THIRD_PARTY.md).
+
+Part of [GWorkshop](https://gworkshop.app/).
