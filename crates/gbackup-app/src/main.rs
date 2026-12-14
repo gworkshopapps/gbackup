@@ -63,8 +63,11 @@ fn main() -> eframe::Result {
             return Ok(());
         }
     }
+    // Started at login: no window, only the icon in the menu bar or tray.
+    let hidden = std::env::args().any(|a| a == "--hidden");
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_visible(!hidden)
             .with_inner_size([980.0, 680.0])
             .with_min_inner_size([820.0, 560.0])
             .with_icon(egui::IconData { rgba: logo::render(256), width: 256, height: 256 })
@@ -282,7 +285,10 @@ struct App {
     /// Shown once after creating a plan.
     recovery: Arc<Mutex<Option<(String, String)>>>,
     handled_finish: bool,
-    tray: Option<tray_icon::TrayIcon>,
+    tray: Option<Tray>,
+    /// Started without a window (at login). If no tray icon can be shown, the window is shown after all.
+    started_hidden: bool,
+    hide_frames: u8,
     tray_title: String,
     tray_failed: bool,
     dock_badge: String,
@@ -301,6 +307,139 @@ struct App {
 
 use egui_phosphor::regular as icon;
 use i18n::tr;
+
+/// The icon in the menu bar or system tray.
+///
+/// macOS and Windows make it on the app's own thread. Linux trays are drawn by
+/// GTK, which needs a thread and an event loop of its own: that thread is
+/// started once, lives as long as the app, and takes messages.
+enum Tray {
+    #[cfg(not(target_os = "linux"))]
+    Native(tray_icon::TrayIcon),
+    #[cfg(target_os = "linux")]
+    Gtk(std::sync::mpsc::Sender<TrayMsg>),
+}
+
+#[cfg(target_os = "linux")]
+enum TrayMsg {
+    Show(tray_icon::Icon, tray_icon::menu::Menu),
+    Hide,
+    Title(Option<String>),
+}
+
+// The icon and menu are plain data until GTK shows them, which happens on the tray thread only.
+#[cfg(target_os = "linux")]
+unsafe impl Send for TrayMsg {}
+
+impl Tray {
+    #[cfg(not(target_os = "linux"))]
+    fn show(icon: tray_icon::Icon, menu: tray_icon::menu::Menu) -> Result<Self, String> {
+        let builder = tray_icon::TrayIconBuilder::new();
+        #[cfg(target_os = "macos")]
+        let builder = builder.with_icon_templated(icon);
+        #[cfg(not(target_os = "macos"))]
+        let builder = builder.with_icon(icon);
+        builder.with_tooltip("GBackup").with_menu(Box::new(menu)).build().map(Tray::Native).map_err(|e| e.to_string())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn show(icon: tray_icon::Icon, menu: tray_icon::menu::Menu) -> Result<Self, String> {
+        use std::sync::mpsc::{channel, Sender};
+        use std::sync::{Mutex, OnceLock};
+        static THREAD: OnceLock<Mutex<Option<Sender<TrayMsg>>>> = OnceLock::new();
+        // The tray needs a system library that not every desktop has. Without it
+        // GBackup runs as a plain window: closing it then quits the app.
+        let library_present = ["libayatana-appindicator3.so.1", "libappindicator3.so.1", "libayatana-appindicator3.so", "libappindicator3.so"].iter().any(|name| {
+            let Ok(name) = std::ffi::CString::new(*name) else { return false };
+            // Safety: dlopen with a valid C string; the handle is closed again at once.
+            unsafe {
+                let handle = libc::dlopen(name.as_ptr(), libc::RTLD_LAZY);
+                if handle.is_null() {
+                    false
+                } else {
+                    libc::dlclose(handle);
+                    true
+                }
+            }
+        });
+        if !library_present {
+            return Err("no system tray library (libayatana-appindicator3) on this computer; GBackup runs without a tray icon".into());
+        }
+        let slot = THREAD.get_or_init(|| {
+            let (tx, rx) = channel::<TrayMsg>();
+            let (ready_tx, ready_rx) = channel::<bool>();
+            let started = std::thread::Builder::new().name("gbackup-tray".into()).spawn(move || {
+                if gtk::init().is_err() {
+                    let _ = ready_tx.send(false);
+                    return;
+                }
+                let _ = ready_tx.send(true);
+                let mut tray: Option<tray_icon::TrayIcon> = None;
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
+                    while let Ok(msg) = rx.try_recv() {
+                        match msg {
+                            TrayMsg::Show(icon, menu) => match &tray {
+                                Some(t) => {
+                                    t.set_menu(Some(Box::new(menu)));
+                                    let _ = t.set_visible(true);
+                                }
+                                None => tray = tray_icon::TrayIconBuilder::new().with_icon(icon).with_tooltip("GBackup").with_menu(Box::new(menu)).build().ok(),
+                            },
+                            TrayMsg::Hide => {
+                                if let Some(t) = &tray {
+                                    let _ = t.set_visible(false);
+                                }
+                            }
+                            TrayMsg::Title(title) => {
+                                if let Some(t) = &tray {
+                                    t.set_title(title.as_deref());
+                                }
+                            }
+                        }
+                    }
+                    gtk::glib::ControlFlow::Continue
+                });
+                gtk::main();
+            });
+            let ok = started.is_ok() && ready_rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap_or(false);
+            Mutex::new(ok.then_some(tx))
+        });
+        let tx = slot.lock().ok().and_then(|s| s.clone()).ok_or("this desktop has no system tray GBackup can use")?;
+        tx.send(TrayMsg::Show(icon, menu)).map_err(|e| e.to_string())?;
+        Ok(Tray::Gtk(tx))
+    }
+
+    fn set_title(&self, title: Option<&str>) {
+        match self {
+            #[cfg(not(target_os = "linux"))]
+            Tray::Native(t) => t.set_title(title),
+            #[cfg(target_os = "linux")]
+            Tray::Gtk(tx) => {
+                let _ = tx.send(TrayMsg::Title(title.map(str::to_string)));
+            }
+        }
+    }
+
+    fn set_tooltip(&self, text: String) {
+        match self {
+            #[cfg(not(target_os = "linux"))]
+            Tray::Native(t) => {
+                let _ = t.set_tooltip(Some(text));
+            }
+            // Linux trays have no tooltip; the percentage is the title.
+            #[cfg(target_os = "linux")]
+            Tray::Gtk(_) => drop(text),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Tray {
+    fn drop(&mut self) {
+        let Tray::Gtk(tx) = self;
+        let _ = tx.send(TrayMsg::Hide);
+    }
+}
 
 /// A label with an icon in front of it, in the current language.
 fn ic(icon: &str, text: &str) -> String {
@@ -495,6 +634,8 @@ impl App {
             tray: None,
             tray_title: String::new(),
             tray_failed: false,
+            started_hidden: std::env::args().any(|a| a == "--hidden"),
+            hide_frames: 4,
             dock_badge: String::new(),
             auto: BTreeMap::new(),
             last_tick: None,
@@ -772,16 +913,7 @@ impl App {
                 let _ = menu.append(&quit);
                 self.tray_open_id = Some(open.id().clone());
                 self.tray_quit_id = Some(quit.id().clone());
-                let builder = tray_icon::TrayIconBuilder::new();
-                #[cfg(target_os = "macos")]
-                let builder = builder.with_icon_templated(icon);
-                #[cfg(not(target_os = "macos"))]
-                let builder = builder.with_icon(icon);
-                match builder
-                    .with_tooltip("GBackup")
-                    .with_menu(Box::new(menu))
-                    .build()
-                {
+                match Tray::show(icon, menu) {
                     Ok(t) => self.tray = Some(t),
                     Err(e) => {
                         if !self.tray_failed {
@@ -795,11 +927,7 @@ impl App {
         if title != self.tray_title || (self.tray.is_some() && self.tray_title.is_empty() && !title.is_empty()) {
             if let Some(tray) = &self.tray {
                 tray.set_title((!title.is_empty()).then_some(title.as_str()));
-                let _ = tray.set_tooltip(Some(if title.is_empty() {
-                    "GBackup".to_string()
-                } else {
-                    tr(format!("GBackup: backing up, {title}"))
-                }));
+                tray.set_tooltip(if title.is_empty() { "GBackup".to_string() } else { tr(format!("GBackup: backing up, {title}")) });
             }
             self.tray_title = title;
         }
@@ -1002,6 +1130,17 @@ impl App {
     /// Work that must keep going while the window is hidden.
     fn background(&mut self, ctx: &egui::Context) {
         self.update_tray();
+        // Started at login but there is no tray icon to live in: show the window after all.
+        if self.started_hidden && self.tray.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            self.started_hidden = false;
+        } else if self.started_hidden && self.hide_frames > 0 {
+            // The window library shows every window once it has drawn its first
+            // frame, so the quiet start hides it again straight away.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hide_frames -= 1;
+            ctx.request_repaint();
+        }
 
         // Menu bar / tray menu.
         while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
@@ -1398,6 +1537,20 @@ impl App {
         ui.add_space(6.0);
         card(ui, |ui| {
             section(ui, &ic(icon::STACK, "Where GBackup shows up"));
+            let mut at_login = gbackup_core::autostart::enabled();
+            let was = at_login;
+            option(
+                ui,
+                &mut at_login,
+                "Start GBackup when I log in",
+                "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.",
+            );
+            if at_login != was {
+                let result = gbackup_core::autostart::app_binary().ok_or_else(|| "The GBackup app could not be found.".to_string()).and_then(|app| gbackup_core::autostart::set(at_login, &app).map_err(|e| e.to_string()));
+                if let Err(e) = result {
+                    self.toast = Some((e, Instant::now()));
+                }
+            }
             option(
                 ui,
                 &mut self.config.settings.menu_bar_icon,

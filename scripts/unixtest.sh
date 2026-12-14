@@ -1,7 +1,7 @@
 #!/bin/zsh
-# End-to-end test of the gbackup CLI on macOS/Linux. Uses only a temp folder; no keychain.
+# End-to-end test of the gbackup CLI on macOS and Linux (needs zsh, python3, perl, nc). Uses only a temp folder; no keychain.
 cd "${0:A:h}/.."
-G=$PWD/target/release/gbackup
+G=${GBACKUP_BIN:-$PWD/target/release/gbackup}   # GBACKUP_BIN tests another build, e.g. a cross-compiled one
 T=$(mktemp -d); export GBACKUP_HOME=$T/home GBACKUP_PASSWORD=test-pass-123 GBACKUP_NO_KEYCHAIN=1
 export GBACKUP_REPORT_URL=http://127.0.0.1:8794/api/error   # problem reports made by this test never leave this computer
 fail=0
@@ -44,22 +44,26 @@ ADDED=$($G -q --json backup big | j 'd["backups"][0]["destination"]["bytes_added
 check 'resume sent only the missing part' '[ $ADDED -lt 450000000 ] && [ $ADDED -gt 0 ]'
 $G -q restore big --to $T/bigout >/dev/null; check 'resumed backup restores identical' 'diff -r $T/big $T/bigout >/dev/null'
 $G -q check big --full >/dev/null; check 'resumed backup verifies' '[ $? = 0 ]'
+rm -rf $T/big $T/bigrepo $T/bigout   # 1.8 GB: a small temp disk (Linux keeps /tmp in memory) needs the room for what follows
 
 # Filters: ready-made ones and the user's own.
-mkdir -p $T/fsrc/Applications/Tool.app/Contents $T/fsrc/Library/Caches/x $T/fsrc/Work "$T/fsrc/Old Stuff"
-echo app > $T/fsrc/Applications/Tool.app/Contents/bin; echo c > $T/fsrc/Library/Caches/x/blob; echo junk > $T/fsrc/.DS_Store
+# Each system keeps its apps and caches in its own places, and the filters know them.
+if [ "$(uname)" = Darwin ]; then APPDIR=Applications/Tool.app; APPFILE=$APPDIR/Contents/bin; CACHEDIR=Library/Caches
+else APPDIR=snap/tool; APPFILE=$APPDIR/current/bin; CACHEDIR=.cache; fi
+mkdir -p $T/fsrc/${APPFILE:h} $T/fsrc/$CACHEDIR/x $T/fsrc/Work "$T/fsrc/Old Stuff"
+echo app > $T/fsrc/$APPFILE; echo c > $T/fsrc/$CACHEDIR/x/blob; echo junk > $T/fsrc/.DS_Store
 echo lock > "$T/fsrc/Work/~\$report.docx"; echo part > $T/fsrc/Work/movie.crdownload; echo real > $T/fsrc/Work/report.docx
 echo art > $T/fsrc/Work/poster.psd; echo old > "$T/fsrc/Old Stuff/a.txt"; echo vid > $T/fsrc/Work/clip.mp4
 $G plan add filt -s $T/fsrc --to $T/frepo --exclude '*.psd' --exclude 'Old Stuff' >/dev/null
 $G -q backup filt >/dev/null; $G -q restore filt --to $T/fout >/dev/null
 check 'real work is kept' '[ "$(cat $T/fout/Work/report.docx)" = real ] && [ -e $T/fout/Work/clip.mp4 ]'
-check 'installed software is left out' '[ ! -e $T/fout/Applications/Tool.app ]'
-check 'system clutter and caches are left out' '[ ! -e $T/fout/.DS_Store ] && [ ! -e $T/fout/Library/Caches ]'
+check 'installed software is left out' '[ ! -e $T/fout/$APPDIR ]'
+check 'system clutter and caches are left out' '[ ! -e $T/fout/.DS_Store ] && [ ! -e $T/fout/$CACHEDIR ]'
 check 'lock files and unfinished downloads are left out' '[ ! -e "$T/fout/Work/~\$report.docx" ] && [ ! -e $T/fout/Work/movie.crdownload ]'
 check 'own patterns are left out' '[ ! -e $T/fout/Work/poster.psd ] && [ ! -e "$T/fout/Old Stuff" ]'
 $G -q plan filter filt --on videos --off apps --unskip '*.psd' >/dev/null
 $G -q backup filt >/dev/null; $G -q restore filt --to $T/fout2 >/dev/null
-check 'switching filters changes the next backup' '[ ! -e $T/fout2/Work/clip.mp4 ] && [ -e $T/fout2/Applications/Tool.app/Contents/bin ] && [ -e $T/fout2/Work/poster.psd ]'
+check 'switching filters changes the next backup' '[ ! -e $T/fout2/Work/clip.mp4 ] && [ -e $T/fout2/$APPFILE ] && [ -e $T/fout2/Work/poster.psd ]'
 $G plan add nofilt -s $T/fsrc --to $T/frepo2 --no-filters --keep-build-files >/dev/null
 $G -q backup nofilt >/dev/null; $G -q restore nofilt --to $T/fout3 >/dev/null
 check 'no filters keeps everything' 'diff -r $T/fsrc $T/fout3 >/dev/null'
@@ -86,7 +90,7 @@ check 'recovery password is never shown into a pipe' '! $G plan recovery docs 2>
 
 mkdir -p $T/hist; echo one > $T/hist/a.txt
 $G plan add hist -s $T/hist --to $T/histrepo --keep all >/dev/null
-for d in $(seq 40 -1 1); do GBACKUP_TEST_SNAPSHOT_TIME="$(date -u -v-${d}d +%Y-%m-%dT12:00:00Z)[UTC]" $G -q backup hist >/dev/null 2>&1; done
+for d in $(seq 40 -1 1); do GBACKUP_TEST_SNAPSHOT_TIME="$(python3 -c "import datetime; print((datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=$d)).strftime('%Y-%m-%dT12:00:00Z'))")[UTC]" $G -q backup hist >/dev/null 2>&1; done
 $G -q backup hist >/dev/null
 BEFORE=$($G -q --json snapshots hist | j 'len(d["snapshots"])')
 $G -q plan keep hist recent:10d:2w >/dev/null
@@ -135,6 +139,12 @@ check 'switched off, nothing is sent' '[ "$(wc -l < $T/got.jsonl)" = "$N" ]'
 $G reports on >/dev/null; rm -f $T/home/state/last-report; GBACKUP_NO_REPORTS=1 $G -q snapshots sam-taxes >/dev/null 2>&1
 check 'the environment switch stops reports too' '[ "$(wc -l < $T/got.jsonl)" = "$N" ]'
 $G reports off >/dev/null; kill $SINK 2>/dev/null
+
+# Start at login: on writes the system's own entry, off takes it away. Skipped where it is already on.
+if $G autostart | grep -q "does not start by itself"; then
+  $G autostart on >/dev/null; check 'start at login can be turned on' '$G --json autostart | grep -q true'
+  $G autostart off >/dev/null; check 'and off again, leaving nothing behind' '$G --json autostart | grep -q false'
+fi
 
 # Recovery drive: a full copy that restores on another computer with nothing else.
 mkdir -p $T/usb

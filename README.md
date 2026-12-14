@@ -1,6 +1,6 @@
 # GBackup
 
-**Simple, reliable backups for Mac and Windows.** Pick the folders you care about and where to keep the copy. GBackup encrypts them, keeps a history you can go back to, picks up where it left off if the connection drops, and shows you exactly what it is doing while it works.
+**Simple, reliable backups for Mac, Windows and Linux.** Pick the folders you care about and where to keep the copy. GBackup encrypts them, keeps a history you can go back to, picks up where it left off if the connection drops, and shows you exactly what it is doing while it works.
 
 [![Latest release](https://img.shields.io/github/v/release/gworkshopapps/gbackup?label=download&color=1a73e8)](https://github.com/gworkshopapps/gbackup/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/gworkshopapps/gbackup/total?color=1a73e8)](https://github.com/gworkshopapps/gbackup/releases)
@@ -24,6 +24,7 @@
 - **A walkthrough for your first backup:** five short pages, with your connected drives listed for you.
 - **Leaves out what you can get again:** ready-made filters for installed apps, caches, temporary files and more, aware of Mac, Windows and Linux. Add your own names and file types.
 - **Ready for a lost computer:** make a recovery drive (a full copy of the backup, the app and the steps on a USB drive), and on a new computer press *I already have a backup* to take your files back.
+- **Mac, Windows and Linux.**
 - **Thirteen languages:** English, Spanish, German, French, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Chinese, Korean and Vietnamese.
 - **Open format:** backups are stored in the [restic](https://restic.net) repository format, so the free `restic` tool can read them with the same password.
 
@@ -45,6 +46,20 @@ That installs the app and the `gbackup` command. Or download `GBackup-<version>-
 Download `GBackup-<version>-Windows-x64.zip` from the [latest release](../../releases/latest) and unzip it. `gbackup.exe` is the command line; `GBackup-App.exe` is the app.
 
 The command line is tested on Windows. The Windows app is an early preview. Neither is code-signed yet, so SmartScreen may say "unknown publisher": **More info → Run anyway**.
+
+### Linux (x86_64 and ARM)
+
+Debian, Ubuntu and their relatives: download `GBackup-<version>-Linux-x86_64.deb` (or `-aarch64.deb`) from the [latest release](../../releases/latest) and install it:
+
+```
+sudo apt install ./GBackup-<version>-Linux-x86_64.deb
+```
+
+Any other system: download the `.tar.gz`, unpack it and run `sh install.sh`. It installs for your user only, with no administrator rights; `sh install.sh --remove` takes it away again.
+
+GBackup needs GTK 3, which desktop systems have. For the system tray icon it uses libayatana-appindicator3; without it the app still works.
+
+Tested on Debian 13 with Xfce. Not code-signed.
 
 `SHA256SUMS.txt` in each release lists a checksum for every file.
 

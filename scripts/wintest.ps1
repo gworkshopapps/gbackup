@@ -122,6 +122,14 @@ Check 'the attempt is written to the log' (((& $G logs) -join ' ') -match 'probl
 & $G reports off | Out-Null
 Check 'switched off again' (((& $G reports) -join ' ') -match 'are off')
 
+# Start at login: on writes the user's Run entry, off takes it away. Skipped where it is already on.
+if (((& $G autostart) -join ' ') -match 'does not start by itself') {
+    & $G autostart on | Out-Null
+    Check 'start at login can be turned on' ((& $G --json autostart | ConvertFrom-Json).start_at_login -eq $true)
+    & $G autostart off | Out-Null
+    Check 'and off again, leaving nothing behind' ((& $G --json autostart | ConvertFrom-Json).start_at_login -eq $false)
+}
+
 # Recovery drive: a full copy that restores on another computer with nothing else.
 New-Item -ItemType Directory -Force "$T\usb" | Out-Null
 & $G -q recovery-drive hist "$T\usb" | Out-Null

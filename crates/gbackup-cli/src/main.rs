@@ -104,6 +104,13 @@ enum Command {
     Filters,
     /// Reconnect the network share a plan's backup lives on, if it has dropped.
     Reconnect { plan: String },
+    /// Start GBackup when you log in, so scheduled backups run without opening
+    /// the app: `on`, `off` or `status` (the default). It starts quietly, with
+    /// only its icon in the menu bar or system tray.
+    Autostart {
+        #[arg(value_parser = ["on", "off", "status"], default_value = "status")]
+        action: String,
+    },
     /// Problem reports to the GBackup team: `on`, `off`, `status` (the default)
     /// or `test`. A report is the error's wording, the app version and your
     /// system. Never file names, folder names, paths or passwords.
@@ -922,6 +929,21 @@ fn run(cli: &Cli) -> Result<()> {
                     println!("Connected to \"{}\". See its points in time with:  gbackup snapshots {}", plan.name, plan.name);
                 }
                 println!("Nothing in the backup was changed. Restore with:  gbackup restore <name> --to <folder>");
+            }
+        }
+        Command::Autostart { action } => {
+            use gbackup_core::autostart;
+            if action != "status" {
+                let app = autostart::app_binary().context("the GBackup app was not found next to this command, so there is nothing to start at login")?;
+                autostart::set(action == "on", &app)?;
+            }
+            let on = autostart::enabled();
+            if cli.json {
+                out(serde_json::json!({ "start_at_login": on }));
+            } else if on {
+                println!("GBackup starts when you log in, quietly, so scheduled backups run. Turn it off with: gbackup autostart off");
+            } else {
+                println!("GBackup does not start by itself. Scheduled backups only run while the app is open.\nTurn it on with: gbackup autostart on");
             }
         }
         Command::Reports { action } => {

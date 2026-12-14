@@ -1309,6 +1309,21 @@ fn include_app(folder: &Path) -> bool {
         }
         return copied;
     }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let Some(dir) = exe.parent() else { return false };
+        let out = folder.join("GBackup for Linux");
+        if std::fs::create_dir_all(&out).is_err() {
+            return false;
+        }
+        let mut copied = false;
+        for name in ["gbackup-app", "gbackup"] {
+            if dir.join(name).is_file() && std::fs::copy(dir.join(name), out.join(name)).is_ok() {
+                copied = true;
+            }
+        }
+        return copied;
+    }
     #[allow(unreachable_code)]
     {
         let _ = (exe, folder);
@@ -1320,7 +1335,7 @@ fn recovery_instructions(plan: &Plan, points: usize, app_included: bool) -> Stri
     let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let folders = plan.sources.iter().map(|p| format!("<li>{}</li>", esc(&p.display().to_string()))).collect::<String>();
     let app = if app_included {
-        "A copy of GBackup is on this drive, in this folder (<b>GBackup for Mac.zip</b> or <b>GBackup for Windows</b>). You can also download the newest one from <b>gbackupapp.com</b>."
+        "A copy of GBackup is on this drive, in this folder (<b>GBackup for Mac.zip</b>, <b>GBackup for Windows</b> or <b>GBackup for Linux</b>). You can also download the newest one from <b>gbackupapp.com</b>."
     } else {
         "Download GBackup from <b>gbackupapp.com</b>. It is free."
     };

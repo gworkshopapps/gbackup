@@ -25,6 +25,10 @@ egui-phosphor = { version = "0.15", default-features = false, features = ["regul
 [dev-dependencies]
 png = "0.18"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+libc = "0.2"
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", features = ["NSString"] }

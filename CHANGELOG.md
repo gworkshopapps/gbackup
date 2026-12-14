@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+- Linux: GBackup now has Linux builds for Intel/AMD (x86_64) and ARM (aarch64) computers, as a `.deb` for Debian and Ubuntu and as a `.tar.gz` with an installer for other systems. The app, the command line and the system tray icon all work; the filters know where Linux keeps apps and caches.
+- A recovery drive made on Linux carries the Linux app.
+- **Start GBackup when I log in** in Settings (and `gbackup autostart on|off`), on Mac, Windows and Linux. It starts quietly, with only its icon in the menu bar or system tray, so scheduled backups run without opening the app.
+
 ## 0.6.1
 
 - The problem-reports notice now asks with two plain buttons, **Yes, send problem reports** and **No, don't send**, so opting out is one obvious press. The switch is also near the top of Settings.
