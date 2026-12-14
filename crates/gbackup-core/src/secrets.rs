@@ -1,0 +1,59 @@
+//! Repository passwords live in the operating system keychain, never in the config file.
+
+use crate::error::{Error, Result};
+
+const SERVICE: &str = "gbackup";
+
+/// Environment override, used by scripts, CI and headless servers with no keychain.
+pub const PASSWORD_ENV: &str = "GBACKUP_PASSWORD";
+
+fn entry(plan: &str) -> Result<keyring::Entry> {
+    keyring::Entry::new(SERVICE, plan).map_err(|e| Error::Keychain(e.to_string()))
+}
+
+pub fn set_password(plan: &str, password: &str) -> Result<()> {
+    entry(plan)?
+        .set_password(password)
+        .map_err(|e| Error::Keychain(e.to_string()))
+}
+
+pub fn get_password(plan: &str) -> Result<String> {
+    if let Ok(p) = std::env::var(PASSWORD_ENV) {
+        if !p.is_empty() {
+            return Ok(p);
+        }
+    }
+    match entry(plan)?.get_password() {
+        Ok(p) => Ok(p),
+        Err(keyring::Error::NoEntry) => Err(Error::NoPassword(plan.to_string())),
+        Err(e) => Err(Error::Keychain(e.to_string())),
+    }
+}
+
+pub fn delete_password(plan: &str) -> Result<()> {
+    match entry(plan)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(e) => Err(Error::Keychain(e.to_string())),
+    }
+}
+
+/// A random, human-typable recovery password: 6 groups of 5 characters.
+pub fn generate_password() -> String {
+    // Unambiguous alphabet (no 0/O, 1/l/I).
+    const ALPHABET: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    let mut bytes = [0u8; 30];
+    fill_random(&mut bytes);
+    let chars: Vec<char> = bytes
+        .iter()
+        .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)
+        .collect();
+    chars
+        .chunks(5)
+        .map(|c| c.iter().collect::<String>())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+fn fill_random(buf: &mut [u8]) {
+    getrandom::fill(buf).expect("operating system random source unavailable");
+}

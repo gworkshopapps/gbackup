@@ -1,0 +1,17 @@
+//! gbackup-core: the engine shared by the gbackup CLI, desktop app and MCP server.
+//!
+//! Backups are stored in the restic repository format (via `rustic_core`), so any
+//! repository made here can also be read with stock `restic`.
+
+pub mod config;
+pub mod engine;
+pub mod error;
+pub mod progress;
+pub mod secrets;
+pub mod space;
+
+pub use config::{Config, Plan, PlanState};
+pub use engine::{BackupReport, CheckReport, CopyReport, RestoreReport, RestoreSource, SnapshotInfo};
+pub use error::{Error, Result};
+pub use progress::{Event, EventSink, NullSink};
+pub use space::{FastRestorePreview, SourceEstimate};

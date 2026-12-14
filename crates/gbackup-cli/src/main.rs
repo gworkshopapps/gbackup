@@ -1,0 +1,610 @@
+//! gbackup command line.
+
+use std::collections::BTreeMap;
+use std::io::{IsTerminal, Read};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use anyhow::{bail, Context, Result};
+use clap::{Args, Parser, Subcommand};
+use gbackup_core::{config::Config, engine, secrets, space, Event, EventSink, Plan};
+use indicatif::{ProgressBar, ProgressStyle};
+
+#[derive(Parser)]
+#[command(name = "gbackup", version, about = "Simple, reliable backups. Restic-compatible format.")]
+struct Cli {
+    /// Print machine-readable JSON instead of text.
+    #[arg(long, global = true)]
+    json: bool,
+    /// No progress display.
+    #[arg(long, short, global = true)]
+    quiet: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Create and manage backup plans.
+    #[command(subcommand)]
+    Plan(PlanCmd),
+    /// Run a backup now.
+    Backup {
+        /// Plan name (omit with --all).
+        plan: Option<String>,
+        /// Back up every plan.
+        #[arg(long)]
+        all: bool,
+    },
+    /// List the points in time you can restore.
+    Snapshots { plan: String },
+    /// Restore files from a backup.
+    Restore {
+        plan: String,
+        /// Snapshot id or `latest`. Add `:sub/path` to restore one folder or file.
+        #[arg(default_value = "latest")]
+        snapshot: String,
+        /// Folder to restore into.
+        #[arg(long)]
+        to: PathBuf,
+    },
+    /// Verify a backup is intact.
+    Check {
+        plan: String,
+        /// Read back and verify every stored byte (slow, thorough).
+        #[arg(long)]
+        full: bool,
+    },
+    /// Show every plan and how healthy it is.
+    Status,
+    /// Local copy for restores without downloading.
+    #[command(subcommand, name = "fast-restore")]
+    FastRestore(FastCmd),
+}
+
+#[derive(Subcommand)]
+enum PlanCmd {
+    /// Create a plan and its destination.
+    Add(AddArgs),
+    /// List plans.
+    List,
+    /// Show one plan.
+    Show { name: String },
+    /// Remove a plan (the backed-up data is left untouched).
+    Remove { name: String },
+    /// Store the password for an existing backup in the system keychain.
+    Password { name: String },
+}
+
+#[derive(Args)]
+struct AddArgs {
+    name: String,
+    /// Folder to back up (repeat for more).
+    #[arg(long = "source", short, required = true)]
+    sources: Vec<PathBuf>,
+    /// Where backups go: a folder, or opendal:<service>, rest:<url>, rclone:<remote:path>.
+    #[arg(long)]
+    to: String,
+    /// Backend setting as key=value (repeatable), e.g. --option bucket=my-bucket.
+    #[arg(long = "option", short = 'o')]
+    options: Vec<String>,
+    /// Pattern to leave out (repeatable), e.g. '**/node_modules'.
+    #[arg(long = "exclude", short)]
+    excludes: Vec<String>,
+    /// Keep a local copy here for fast restores.
+    #[arg(long)]
+    fast_restore: Option<PathBuf>,
+    /// Read the password from standard input instead of generating one.
+    #[arg(long)]
+    password_stdin: bool,
+}
+
+#[derive(Subcommand)]
+enum FastCmd {
+    /// Show how much space a local copy would use, before turning it on.
+    Preview { plan: String, path: Option<PathBuf> },
+    /// Turn on the local copy at this folder.
+    Enable {
+        plan: String,
+        path: PathBuf,
+        /// Turn it on even when the space check says it may not fit.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Turn off the local copy (files are left in place unless --delete).
+    Disable {
+        plan: String,
+        /// Also delete the local copy to free its space.
+        #[arg(long)]
+        delete: bool,
+    },
+}
+
+fn main() {
+    let cli = Cli::parse();
+    if let Err(e) = run(&cli) {
+        if cli.json {
+            println!("{}", serde_json::json!({ "ok": false, "error": format!("{e:#}") }));
+        } else {
+            eprintln!("error: {e:#}");
+        }
+        std::process::exit(1);
+    }
+}
+
+fn human(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = bytes as f64;
+    let mut i = 0;
+    while v >= 1000.0 && i < UNITS.len() - 1 {
+        v /= 1000.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+fn when(unix: Option<i64>) -> String {
+    let Some(t) = unix else { return "never".into() };
+    let secs = (chrono::Utc::now().timestamp() - t).max(0);
+    let ago = match secs {
+        0..=59 => "just now".to_string(),
+        60..=3599 => format!("{} min ago", secs / 60),
+        3600..=86_399 => format!("{} h ago", secs / 3600),
+        _ => format!("{} days ago", secs / 86_400),
+    };
+    let local = chrono::DateTime::from_timestamp(t, 0)
+        .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default();
+    format!("{local} ({ago})")
+}
+
+/// Progress display: a bar on a terminal, JSON lines with --json, nothing with --quiet.
+struct Ui {
+    json: bool,
+    quiet: bool,
+    bar: Mutex<Option<ProgressBar>>,
+}
+
+impl Ui {
+    fn clear(&self) {
+        if let Ok(mut b) = self.bar.lock() {
+            if let Some(bar) = b.take() {
+                bar.finish_and_clear();
+            }
+        }
+    }
+}
+
+impl EventSink for Ui {
+    fn emit(&self, event: Event) {
+        if self.quiet {
+            return;
+        }
+        if self.json {
+            if !matches!(event, Event::Progress { .. }) {
+                eprintln!("{}", serde_json::to_string(&event).unwrap_or_default());
+            }
+            return;
+        }
+        let tty = std::io::stderr().is_terminal();
+        match event {
+            Event::Step { .. } => self.clear(),
+            Event::Progress { title, done, total, bytes } => {
+                if !tty {
+                    return;
+                }
+                let Ok(mut guard) = self.bar.lock() else { return };
+                let bar = guard.get_or_insert_with(|| {
+                    let bar = ProgressBar::new_spinner();
+                    bar.set_message(title.clone());
+                    bar
+                });
+                match total {
+                    Some(total) if total > 0 => {
+                        bar.set_length(total);
+                        let tpl = if bytes {
+                            "  {msg:28} [{bar:30}] {bytes}/{total_bytes} {bytes_per_sec} eta {eta}"
+                        } else {
+                            "  {msg:28} [{bar:30}] {pos}/{len}"
+                        };
+                        if let Ok(style) = ProgressStyle::with_template(tpl) {
+                            bar.set_style(style.progress_chars("=> "));
+                        }
+                    }
+                    _ => {}
+                }
+                bar.set_message(title);
+                bar.set_position(done);
+            }
+            Event::Retrying { attempt, max_attempts, wait_secs, reason } => {
+                self.clear();
+                eprintln!(
+                    "  connection problem (try {attempt} of {max_attempts}), trying again in {wait_secs}s\n    {reason}"
+                );
+            }
+            Event::Warning { message } => {
+                self.clear();
+                eprintln!("  warning: {message}");
+            }
+            Event::Info { message } => {
+                self.clear();
+                eprintln!("{message}");
+            }
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<()> {
+    let mut config = Config::load()?;
+    let ui = Arc::new(Ui { json: cli.json, quiet: cli.quiet, bar: Mutex::new(None) });
+    let sink: Arc<dyn EventSink> = ui.clone();
+    let out = |v: serde_json::Value| println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
+
+    match &cli.command {
+        Command::Plan(PlanCmd::Add(a)) => {
+            let mut destination_options = BTreeMap::new();
+            for o in &a.options {
+                let (k, v) = o.split_once('=').with_context(|| format!("--option needs key=value, got `{o}`"))?;
+                destination_options.insert(k.to_string(), v.to_string());
+            }
+            let sources = a
+                .sources
+                .iter()
+                .map(|s| std::fs::canonicalize(s).with_context(|| format!("folder not found: {}", s.display())))
+                .collect::<Result<Vec<_>>>()?;
+            let plan = Plan {
+                name: a.name.clone(),
+                sources,
+                excludes: a.excludes.clone(),
+                destination: a.to.clone(),
+                destination_options,
+                fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
+                retries: 8,
+            };
+            if let Some(local) = &plan.fast_restore {
+                let p = space::fast_restore_preview(&plan.sources, local)?;
+                if !p.fits {
+                    bail!(
+                        "the fast-restore copy needs about {} but only {} is free at {}",
+                        human(p.estimated_bytes),
+                        human(p.free_bytes),
+                        local.display()
+                    );
+                }
+            }
+            let (password, generated) = if a.password_stdin {
+                let mut s = String::new();
+                std::io::stdin().read_to_string(&mut s)?;
+                (s.trim_end_matches(['\r', '\n']).to_string(), false)
+            } else if std::env::var(secrets::PASSWORD_ENV).map(|p| !p.is_empty()).unwrap_or(false) {
+                (std::env::var(secrets::PASSWORD_ENV)?, false)
+            } else {
+                (secrets::generate_password(), true)
+            };
+            if password.is_empty() {
+                bail!("the password cannot be empty");
+            }
+            config.add_plan(plan.clone())?;
+            engine::init_plan(&config, &plan, &password)?;
+            let stored = secrets::set_password(&plan.name, &password);
+            config.save()?;
+            if cli.json {
+                out(serde_json::json!({
+                    "ok": true, "plan": plan,
+                    "generated_password": generated.then_some(&password),
+                    "password_in_keychain": stored.is_ok(),
+                }));
+            } else {
+                println!("Plan \"{}\" is ready.", plan.name);
+                if generated {
+                    println!("\nRecovery password (write it down, it is the only way to open this backup):\n\n    {password}\n");
+                }
+                match stored {
+                    Ok(()) => println!("The password is saved in this computer's keychain."),
+                    Err(e) => println!("Could not save the password to the keychain ({e}).\nSet {} when running gbackup.", secrets::PASSWORD_ENV),
+                }
+                println!("Run your first backup:  gbackup backup {}", plan.name);
+            }
+        }
+        Command::Plan(PlanCmd::List) => {
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "plans": config.plans }));
+            } else if config.plans.is_empty() {
+                println!("No plans yet. Create one:\n  gbackup plan add documents --source ~/Documents --to /Volumes/Backup/documents");
+            } else {
+                for p in &config.plans {
+                    println!("{}  ->  {}", p.name, p.destination);
+                }
+            }
+        }
+        Command::Plan(PlanCmd::Show { name }) => {
+            let plan = config.plan(name)?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "plan": plan, "state": config.state(name) }));
+            } else {
+                print_plan(&config, plan);
+            }
+        }
+        Command::Plan(PlanCmd::Remove { name }) => {
+            let plan = config.remove_plan(name)?;
+            config.save()?;
+            let _ = secrets::delete_password(name);
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "removed": plan.name }));
+            } else {
+                println!("Removed plan \"{name}\". The backup data at {} was not touched.", plan.destination);
+            }
+        }
+        Command::Plan(PlanCmd::Password { name }) => {
+            config.plan(name)?;
+            let password = if std::io::stdin().is_terminal() {
+                rpassword::prompt_password("Backup password: ")?
+            } else {
+                let mut s = String::new();
+                std::io::stdin().read_to_string(&mut s)?;
+                s.trim_end_matches(['\r', '\n']).to_string()
+            };
+            secrets::set_password(name, &password)?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true }));
+            } else {
+                println!("Password saved to the keychain.");
+            }
+        }
+        Command::Backup { plan, all } => {
+            let names: Vec<String> = match (plan, all) {
+                (Some(p), false) => vec![p.clone()],
+                (None, true) => config.plans.iter().map(|p| p.name.clone()).collect(),
+                _ => bail!("name a plan, or use --all"),
+            };
+            if names.is_empty() {
+                bail!("there are no plans to back up");
+            }
+            let mut reports = Vec::new();
+            let mut failures = Vec::new();
+            for name in &names {
+                let plan = config.plan(name)?.clone();
+                match engine::run_backup(&config, &plan, sink.clone()) {
+                    Ok(r) => {
+                        ui.clear();
+                        if !cli.json {
+                            println!(
+                                "Backed up \"{}\": {} files, {} checked, {} new data sent{}.",
+                                r.plan,
+                                r.destination.files,
+                                human(r.destination.bytes_processed),
+                                human(r.destination.bytes_added),
+                                if r.retries_used > 0 { format!(" ({} retries)", r.retries_used) } else { String::new() },
+                            );
+                            match (&r.fast_restore, &r.fast_restore_problem) {
+                                (Some(_), _) => println!("  Fast-restore copy is up to date."),
+                                (None, Some(p)) => println!("  Fast-restore copy NOT updated: {p}"),
+                                _ => {}
+                            }
+                        }
+                        reports.push(r);
+                    }
+                    Err(e) => {
+                        ui.clear();
+                        if !cli.json {
+                            eprintln!("Backup of \"{name}\" FAILED: {e}");
+                        }
+                        failures.push(serde_json::json!({ "plan": name, "error": e.to_string() }));
+                    }
+                }
+            }
+            if cli.json {
+                out(serde_json::json!({ "ok": failures.is_empty(), "backups": reports, "failures": failures }));
+            }
+            if !failures.is_empty() {
+                std::process::exit(1);
+            }
+        }
+        Command::Snapshots { plan } => {
+            let plan = config.plan(plan)?;
+            let snaps = engine::list_snapshots(&config, plan, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "snapshots": snaps }));
+            } else if snaps.is_empty() {
+                println!("No backups yet for \"{}\".", plan.name);
+            } else {
+                println!("{:<10} {:<34} {:>9} {:>10}  {}", "ID", "WHEN", "FILES", "SIZE", "FAST RESTORE");
+                for s in &snaps {
+                    println!(
+                        "{:<10} {:<34} {:>9} {:>10}  {}",
+                        s.short_id,
+                        when(Some(s.time_unix)),
+                        s.files.map(|f| f.to_string()).unwrap_or_default(),
+                        s.bytes.map(human).unwrap_or_default(),
+                        if s.fast_restore { "yes" } else { "-" }
+                    );
+                }
+            }
+        }
+        Command::Restore { plan, snapshot, to } => {
+            let plan = config.plan(plan)?;
+            let target = absolute(to.clone())?;
+            let r = engine::restore(&config, plan, snapshot, &target, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "restore": r }));
+            } else {
+                println!(
+                    "Restored {} files ({}) to {}\nSource: {}",
+                    r.files,
+                    human(r.bytes),
+                    r.target.display(),
+                    match r.source {
+                        engine::RestoreSource::FastRestore => "fast-restore copy on this computer (no download)",
+                        engine::RestoreSource::Destination => "downloaded from the destination",
+                    }
+                );
+            }
+        }
+        Command::Check { plan, full } => {
+            let plan = config.plan(plan)?;
+            let r = engine::check(&config, plan, *full, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::json!({ "ok": r.ok, "check": r }));
+            } else if r.ok {
+                for w in &r.warnings {
+                    println!("  note: {w}");
+                }
+                println!(
+                    "Backup \"{}\" is intact ({}).",
+                    plan.name,
+                    if r.read_data { "every stored byte verified" } else { "structure verified; use --full to verify every byte" }
+                );
+            } else {
+                println!("Problems found in \"{}\":", plan.name);
+                for p in r.destination_problems.iter() {
+                    println!("  destination: {p}");
+                }
+                for p in r.fast_restore_problems.iter() {
+                    println!("  fast-restore copy: {p}");
+                }
+            }
+            if !r.ok {
+                std::process::exit(2);
+            }
+        }
+        Command::Status => {
+            if cli.json {
+                let plans: Vec<_> = config
+                    .plans
+                    .iter()
+                    .map(|p| {
+                        serde_json::json!({
+                            "plan": p,
+                            "state": config.state(&p.name),
+                            "fast_restore_bytes": p.fast_restore.as_ref().map(|l| space::dir_size(l)),
+                        })
+                    })
+                    .collect();
+                out(serde_json::json!({ "ok": true, "plans": plans }));
+            } else if config.plans.is_empty() {
+                println!("No plans yet. Create one with `gbackup plan add`.");
+            } else {
+                for p in &config.plans {
+                    print_plan(&config, p);
+                    println!();
+                }
+            }
+        }
+        Command::FastRestore(FastCmd::Preview { plan, path }) => {
+            let plan = config.plan(plan)?;
+            let path = match (path, &plan.fast_restore) {
+                (Some(p), _) => absolute(p.clone())?,
+                (None, Some(p)) => p.clone(),
+                (None, None) => bail!("give a folder to preview, e.g. gbackup fast-restore preview {} ~/gbackup-local", plan.name),
+            };
+            let p = space::fast_restore_preview(&plan.sources, &path)?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "preview": p }));
+            } else {
+                print_preview(&p);
+            }
+        }
+        Command::FastRestore(FastCmd::Enable { plan, path, force }) => {
+            let path = absolute(path.clone())?;
+            let current = config.plan(plan)?.clone();
+            let p = space::fast_restore_preview(&current.sources, &path)?;
+            if !cli.json {
+                print_preview(&p);
+            }
+            if !p.fits && !force {
+                bail!("not enough free space for the local copy (use --force to turn it on anyway)");
+            }
+            let password = secrets::get_password(plan)?;
+            engine::init_fast_restore(&config, &path, &password)?;
+            config.plan_mut(plan)?.fast_restore = Some(path.clone());
+            config.save()?;
+            let mut state = config.state(plan);
+            state.fast_restore_behind = true;
+            config.save_state(plan, &state)?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "preview": p }));
+            } else {
+                println!("\nFast restore is on. The local copy fills in on the next backup:\n  gbackup backup {plan}");
+            }
+        }
+        Command::FastRestore(FastCmd::Disable { plan, delete }) => {
+            let old = config.plan_mut(plan)?.fast_restore.take();
+            config.save()?;
+            let mut freed = None;
+            if let (Some(path), true) = (&old, delete) {
+                // Only ever delete a folder that really is a backup repository.
+                if path.join("config").is_file() && path.join("data").is_dir() {
+                    freed = Some(space::dir_size(path));
+                    std::fs::remove_dir_all(path)?;
+                } else {
+                    bail!("{} does not look like a gbackup copy, so nothing was deleted", path.display());
+                }
+            }
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "freed_bytes": freed }));
+            } else {
+                match (old, freed) {
+                    (None, _) => println!("Fast restore was already off."),
+                    (Some(_), Some(f)) => println!("Fast restore is off. Freed {}.", human(f)),
+                    (Some(p), None) => println!("Fast restore is off. The local copy is still at {} (use --delete to free the space).", p.display()),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn absolute(p: PathBuf) -> Result<PathBuf> {
+    Ok(std::path::absolute(&p).with_context(|| format!("bad path: {}", p.display()))?)
+}
+
+fn print_preview(p: &space::FastRestorePreview) {
+    println!("Fast-restore copy at {}", p.path.display());
+    println!("  Data being protected:  {}", human(p.estimated_bytes));
+    println!("  Local copy uses now:   {}", human(p.current_bytes));
+    println!("  Free on that drive:    {}", human(p.free_bytes));
+    match p.free_after_bytes {
+        Some(after) => println!("  Free afterwards:       about {}", human(after)),
+        None => println!("  It does NOT fit: about {} more is needed.", human(p.estimated_bytes.saturating_sub(p.current_bytes).saturating_sub(p.free_bytes))),
+    }
+    println!("  The copy is compressed and deduplicated, so it is usually smaller than the data,\n  and it grows slowly as file history builds up.");
+}
+
+fn print_plan(config: &Config, p: &Plan) {
+    let s = config.state(&p.name);
+    let health = match (&s.last_error, s.last_success_unix) {
+        (Some(_), _) => "NEEDS ATTENTION",
+        (None, None) => "never backed up",
+        (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => "getting old",
+        _ => "protected",
+    };
+    println!("{}  [{health}]", p.name);
+    for src in &p.sources {
+        println!("  folder:        {}", src.display());
+    }
+    println!("  destination:   {}", p.destination);
+    println!("  last backup:   {}", when(s.last_success_unix));
+    if let (Some(b), Some(a)) = (s.last_bytes_processed, s.last_bytes_added) {
+        println!("  last run:      {} checked, {} new", human(b), human(a));
+    }
+    println!("  last verified: {}", when(s.last_verified_unix));
+    match &p.fast_restore {
+        Some(local) => println!(
+            "  fast restore:  on, using {} at {}{}",
+            human(space::dir_size(local)),
+            local.display(),
+            if s.fast_restore_behind { " (behind: missing the newest backup)" } else { "" }
+        ),
+        None => println!("  fast restore:  off (restores download from the destination)"),
+    }
+    if let Some(e) = &s.last_error {
+        println!("  last error:    {e}");
+    }
+}

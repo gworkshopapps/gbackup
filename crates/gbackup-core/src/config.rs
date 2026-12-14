@@ -1,0 +1,181 @@
+//! Backup plans and their last-known state, stored as plain TOML/JSON on disk.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{Error, Result};
+
+/// One backup plan: which folders, where they go, and whether a local fast-restore copy is kept.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Plan {
+    pub name: String,
+    /// Folders (or files) to protect.
+    pub sources: Vec<PathBuf>,
+    /// Glob patterns to leave out, e.g. `**/node_modules`.
+    #[serde(default)]
+    pub excludes: Vec<String>,
+    /// Where backups go. A folder path, or a backend address such as
+    /// `opendal:s3`, `rest:https://host/repo`, `rclone:remote:path`.
+    pub destination: String,
+    /// Extra backend settings (bucket, region, endpoint, ...).
+    #[serde(default)]
+    pub destination_options: BTreeMap<String, String>,
+    /// Optional local copy of the backup for fast restores without downloading.
+    #[serde(default)]
+    pub fast_restore: Option<PathBuf>,
+    /// How many times to retry when the connection drops mid-backup.
+    #[serde(default = "default_retries")]
+    pub retries: u32,
+}
+
+fn default_retries() -> u32 {
+    8
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PlanState {
+    pub last_success_unix: Option<i64>,
+    pub last_attempt_unix: Option<i64>,
+    pub last_error: Option<String>,
+    pub last_snapshot: Option<String>,
+    pub last_bytes_processed: Option<u64>,
+    pub last_bytes_added: Option<u64>,
+    pub last_files: Option<u64>,
+    /// When a restore from this plan was last proven to work.
+    pub last_verified_unix: Option<i64>,
+    /// True when the fast-restore copy is missing the newest backup.
+    #[serde(default)]
+    pub fast_restore_behind: bool,
+    /// Set while a backup runs. Still set at the next start means it was cut short.
+    #[serde(default)]
+    pub in_progress: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Config {
+    #[serde(default, rename = "plan")]
+    pub plans: Vec<Plan>,
+    #[serde(skip)]
+    dir: PathBuf,
+}
+
+/// Folder holding config and state. `GBACKUP_HOME` overrides the platform default.
+pub fn home_dir() -> Result<PathBuf> {
+    if let Ok(dir) = std::env::var("GBACKUP_HOME") {
+        if !dir.is_empty() {
+            return Ok(PathBuf::from(dir));
+        }
+    }
+    directories::ProjectDirs::from("io", "gworkshop", "gbackup")
+        .map(|d| d.config_dir().to_path_buf())
+        .ok_or_else(|| Error::Config("could not find a home folder for settings".into()))
+}
+
+impl Config {
+    pub fn load() -> Result<Self> {
+        Self::load_from(&home_dir()?)
+    }
+
+    pub fn load_from(dir: &Path) -> Result<Self> {
+        let file = dir.join("config.toml");
+        let mut config: Config = if file.exists() {
+            toml::from_str(&std::fs::read_to_string(&file)?)
+                .map_err(|e| Error::Config(format!("{}: {e}", file.display())))?
+        } else {
+            Config::default()
+        };
+        config.dir = dir.to_path_buf();
+        Ok(config)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn save(&self) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let text = toml::to_string_pretty(self).map_err(|e| Error::Config(e.to_string()))?;
+        write_atomic(&self.dir.join("config.toml"), text.as_bytes())
+    }
+
+    pub fn plan(&self, name: &str) -> Result<&Plan> {
+        self.plans
+            .iter()
+            .find(|p| p.name == name)
+            .ok_or_else(|| Error::PlanNotFound(name.to_string()))
+    }
+
+    pub fn plan_mut(&mut self, name: &str) -> Result<&mut Plan> {
+        self.plans
+            .iter_mut()
+            .find(|p| p.name == name)
+            .ok_or_else(|| Error::PlanNotFound(name.to_string()))
+    }
+
+    pub fn add_plan(&mut self, plan: Plan) -> Result<()> {
+        validate_name(&plan.name)?;
+        if self.plans.iter().any(|p| p.name == plan.name) {
+            return Err(Error::PlanExists(plan.name));
+        }
+        if plan.sources.is_empty() {
+            return Err(Error::Invalid("a plan needs at least one folder to back up".into()));
+        }
+        self.plans.push(plan);
+        Ok(())
+    }
+
+    pub fn remove_plan(&mut self, name: &str) -> Result<Plan> {
+        let idx = self
+            .plans
+            .iter()
+            .position(|p| p.name == name)
+            .ok_or_else(|| Error::PlanNotFound(name.to_string()))?;
+        let _ = std::fs::remove_file(self.state_file(name));
+        Ok(self.plans.remove(idx))
+    }
+
+    fn state_file(&self, plan: &str) -> PathBuf {
+        self.dir.join("state").join(format!("{plan}.json"))
+    }
+
+    pub fn state(&self, plan: &str) -> PlanState {
+        std::fs::read_to_string(self.state_file(plan))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save_state(&self, plan: &str, state: &PlanState) -> Result<()> {
+        let file = self.state_file(plan);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let text = serde_json::to_vec_pretty(state).map_err(|e| Error::Config(e.to_string()))?;
+        write_atomic(&file, &text)
+    }
+}
+
+fn validate_name(name: &str) -> Result<()> {
+    let ok = !name.is_empty()
+        && name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::Invalid(
+            "plan names use letters, numbers, dashes and underscores only".into(),
+        ))
+    }
+}
+
+/// Write to a temp file then rename, so a crash never leaves a half-written file.
+fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
