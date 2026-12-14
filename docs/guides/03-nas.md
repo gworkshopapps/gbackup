@@ -16,6 +16,8 @@ GBackup makes its own `GBackup` folder inside the share and leaves everything el
 
 Turn on an automatic schedule. When the share is not connected (you are away from home, or the laptop just woke up), GBackup waits and shows one quiet line. As soon as the share is connected again it starts by itself.
 
+On a Mac, GBackup also reconnects the share by itself when it has dropped, as long as the storage box answers on the network and the sign-in was saved when you first connected (tick "Remember this password in my keychain"). `gbackup reconnect <name>` does it on request.
+
 ## Backing up from away
 
 If you reach your NAS from outside over a VPN such as Tailscale, backups work from anywhere the share is connected. They will be slower than at home. If the link drops, the next run continues from where it stopped.

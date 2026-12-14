@@ -690,6 +690,12 @@ fn style(ctx: &egui::Context) {
     ctx.set_visuals(v);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::vec2(10.0, 8.0);
+        // A scroll bar that has its own lane beside the content, so it never
+        // lies on top of the cards or the buttons at the right edge.
+        s.spacing.scroll = egui::style::ScrollStyle::solid();
+        s.spacing.scroll.bar_width = 8.0;
+        s.spacing.scroll.bar_inner_margin = 10.0;
+        s.spacing.scroll.bar_outer_margin = 0.0;
         s.spacing.button_padding = egui::vec2(14.0, 7.0);
         for (style, size) in [
             (egui::TextStyle::Body, 14.5),
@@ -1174,7 +1180,7 @@ impl App {
                         &mut cols[1],
                         "Protected",
                         &state.last_bytes_processed.map(human::bytes).unwrap_or_else(|| "Nothing yet".into()),
-                        &state.last_files.map(|f| format!("{f} files")).unwrap_or_default(),
+                        &state.last_files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default(),
                         None,
                     );
                     cell(
@@ -1348,7 +1354,7 @@ impl App {
                     egui::Grid::new("snaps").num_columns(6).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
                         for s in snaps.iter().rev().take(50) {
                             ui.label(human::date(s.time_unix));
-                            ui.label(RichText::new(s.files.map(|f| format!("{f} files")).unwrap_or_default()).color(DIM));
+                            ui.label(RichText::new(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default()).color(DIM));
                             ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
                             if s.fast_restore {
                                 ui.label(RichText::new("fast restore").color(GOOD).small());

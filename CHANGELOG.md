@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+
+- A backup kept on a network share reconnects the share by itself when it has dropped (Mac). `gbackup reconnect <plan>` does it on request.
+- The scroll bar has its own lane and no longer lies over the content.
+
 ## 0.3.0
 
 - A walkthrough opens the first time you start the app: what to protect, what to leave out, where to keep it, how often, then check and create. Connected drives are listed for you.
