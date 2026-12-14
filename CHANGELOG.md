@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- Browse inside any point in time in the app, find files by name, and restore a single file or folder.
+- Versions: see every saved version of a file and restore the one you want.
+- History kept: old points in time are thinned out automatically (Smart, Recent only, or Keep everything). The newest three are always kept. Existing backups stay on Keep everything until changed.
+- A system notification when an automatic backup fails or goes more than three days overdue.
+- The app can connect to an existing backup by asking for its recovery password.
+- Command line: `ls`, `find`, `versions`, `cleanup`, `plan keep`. MCP: `browse`, `find`, `file_versions`.
+- The progress ring is drawn exactly centred, with a lit marker.
+
 ## 0.1.0
 
 First release.

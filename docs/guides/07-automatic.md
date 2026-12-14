@@ -36,6 +36,10 @@ The status dot turns amber or red only when something is actually wrong:
 - **Backup is getting old**: no successful backup for three days
 - **Needs attention**: the last attempt failed
 
+## Being told when something is wrong
+
+With "Tell me when a backup fails" ticked (bottom left), GBackup shows a system notification when an automatic backup fails, and once a day at most when a scheduled backup has not succeeded for more than three days. It stays silent about things that fix themselves, such as an unplugged drive.
+
 ## Without the app
 
 On a server, or if you prefer the system scheduler, run this from cron or Task Scheduler every 15 minutes:

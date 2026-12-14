@@ -16,6 +16,7 @@ rfd = "0.18"
 tray-icon = "0.28"
 chrono = "0.4"
 fs4 = "0.13"
+notify-rust = "4"
 
 [dev-dependencies]
 png = "0.18"

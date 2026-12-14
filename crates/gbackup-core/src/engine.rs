@@ -639,6 +639,15 @@ fn fast_equivalent(
     let local = plan.fast_restore.as_ref()?;
     let local_snaps =
         snapshots_in(config.dir(), plan, &path_str(local).ok()?, &BTreeMap::new(), password, sink).ok()?;
+    // The id may already belong to the fast-restore copy itself: browsing and
+    // the list of file versions read from that copy when it exists, and hand
+    // out its ids. Use it directly.
+    if snap_id != "latest" {
+        if let Some(own) = local_snaps.iter().find(|s| s.id.to_string().starts_with(snap_id)) {
+            let id = own.id.to_string();
+            return Some(if sub.is_empty() { id } else { format!("{id}:{sub}") });
+        }
+    }
     let remote_snaps = snapshots_in(
         config.dir(),
         plan,

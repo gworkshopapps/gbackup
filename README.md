@@ -17,7 +17,10 @@
 - **Shows its work:** percentage, speed and time left in the window, the menu bar and on the Dock icon.
 - **Fast restore:** optionally keep a local copy so restores need no download. It tells you how much space that takes before you turn it on.
 - **Runs by itself:** hourly or daily schedules that wait quietly when the drive is unplugged or the battery is low, and start when things are ready.
+- **Find and restore one file:** browse inside any point in time, search by name, and see every saved version of a file.
+- **Keeps itself tidy:** old points in time are thinned out automatically, so the backup does not grow for ever.
 - **Proves it works:** Verify reads the backup back and checks every stored byte.
+- **Tells you when something is wrong:** a notification when an automatic backup fails or goes overdue, and silence otherwise.
 - **Skips the junk:** dependency folders, compiler output and caches are left out by default. Your source code is always kept.
 - **Open format:** backups are stored in the [restic](https://restic.net) repository format, so the free `restic` tool can read them with the same password.
 

@@ -164,6 +164,9 @@ pub struct Settings {
     /// Show the running percentage on the Dock / taskbar icon.
     #[serde(default = "default_true")]
     pub dock_progress: bool,
+    /// Show a system notification when an automatic backup fails or goes overdue.
+    #[serde(default = "default_true")]
+    pub notify_on_problems: bool,
     /// Automatic backups wait for power when the battery is low.
     #[serde(default = "default_true")]
     pub wait_on_low_battery: bool,
@@ -171,7 +174,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, wait_on_low_battery: true }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, wait_on_low_battery: true }
     }
 }
 

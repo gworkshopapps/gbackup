@@ -2,27 +2,33 @@
 
 ## In the app
 
-1. Select the backup in the left column.
-2. Under "Points in time you can restore", find the date you want. The newest is at the top.
-3. Press **Restore…** and choose a folder to restore into.
+**One file or folder.** Select the backup, find the date you want under "Points in time you can restore", and press **Browse files**. Click through the folders, or type part of a name and press **Find**. Press **Restore…** next to what you want and choose where to put it.
+
+**An older version of a file.** In the file browser press **Versions** next to the file. Each row is a different saved version. Press **Restore this version…** on the one you want.
+
+**Everything.** Press **Restore all…** next to a date and choose a folder.
 
 **Restore into a new, empty folder**, not on top of your current files. Then look through it and copy back what you need. This way a restore can never overwrite newer work.
 
 Rows marked **fast restore** come from the copy on this computer, with no download. Rows marked **download** are fetched from the destination.
 
-## One file or folder
-
-From the command line you can restore just part of a backup:
+## From the command line
 
 ```sh
+gbackup ls documents                                   # top folder of the newest backup
+gbackup ls documents "latest:/Users/you/Documents/Taxes"
+gbackup find documents invoice                         # by part of the name
+gbackup versions documents /Users/you/Documents/Budget.xlsx
 gbackup restore documents "latest:/Users/you/Documents/Taxes/2025" --to ~/Desktop/restored
 ```
 
-Use `gbackup snapshots documents` to see the points in time and their ids, and use an id in place of `latest` for an older one.
+`gbackup versions` prints an id for each version; use it in place of `latest` to restore that one. `gbackup snapshots documents` lists every point in time.
 
 ## Restoring on a different computer
 
 You need two things: access to wherever the backup lives, and the recovery password.
+
+In the app, press **New backup** and choose the folder that already holds the backup. GBackup notices it and asks for the recovery password instead of making a new one. From the command line:
 
 ```sh
 gbackup plan add documents --source ~/Documents --to /Volumes/Backups/GBackup/documents

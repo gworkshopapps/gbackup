@@ -9,6 +9,9 @@ gbackup status                         # every backup and how healthy it is
 gbackup backup documents               # run one now
 gbackup backup --all
 gbackup snapshots documents            # points in time
+gbackup ls documents                   # look inside the newest backup
+gbackup find documents invoice         # find a file by name
+gbackup versions documents <path>      # every saved version of one file
 gbackup restore documents --to ~/restored
 gbackup check documents --full         # verify every stored byte
 ```
@@ -62,7 +65,7 @@ Add it to your MCP client's configuration:
 { "mcpServers": { "gbackup": { "command": "gbackup", "args": ["mcp"] } } }
 ```
 
-Tools it offers: `status`, `backup`, `run_due`, `snapshots`, `restore`, `verify`, `fast_restore_preview`.
+Tools it offers: `status`, `backup`, `run_due`, `snapshots`, `browse`, `find`, `file_versions`, `restore`, `verify`, `fast_restore_preview`.
 
 What an assistant can and cannot do through it:
 

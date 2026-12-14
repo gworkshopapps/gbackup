@@ -171,6 +171,11 @@ enum FastCmd {
 }
 
 fn main() {
+    // Let `gbackup ... | head` end quietly instead of failing with "broken pipe".
+    #[cfg(unix)]
+    unsafe {
+        libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+    }
     let cli = Cli::parse();
     if let Err(e) = run(&cli) {
         if cli.json {

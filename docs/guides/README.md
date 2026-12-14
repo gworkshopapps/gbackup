@@ -11,6 +11,7 @@ New to backups? Start with the first guide. Each one is short and assumes no exp
 | [Getting files back](05-restore.md) | You deleted or damaged something |
 | [Fast restore](06-fast-restore.md) | You want restores without downloading |
 | [Automatic backups](07-automatic.md) | You want it to run by itself |
+| [How much history is kept](09-history.md) | You wonder why old versions disappear, or the backup is getting big |
 | [Command line and AI agents](08-command-line.md) | You script things, or an AI assistant manages your machine |
 
 ## The three things to decide

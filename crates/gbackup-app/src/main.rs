@@ -10,7 +10,8 @@ use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText};
 use gbackup_core::schedule::{self, Auto, Schedule};
-use gbackup_core::{config::Config, engine, human, secrets, space, Event, EventSink, Plan, SnapshotInfo};
+use gbackup_core::config::Retention;
+use gbackup_core::{config::Config, engine, human, secrets, space, Entry, Event, EventSink, FileVersion, Listing, Plan, SnapshotInfo};
 
 const BG: Color32 = Color32::from_rgb(15, 17, 21);
 const PANEL: Color32 = Color32::from_rgb(21, 24, 30);
@@ -79,6 +80,8 @@ struct Run {
     retry: Option<String>,
     log: Vec<String>,
     outcome: Option<Result<String, String>>,
+    /// Started by the schedule rather than by the user.
+    automatic: bool,
     /// Recent (time, bytes done) samples, for the live speed.
     samples: VecDeque<(Instant, u64)>,
     /// Bytes per second right now.
@@ -179,6 +182,26 @@ impl Default for Info {
     }
 }
 
+/// What the file browser is showing, filled in off the UI thread.
+#[derive(Default)]
+struct BrowseData {
+    loading: bool,
+    listing: Option<Result<Listing, String>>,
+    /// Search results, when a search is showing instead of a folder.
+    found: Option<Result<Vec<Entry>, String>>,
+    /// Versions of one file: (path, versions).
+    versions: Option<(String, Result<Vec<FileVersion>, String>)>,
+}
+
+/// Looking inside one point in time.
+struct Browser {
+    plan: Plan,
+    snapshot: String,
+    time_unix: i64,
+    query: String,
+    data: Arc<Mutex<BrowseData>>,
+}
+
 #[derive(Default)]
 struct NewPlan {
     name: String,
@@ -188,6 +211,8 @@ struct NewPlan {
     fast: bool,
     fast_path: String,
     preview: Arc<Mutex<Option<Result<space::FastRestorePreview, String>>>>,
+    /// Recovery password, asked for only when the destination already holds a backup.
+    existing_password: String,
     error: Option<String>,
 }
 
@@ -197,6 +222,9 @@ struct App {
     run: Shared,
     info: Arc<Mutex<BTreeMap<String, Info>>>,
     form: Option<NewPlan>,
+    browser: Option<Browser>,
+    /// When each plan was last reported overdue, so it is said once a day at most.
+    overdue_notified: BTreeMap<String, Instant>,
     /// Shown once after creating a plan.
     recovery: Arc<Mutex<Option<(String, String)>>>,
     handled_finish: bool,
@@ -213,6 +241,8 @@ struct App {
     logo: egui::TextureHandle,
     /// Plan to start backing up as soon as the window opens (`--backup <plan>`).
     autostart: Option<String>,
+    /// Plan whose newest backup to open in the file browser (`--browse <plan>`).
+    autobrowse: Option<String>,
 }
 
 impl App {
@@ -226,6 +256,8 @@ impl App {
             run: Arc::new(Mutex::new(None)),
             info: Arc::new(Mutex::new(BTreeMap::new())),
             form: None,
+            browser: None,
+            overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
             handled_finish: true,
             tray: None,
@@ -245,6 +277,10 @@ impl App {
             autostart: {
                 let args: Vec<String> = std::env::args().collect();
                 args.iter().position(|a| a == "--backup").and_then(|i| args.get(i + 1).cloned())
+            },
+            autobrowse: {
+                let args: Vec<String> = std::env::args().collect();
+                args.iter().position(|a| a == "--browse").and_then(|i| args.get(i + 1).cloned())
             },
         };
         if let Some(name) = app.selected.clone() {
@@ -298,6 +334,7 @@ impl App {
                 retry: None,
                 log: Vec::new(),
                 outcome: None,
+                automatic: false,
                 samples: VecDeque::new(),
                 speed: 0.0,
                 speed_history: Vec::new(),
@@ -318,7 +355,14 @@ impl App {
         });
     }
 
-    fn start_backup(&mut self, ctx: &egui::Context, plan: Plan) {
+    fn notify(&self, title: &str, body: &str) {
+        if !self.config.settings.notify_on_problems {
+            return;
+        }
+        let _ = notify_rust::Notification::new().appname("GBackup").summary(title).body(body).show();
+    }
+
+    fn start_backup(&mut self, ctx: &egui::Context, plan: Plan, automatic: bool) {
         let name = plan.name.clone();
         self.start(ctx, &name, "Backing up", move |sink| {
             let config = Config::load().map_err(|e| e.to_string())?;
@@ -332,7 +376,89 @@ impl App {
             if let Some(p) = r.fast_restore_problem {
                 msg.push_str(&format!(" The fast-restore copy was NOT updated: {p}"));
             }
+            if let Some(c) = r.cleanup.filter(|c| c.removed > 0) {
+                msg.push_str(&format!(" {} old points in time were thinned out; {} are kept.", c.removed, c.kept));
+            }
             Ok(msg)
+        });
+        if automatic {
+            if let Ok(mut guard) = self.run.lock() {
+                if let Some(run) = guard.as_mut() {
+                    run.automatic = true;
+                }
+            }
+        }
+    }
+
+    fn browse_load(&self, ctx: &egui::Context, path: Option<String>) {
+        let Some(b) = &self.browser else { return };
+        let (plan, snapshot, data, ctx) = (b.plan.clone(), b.snapshot.clone(), b.data.clone(), ctx.clone());
+        if let Ok(mut d) = data.lock() {
+            d.loading = true;
+            d.found = None;
+            d.versions = None;
+        }
+        std::thread::spawn(move || {
+            let result = Config::load().map_err(|e| e.to_string()).and_then(|config| {
+                engine::browse(&config, &plan, &snapshot, path.as_deref(), Arc::new(gbackup_core::NullSink)).map_err(|e| e.to_string())
+            });
+            if let Ok(mut d) = data.lock() {
+                d.loading = false;
+                d.listing = Some(result);
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    fn browse_find(&self, ctx: &egui::Context) {
+        let Some(b) = &self.browser else { return };
+        let (plan, snapshot, data, ctx, query) = (b.plan.clone(), b.snapshot.clone(), b.data.clone(), ctx.clone(), b.query.trim().to_string());
+        if query.is_empty() {
+            return;
+        }
+        if let Ok(mut d) = data.lock() {
+            d.loading = true;
+            d.versions = None;
+        }
+        std::thread::spawn(move || {
+            let result = Config::load().map_err(|e| e.to_string()).and_then(|config| {
+                engine::find(&config, &plan, &snapshot, &query, 300, Arc::new(gbackup_core::NullSink)).map_err(|e| e.to_string())
+            });
+            if let Ok(mut d) = data.lock() {
+                d.loading = false;
+                d.found = Some(result);
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    fn browse_versions(&self, ctx: &egui::Context, path: String) {
+        let Some(b) = &self.browser else { return };
+        let (plan, data, ctx) = (b.plan.clone(), b.data.clone(), ctx.clone());
+        if let Ok(mut d) = data.lock() {
+            d.loading = true;
+        }
+        std::thread::spawn(move || {
+            let result = Config::load().map_err(|e| e.to_string()).and_then(|config| {
+                engine::file_versions(&config, &plan, &path, Arc::new(gbackup_core::NullSink)).map_err(|e| e.to_string())
+            });
+            if let Ok(mut d) = data.lock() {
+                d.loading = false;
+                d.versions = Some((path, result));
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Ask where to put it, then restore one file or folder from a point in time.
+    fn restore_item(&mut self, ctx: &egui::Context, plan: Plan, snapshot: String, path: String) {
+        let Some(target) = rfd::FileDialog::new().set_title("Restore into this folder").pick_folder() else { return };
+        let name = plan.name.clone();
+        self.browser = None;
+        self.start(ctx, &name, "Restoring", move |sink| {
+            let config = Config::load().map_err(|e| e.to_string())?;
+            let r = engine::restore(&config, &plan, &format!("{snapshot}:{path}"), &target, sink).map_err(|e| e.to_string())?;
+            Ok(format!("Restored {} ({}) to {}.", path.rsplit('/').next().unwrap_or(&path), human::bytes(r.bytes), r.target.display()))
         });
     }
 
@@ -538,7 +664,22 @@ impl App {
                 self.auto.insert(plan.name.clone(), status);
             }
             if let (Some(plan), false) = (start, self.busy()) {
-                self.start_backup(ctx, plan);
+                self.start_backup(ctx, plan, true);
+            }
+            // Say so, once a day at most, when a scheduled backup has not succeeded for days.
+            let overdue: Vec<String> = self
+                .config
+                .plans
+                .iter()
+                .filter(|p| p.schedule != Schedule::Off)
+                .filter(|p| self.config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400))
+                .map(|p| p.name.clone())
+                .collect();
+            for name in overdue {
+                if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
+                    self.overdue_notified.insert(name.clone(), Instant::now());
+                    self.notify("Backup is overdue", &format!("\"{name}\" has not been backed up for more than 3 days."));
+                }
             }
         }
         ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
@@ -552,10 +693,23 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if let Some(name) = self.autobrowse.take() {
+            if let Ok(plan) = self.config.plan(&name).cloned() {
+                self.selected = Some(name);
+                self.browser = Some(Browser {
+                    plan,
+                    snapshot: "latest".into(),
+                    time_unix: 0,
+                    query: String::new(),
+                    data: Arc::new(Mutex::new(BrowseData::default())),
+                });
+                self.browse_load(&ctx, None);
+            }
+        }
         if let Some(name) = self.autostart.take() {
             if let Ok(plan) = self.config.plan(&name).cloned() {
                 self.selected = Some(name);
-                self.start_backup(&ctx, plan);
+                self.start_backup(&ctx, plan, false);
             }
         }
 
@@ -563,6 +717,15 @@ impl eframe::App for App {
         let finished = self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_some())).unwrap_or(false);
         if finished && !self.handled_finish {
             self.handled_finish = true;
+            let failed = self.run.lock().ok().and_then(|r| {
+                r.as_ref().filter(|r| r.automatic).and_then(|r| match &r.outcome {
+                    Some(Err(e)) => Some((r.plan.clone(), e.clone())),
+                    _ => None,
+                })
+            });
+            if let Some((plan, error)) = failed {
+                self.notify("Backup did not finish", &format!("\"{plan}\": {error}"));
+            }
             self.config = Config::load().unwrap_or_default();
             if let Some(name) = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| r.plan.clone())) {
                 if self.config.plan(&name).is_ok() {
@@ -587,6 +750,8 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                     if self.form.is_some() {
                         self.form_ui(ui, &ctx);
+                    } else if self.browser.is_some() {
+                        self.browser_ui(ui, &ctx);
                     } else if let Some(plan) = self.selected.clone().and_then(|n| self.config.plan(&n).ok().cloned()) {
                         self.plan_ui(ui, &ctx, plan);
                     } else {
@@ -643,6 +808,7 @@ impl App {
         }
         if let Some(name) = pick {
             self.form = None;
+            self.browser = None;
             self.selected = Some(name.clone());
             self.load_info(&name, ctx);
         }
@@ -657,12 +823,14 @@ impl App {
                 self.config.settings.menu_bar_icon,
                 self.config.settings.dock_progress,
                 self.config.settings.wait_on_low_battery,
+                self.config.settings.notify_on_problems,
             );
             let (bar, dock) = if cfg!(target_os = "macos") {
                 ("Show in menu bar", "Percentage on Dock icon")
             } else {
                 ("Show in system tray", "Progress on taskbar icon")
             };
+            ui.checkbox(&mut self.config.settings.notify_on_problems, RichText::new("Tell me when a backup fails").size(12.5));
             ui.checkbox(&mut self.config.settings.wait_on_low_battery, RichText::new("Wait for power on low battery").size(12.5));
             ui.checkbox(&mut self.config.settings.dock_progress, RichText::new(dock).size(12.5));
             ui.checkbox(&mut self.config.settings.menu_bar_icon, RichText::new(bar).size(12.5));
@@ -672,6 +840,7 @@ impl App {
                     self.config.settings.menu_bar_icon,
                     self.config.settings.dock_progress,
                     self.config.settings.wait_on_low_battery,
+                    self.config.settings.notify_on_problems,
                 )
             {
                 // Re-read from disk first so plans changed by a running job are not overwritten.
@@ -701,7 +870,7 @@ impl App {
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if primary(ui, "Back Up Now", !busy).clicked() {
-                    self.start_backup(ctx, plan.clone());
+                    self.start_backup(ctx, plan.clone(), false);
                 }
                 if ui.add_enabled(!busy, egui::Button::new("Verify").min_size(egui::vec2(0.0, 36.0)))
                     .on_hover_text("Read the backup back and confirm every stored byte is intact")
@@ -894,6 +1063,35 @@ impl App {
                     }
                 });
                 ui.end_row();
+                ui.label(RichText::new("History kept").color(DIM));
+                ui.vertical(|ui| {
+                    let mut chosen = plan.retention;
+                    egui::ComboBox::from_id_salt("retention").selected_text(chosen.short()).show_ui(ui, |ui| {
+                        let recent = match plan.retention {
+                            Retention::Recent { days, weeks } => Retention::Recent { days, weeks },
+                            _ => Retention::Recent { days: 30, weeks: 12 },
+                        };
+                        for option in [Retention::Smart, recent, Retention::KeepAll] {
+                            ui.selectable_value(&mut chosen, option, option.short());
+                        }
+                    });
+                    ui.label(RichText::new(match chosen {
+                        Retention::KeepAll => "Nothing is ever removed. The backup keeps growing.".to_string(),
+                        Retention::Smart => "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.".to_string(),
+                        Retention::Recent { days, weeks } => format!("Daily for {days} days, then weekly for {weeks} weeks. Older versions are removed."),
+                    }).color(DIM).small());
+                    if chosen != plan.retention {
+                        if let Ok(mut fresh) = Config::load() {
+                            if let Ok(p) = fresh.plan_mut(&plan.name) {
+                                p.retention = chosen;
+                            }
+                            if fresh.save().is_ok() {
+                                self.config = fresh;
+                            }
+                        }
+                    }
+                });
+                ui.end_row();
                 row(ui, "Build files", if plan.skip_build_files {
                     "Skipped (dependencies, compiler output, caches). Source code is kept."
                 } else {
@@ -938,7 +1136,7 @@ impl App {
                     ui.label(RichText::new("None yet. Run the first backup.").color(DIM));
                 }
                 Ok(snaps) => {
-                    egui::Grid::new("snaps").num_columns(5).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
+                    egui::Grid::new("snaps").num_columns(6).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
                         for s in snaps.iter().rev().take(50) {
                             ui.label(human::date(s.time_unix));
                             ui.label(RichText::new(s.files.map(|f| format!("{f} files")).unwrap_or_default()).color(DIM));
@@ -948,7 +1146,17 @@ impl App {
                             } else {
                                 ui.label(RichText::new("download").color(DIM).small());
                             }
-                            if ui.add_enabled(!busy, egui::Button::new("Restore…")).clicked() {
+                            if ui.button("Browse files").clicked() {
+                                self.browser = Some(Browser {
+                                    plan: plan.clone(),
+                                    snapshot: s.id.clone(),
+                                    time_unix: s.time_unix,
+                                    query: String::new(),
+                                    data: Arc::new(Mutex::new(BrowseData::default())),
+                                });
+                                self.browse_load(ctx, None);
+                            }
+                            if ui.add_enabled(!busy, egui::Button::new("Restore all…")).clicked() {
                                 if let Some(target) = rfd::FileDialog::new().set_title("Restore into this folder").pick_folder() {
                                     let (p, id) = (plan.clone(), s.id.clone());
                                     self.start(ctx, &plan.name, "Restoring", move |sink| {
@@ -1041,6 +1249,13 @@ impl App {
                     }
                 }
             });
+            let holds_backup = !form.destination.is_empty() && std::path::Path::new(&form.destination).join("config").is_file();
+            if holds_backup {
+                ui.label(RichText::new("This folder already holds a backup. Enter its recovery password to connect to it. Nothing in it will be erased.").color(WARN));
+                ui.add(egui::TextEdit::singleline(&mut form.existing_password).password(true).desired_width(430.0).hint_text("Recovery password"));
+            } else {
+                form.existing_password.clear();
+            }
             ui.label(RichText::new("The backup is encrypted. Only someone with the recovery password can read it.").color(DIM).small());
             egui::CollapsingHeader::new(RichText::new("Not sure where? A short guide").color(ACCENT)).show(ui, |ui| {
                 for (title, body) in [
@@ -1134,16 +1349,25 @@ impl App {
                 form.error = Some(format!("There is already a backup called \"{}\".", plan.name));
                 return;
             }
+            let existing = engine::destination_holds_backup(&plan);
+            if existing && form.existing_password.is_empty() {
+                form.error = Some("Enter the recovery password for the backup that is already in that folder.".into());
+                return;
+            }
+            let given = form.existing_password.clone();
             self.form = None;
             let recovery = self.recovery.clone();
             let name = plan.name.clone();
             self.start(ctx, &name, "Setting up", move |_sink| {
                 let mut config = Config::load().map_err(|e| e.to_string())?;
-                let password = secrets::generate_password();
+                let password = if existing { given } else { secrets::generate_password() };
                 config.add_plan(plan.clone()).map_err(|e| e.to_string())?;
                 engine::init_plan(&config, &plan, &password).map_err(|e| e.to_string())?;
                 secrets::set_password(&plan.name, &password).map_err(|e| e.to_string())?;
                 config.save().map_err(|e| e.to_string())?;
+                if existing {
+                    return Ok("Connected to the existing backup. Its points in time are listed below.".into());
+                }
                 if let Ok(mut r) = recovery.lock() {
                     *r = Some((plan.name.clone(), password));
                 }
@@ -1347,4 +1571,218 @@ fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
             });
         }
     }
+}
+
+impl App {
+    /// The file browser: look inside one point in time, search it, restore one item.
+    fn browser_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let busy = self.busy();
+        let Some(b) = self.browser.as_mut() else { return };
+        // Once the first folder has loaded, pin the view to that exact point in
+        // time (so "latest" cannot shift under the user) and take its date.
+        if let Ok(d) = b.data.lock() {
+            if let Some(Ok(l)) = &d.listing {
+                b.snapshot = l.snapshot.clone();
+                b.time_unix = l.time_unix;
+            }
+        }
+        let (plan, snapshot, time_unix) = (b.plan.clone(), b.snapshot.clone(), b.time_unix);
+        let mut go: Option<Option<String>> = None; // Some(None) = top folder
+        let mut search = false;
+        let mut close = false;
+        let mut restore: Option<(String, String)> = None; // (snapshot, path)
+        let mut versions_of: Option<String> = None;
+        let mut clear_versions = false;
+
+        ui.horizontal(|ui| {
+            if ui.button("Back").clicked() {
+                close = true;
+            }
+            ui.vertical(|ui| {
+                ui.heading(format!("Files in {}", plan.name));
+                if time_unix > 0 {
+                    ui.label(RichText::new(format!("As they were on {}", human::date(time_unix))).color(DIM));
+                }
+            });
+        });
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let field = ui.add(egui::TextEdit::singleline(&mut b.query).desired_width(320.0).hint_text("Find a file or folder by name"));
+            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if ui.button("Find").clicked() || enter {
+                search = true;
+            }
+        });
+        ui.add_space(6.0);
+
+        let (loading, listing, found, versions) = match b.data.lock() {
+            Ok(d) => (d.loading, d.listing.clone(), d.found.clone(), d.versions.clone()),
+            Err(_) => (false, None, None, None),
+        };
+
+        // Versions of one file take over the view until dismissed.
+        if let Some((path, result)) = versions {
+            card(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Saved versions").strong());
+                    if ui.small_button("Close").clicked() {
+                        clear_versions = true;
+                    }
+                });
+                ui.label(RichText::new(&path).color(DIM).small());
+                match result {
+                    Err(e) => {
+                        ui.label(RichText::new(e).color(BAD));
+                    }
+                    Ok(list) if list.is_empty() => {
+                        ui.label(RichText::new("No saved versions found.").color(DIM));
+                    }
+                    Ok(list) => {
+                        egui::Grid::new("versions").num_columns(3).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
+                            for v in &list {
+                                ui.label(human::date(v.time_unix));
+                                ui.label(RichText::new(human::bytes(v.size)).color(DIM));
+                                if ui.add_enabled(!busy, egui::Button::new("Restore this version…")).clicked() {
+                                    restore = Some((v.snapshot.clone(), path.clone()));
+                                }
+                                ui.end_row();
+                            }
+                        });
+                        ui.label(RichText::new("Each row is a different version. Backups where the file did not change are folded together.").color(DIM).small());
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        }
+
+        let mut acts: Vec<RowAct> = Vec::new();
+
+        card(ui, |ui| {
+            if loading {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new("Reading the backup…").color(DIM));
+                });
+            } else if let Some(found) = found {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Search results").strong());
+                    if ui.small_button("Back to folders").clicked() {
+                        go = Some(listing.as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.path.clone()));
+                    }
+                });
+                match found {
+                    Ok(list) => {
+                        if list.len() >= 300 {
+                            ui.label(RichText::new("Showing the first 300 matches. Type more of the name to narrow it.").color(WARN).small());
+                        }
+                        acts.extend(file_rows(ui, &list, true, busy));
+                    }
+                    Err(e) => {
+                        ui.label(RichText::new(e).color(BAD));
+                    }
+                }
+            } else {
+                match listing {
+                    Some(Ok(l)) => {
+                        // Breadcrumb from the top of the backup down to here.
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            let top = l.root.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Backup");
+                            if ui.link(top).clicked() {
+                                go = Some(None);
+                            }
+                            let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches('/');
+                            let mut so_far = l.root.clone();
+                            for part in below.split('/').filter(|p| !p.is_empty()) {
+                                so_far = format!("{}/{}", so_far.trim_end_matches('/'), part);
+                                ui.label(RichText::new("/").color(DIM));
+                                if ui.link(part).clicked() {
+                                    go = Some(Some(so_far.clone()));
+                                }
+                            }
+                        });
+                        ui.add_space(4.0);
+                        acts.extend(file_rows(ui, &l.entries, false, busy));
+                    }
+                    Some(Err(e)) => {
+                        ui.label(RichText::new(e).color(BAD));
+                    }
+                    None => {}
+                }
+            }
+        });
+
+        for act in acts {
+            match act {
+                RowAct::Open(path) => go = Some(Some(path)),
+                RowAct::Restore(path) => restore = Some((snapshot.clone(), path)),
+                RowAct::Versions(path) => versions_of = Some(path),
+            }
+        }
+        if close {
+            self.browser = None;
+            return;
+        }
+        if clear_versions {
+            if let Some(b) = &self.browser {
+                if let Ok(mut d) = b.data.lock() {
+                    d.versions = None;
+                }
+            }
+        }
+        if search {
+            self.browse_find(ctx);
+        }
+        if let Some(path) = go {
+            self.browse_load(ctx, path);
+        }
+        if let Some(path) = versions_of {
+            self.browse_versions(ctx, path);
+        }
+        if let Some((snap, path)) = restore {
+            self.restore_item(ctx, plan, snap, path);
+        }
+    }
+}
+
+enum RowAct {
+    Open(String),
+    Restore(String),
+    Versions(String),
+}
+
+/// One table of files and folders; returns what the user clicked.
+fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, busy: bool) -> Vec<RowAct> {
+    let mut acts = Vec::new();
+    if entries.is_empty() {
+        ui.label(RichText::new("Nothing here.").color(DIM));
+        return acts;
+    }
+    egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
+        for e in entries {
+            if e.is_dir {
+                if ui.link(format!("{}/", e.name)).clicked() {
+                    acts.push(RowAct::Open(e.path.clone()));
+                }
+            } else {
+                ui.label(&e.name);
+            }
+            ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
+            ui.label(RichText::new(e.modified_unix.map(human::date).unwrap_or_default()).color(DIM));
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!busy, egui::Button::new("Restore…")).clicked() {
+                    acts.push(RowAct::Restore(e.path.clone()));
+                }
+                if !e.is_dir && ui.button("Versions").clicked() {
+                    acts.push(RowAct::Versions(e.path.clone()));
+                }
+            });
+            if show_path {
+                let parent = e.path.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+                ui.label(RichText::new(parent).color(DIM).small());
+            }
+            ui.end_row();
+        }
+    });
+    acts
 }
