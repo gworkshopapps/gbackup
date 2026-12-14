@@ -302,6 +302,8 @@ fn backoff_secs(attempt: u32) -> u64 {
     }
 }
 
+// "When they were filled, he said unto his disciples, Gather up the fragments that remain, that nothing be
+// lost." John 6:12 (KJV)
 /// Run a plan's backup.
 ///
 /// The fast-restore copy (if any) is written first, because it is quick and
@@ -604,6 +606,7 @@ fn restore_from(
     Ok((snap.id.to_string(), files, dirs, bytes))
 }
 
+// "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake." Psalm 23:3 (KJV)
 /// Restore a point in time into `target`.
 ///
 /// `snapshot` is an id (or `latest`), optionally followed by `:sub/path` to
@@ -766,6 +769,7 @@ fn check_one(
     Ok((errors, warnings))
 }
 
+// "Be thou diligent to know the state of thy flocks, and look well to thy herds." Proverbs 27:23 (KJV)
 /// Verify the backup is intact. `read_data` reads every stored byte back (slow, thorough).
 pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
     let sink = crate::logfile::tee(sink, &plan.name);
@@ -921,6 +925,7 @@ fn cleanup_one(
 /// Days between passes that clear unused data out of the destination.
 const RECLAIM_EVERY_DAYS: i64 = 7;
 
+// "A time to get, and a time to lose; a time to keep, and a time to cast away;" Ecclesiastes 3:6 (KJV)
 /// Apply the plan's keep rule. With `preview` nothing is changed and the
 /// report says what would happen. Removal only ever touches this plan's own
 /// points in time, and the newest ones are always kept.
@@ -1051,6 +1056,8 @@ fn snapshot_root(snap: &SnapshotFile) -> String {
     }
 }
 
+// "For this my son was dead, and is alive again; he was lost, and is found. And they began to be merry."
+// Luke 15:24 (KJV)
 /// List one folder inside a point in time. `path` of None starts at the top
 /// folder of the backup.
 pub fn browse(config: &Config, plan: &Plan, snapshot: &str, path: Option<&str>, sink: Arc<dyn EventSink>) -> Result<Listing> {

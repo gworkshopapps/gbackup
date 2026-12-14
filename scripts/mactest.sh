@@ -65,6 +65,24 @@ check 'no filters keeps everything' 'diff -r $T/fsrc $T/fout3 >/dev/null'
 check 'the log records what happened' '$G logs -n 400 | grep -q "\[filt\] backup to .* finished" && $G logs -n 400 | grep -q "\[docs\] restore of"'
 check 'the log never holds the password' '! grep -rq "test-pass-123" $GBACKUP_HOME/logs'
 
+# The assistant interface (MCP).
+MCP=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}' "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"create_backup\",\"arguments\":{\"name\":\"viamcp\",\"folders\":[\"$T/src\"],\"destination\":\"$T/mcprepo\"}}}" "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"restore\",\"arguments\":{\"plan\":\"docs\",\"target\":\"$T/src\"}}}" '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"logs","arguments":{"lines":500}}}' | $G mcp)
+print -r -- "$MCP" > $T/mcp.out
+check 'assistant interface lists its tools' 'grep -q "\"create_backup\"" $T/mcp.out && grep -q "\"change_backup\"" $T/mcp.out && grep -q "\"file_versions\"" $T/mcp.out'
+mcp_err() { python3 -c "
+import sys, json
+for line in open(sys.argv[1]):
+    if line.strip():
+        m = json.loads(line)
+        if m.get('id') == int(sys.argv[2]):
+            r = m['result']; sys.exit(0 if r['isError'] and sys.argv[3] in r['content'][0]['text'] else 1)
+sys.exit(1)" $T/mcp.out "$1" "$2"; }
+check 'assistant cannot create a backup whose password cannot be saved' 'mcp_err 4 keychain && ! $G plan list | grep -q viamcp'
+check 'a refused backup leaves nothing behind at the destination' '[ ! -e $T/mcprepo/config ]'
+check 'assistant cannot restore over existing files' 'mcp_err 5 "already has files"'
+check 'nothing the assistant is given holds the password' '! grep -q "test-pass-123" $T/mcp.out'
+check 'recovery password is never shown into a pipe' '! $G plan recovery docs 2>/dev/null | grep -q "test-pass-123"'
+
 mkdir -p $T/hist; echo one > $T/hist/a.txt
 $G plan add hist -s $T/hist --to $T/histrepo --keep all >/dev/null
 for d in $(seq 40 -1 1); do GBACKUP_TEST_SNAPSHOT_TIME="$(date -u -v-${d}d +%Y-%m-%dT12:00:00Z)[UTC]" $G -q backup hist >/dev/null 2>&1; done

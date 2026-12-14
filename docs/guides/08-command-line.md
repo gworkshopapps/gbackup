@@ -1,4 +1,4 @@
-# Command line and AI agents
+# Command line
 
 Everything the app does is available as `gbackup` commands. The app and the command line share the same settings, so you can mix them.
 
@@ -68,20 +68,6 @@ export GBACKUP_NO_KEYCHAIN=1
 - Creating a plan against an existing backup reuses it and never wipes it.
 - An interrupted backup can simply be run again.
 
-## MCP server for AI assistants
+## AI assistants
 
-`gbackup mcp` speaks the Model Context Protocol over standard input/output, so an AI assistant can check on and run your backups directly.
-
-Add it to your MCP client's configuration:
-
-```json
-{ "mcpServers": { "gbackup": { "command": "gbackup", "args": ["mcp"] } } }
-```
-
-Tools it offers: `status`, `backup`, `run_due`, `snapshots`, `browse`, `find`, `file_versions`, `restore`, `verify`, `fast_restore_preview`.
-
-What an assistant can and cannot do through it:
-
-- It can read status, run backups and verify them. These are safe at any time.
-- It can restore, but only into a new or empty folder. A restore through MCP refuses to write into a folder that already has files.
-- It cannot create, change or remove plans, and it never sees the recovery password.
+`gbackup mcp` serves the Model Context Protocol, so an AI assistant can work with your backups. See [Using GBackup with an AI assistant](11-ai-assistants.md).

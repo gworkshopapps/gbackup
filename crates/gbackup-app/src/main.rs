@@ -1,6 +1,8 @@
 //! GBackup desktop app: a native window over the same engine the CLI uses.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// "And whatsoever ye do in word or deed, do all in the name of the Lord Jesus, giving thanks to God and the
+// Father by him." Colossians 3:17 (KJV)
 mod logo;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -238,6 +240,8 @@ struct App {
     /// Editing what an existing backup leaves out: (plan, build files, filters, own patterns, text box).
     filter_edit: Option<(String, bool, Vec<String>, Vec<String>, String)>,
     settings_open: bool,
+    /// A recovery password the person asked to see: (plan, password or the reason it could not be read).
+    revealed: Option<(String, Result<String, String>)>,
     /// A short confirmation shown in the sidebar (e.g. after copying report details).
     toast: Option<(String, Instant)>,
     /// When each plan was last reported overdue, so it is said once a day at most.
@@ -388,6 +392,7 @@ impl App {
             browser: None,
             filter_edit: None,
             settings_open: false,
+            revealed: None,
             toast: None,
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
@@ -688,10 +693,62 @@ impl App {
     }
 }
 
+/// Name of the heavier font family, used for headings.
+const BOLD: &str = "bold";
+
+/// (regular, bold) system interface font files; the first pair that can be
+/// read wins. One variable font may serve both weights.
+fn system_ui_font() -> Option<(Vec<u8>, Vec<u8>)> {
+    let pairs: &[(&str, &str)] = &[
+        ("/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/SFNS.ttf"),
+        ("C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\seguisb.ttf"),
+        ("C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf"),
+        ("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf"),
+        ("/usr/share/fonts/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Bold.ttf"),
+        ("/usr/share/fonts/google-noto/NotoSans-Regular.ttf", "/usr/share/fonts/google-noto/NotoSans-Bold.ttf"),
+        ("/usr/share/fonts/cantarell/Cantarell-VF.otf", "/usr/share/fonts/cantarell/Cantarell-VF.otf"),
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        ("/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
+    ];
+    pairs.iter().find_map(|(r, b)| Some((std::fs::read(r).ok()?, std::fs::read(b).ok()?)))
+}
+
+/// A font at a given weight. Fonts without a weight axis ignore it. Optical
+/// size 17 is what the system itself uses for SF Pro at interface sizes.
+fn weighted(bytes: Vec<u8>, weight: f32) -> egui::FontData {
+    let mut data = egui::FontData::from_owned(bytes);
+    data.tweak = egui::epaint::text::FontTweak {
+        coords: egui::epaint::text::VariationCoords::new([(b"wght", weight), (b"opsz", 17.0)]),
+        ..Default::default()
+    };
+    data
+}
+
 fn style(ctx: &egui::Context) {
-    // Icons come from the Phosphor icon font, added after the text fonts.
+    // Text is set in the system's own interface font, as the other GWorkshop
+    // apps do (SF Pro on macOS, Segoe UI on Windows, the desktop font on
+    // Linux). If none can be read, the built-in font is used.
     let mut fonts = egui::FontDefinitions::default();
+    if let Some((regular, bold)) = system_ui_font() {
+        fonts.font_data.insert("ui".into(), std::sync::Arc::new(weighted(regular, 400.0)));
+        fonts.font_data.insert("ui-bold".into(), std::sync::Arc::new(weighted(bold, 600.0)));
+        if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            family.insert(0, "ui".into());
+        }
+        let mut bold_family = vec!["ui-bold".to_string()];
+        bold_family.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
+        fonts.families.insert(egui::FontFamily::Name(BOLD.into()), bold_family);
+    } else {
+        let fallback = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+        fonts.families.insert(egui::FontFamily::Name(BOLD.into()), fallback);
+    }
+    // Icons come from the Phosphor icon font, after the text fonts.
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    if let Some(icons) = fonts.families.get(&egui::FontFamily::Proportional).and_then(|f| f.last().cloned()) {
+        if let Some(bold_family) = fonts.families.get_mut(&egui::FontFamily::Name(BOLD.into())) {
+            bold_family.push(icons);
+        }
+    }
     ctx.set_fonts(fonts);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
@@ -715,14 +772,14 @@ fn style(ctx: &egui::Context) {
         s.spacing.scroll.bar_outer_margin = 0.0;
         s.spacing.button_padding = egui::vec2(14.0, 7.0);
         for (style, size) in [
-            (egui::TextStyle::Body, 14.5),
-            (egui::TextStyle::Button, 14.5),
+            (egui::TextStyle::Body, 13.5),
+            (egui::TextStyle::Button, 13.5),
             (egui::TextStyle::Small, 12.0),
-            (egui::TextStyle::Heading, 24.0),
             (egui::TextStyle::Monospace, 13.0),
         ] {
             s.text_styles.insert(style, egui::FontId::proportional(size));
         }
+        s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::new(22.0, egui::FontFamily::Name(BOLD.into())));
     });
 }
 
@@ -983,6 +1040,7 @@ impl App {
             self.browser = None;
             self.filter_edit = None;
             self.settings_open = false;
+            self.revealed = None;
             self.selected = Some(name.clone());
             self.load_info(&name, ctx);
         }
@@ -1294,7 +1352,7 @@ impl App {
                         &mut cols[2],
                         "Restore points",
                         &snaps.len().to_string(),
-                        &if fast > 0 { format!("{fast} with fast restore") } else { "moments you can go back to".into() },
+                        &if fast > 0 { format!("{fast} with fast restore") } else { "moments to go back to".into() },
                         None,
                     );
                     cell(
@@ -1435,6 +1493,33 @@ impl App {
                     }
                     None => row(ui, "Fast restore", RichText::new("Off. Restores download from the destination.").color(DIM)),
                 }
+                ui.label(RichText::new("Recovery password").color(DIM));
+                ui.vertical(|ui| {
+                    let shown = self.revealed.as_ref().filter(|(p, _)| p == &plan.name).map(|(_, r)| r.clone());
+                    match shown {
+                        Some(Ok(password)) => {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&password).monospace().size(15.0));
+                                if ui.small_button("Copy").clicked() {
+                                    ctx.copy_text(password.clone());
+                                }
+                                if ui.small_button("Hide").clicked() {
+                                    self.revealed = None;
+                                }
+                            });
+                            ui.label(RichText::new("Write it down or save it in a password manager. It is the only way to open this backup if this computer is lost.").color(DIM).small());
+                        }
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(e).color(BAD));
+                        }
+                        None => {
+                            if ui.small_button(ic(icon::SHIELD_CHECK, "Show recovery password")).clicked() {
+                                self.revealed = Some((plan.name.clone(), secrets::get_password(&plan.name).map_err(|e| e.to_string())));
+                            }
+                        }
+                    }
+                });
+                ui.end_row();
                 if let Some(e) = &state.last_error {
                     row(ui, "Last error", RichText::new(e).color(BAD));
                 }
@@ -1886,8 +1971,14 @@ impl App {
                 let mut plan = plan;
                 plan.share = engine::share_of(&plan);
                 config.add_plan(plan.clone()).map_err(|e| e.to_string())?;
-                engine::init_plan(&config, &plan, &password).map_err(|e| e.to_string())?;
-                secrets::set_password(&plan.name, &password).map_err(|e| e.to_string())?;
+                // Store the password before anything is made at the destination,
+                // so a failure can never leave a backup nobody can open.
+                secrets::set_password(&plan.name, &password)
+                    .map_err(|e| format!("The backup was not created because its password could not be saved to the keychain ({e})."))?;
+                if let Err(e) = engine::init_plan(&config, &plan, &password) {
+                    let _ = secrets::delete_password(&plan.name);
+                    return Err(e.to_string());
+                }
                 config.save().map_err(|e| e.to_string())?;
                 gbackup_core::logfile::write(&format!("[{}] backup created, kept at {}", plan.name, plan.destination));
                 if existing {

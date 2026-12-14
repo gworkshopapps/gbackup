@@ -64,7 +64,9 @@ gbackup restore documents --to ~/restored
 gbackup check documents --full
 ```
 
-`gbackup mcp` serves the Model Context Protocol, so an AI assistant can check on and run backups. See the [command line guide](docs/guides/08-command-line.md).
+## AI assistants
+
+`gbackup mcp` serves the Model Context Protocol, so an AI assistant can check on your backups, set one up with you, find and restore a file, and explain a failure. It never sees your recovery password and cannot overwrite your files. See [Using GBackup with an AI assistant](docs/guides/11-ai-assistants.md).
 
 ## Build it yourself
 

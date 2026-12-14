@@ -51,6 +51,65 @@ fn tools() -> Value {
             }
         },
         {
+            "name": "list_places",
+            "description": "Drives and network shares connected to this computer right now, with free space: the places a backup could be kept. Also returns the folders most people protect (Documents, Desktop, Pictures) that exist here. Read-only. Use it when helping someone set up a backup.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "list_filters",
+            "description": "The library of ready-made filters (what a backup can leave out: installed software, caches, temporary files, videos and so on), each with a plain description, examples for this computer, and whether it is recommended. Read-only.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "create_backup",
+            "description": "Set up a new backup. Agree the folders and the destination with the person first (use list_places). The destination should be a drive or share other than the computer's own disk; GBackup makes its own folder there. A recovery password is generated and saved in this computer's keychain: it is NOT returned to you. Afterwards, tell the person to open GBackup, select the backup and press 'Show recovery password', and write it down, because it is the only way to open the backup if this computer is lost. Never ask them to tell you the password. Does not run the first backup: call `backup` next.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Short label: letters, numbers, dashes" },
+                    "folders": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of the folders to protect" },
+                    "destination": { "type": "string", "description": "Absolute path of the folder to keep the backup in, e.g. /Volumes/Drive/GBackup/documents" },
+                    "filters": { "type": "array", "items": { "type": "string" }, "description": "Filter ids to switch on (see list_filters). Omit for the recommended set." },
+                    "skip": { "type": "array", "items": { "type": "string" }, "description": "The person's own names or file types to leave out, e.g. '*.psd', 'Old Stuff'" },
+                    "schedule": { "type": "string", "description": "off, hourly, every:6h, or daily@HH:MM (24-hour). Default daily@12:00." },
+                    "keep": { "type": "string", "description": "History kept: smart (default), recent, or all" }
+                },
+                "required": ["name", "folders", "destination"]
+            }
+        },
+        {
+            "name": "change_backup",
+            "description": "Change how an existing backup behaves: its schedule, how much history it keeps, and what it leaves out. Only the fields you pass are changed. Nothing already backed up is removed by this call; a shorter history takes effect at the next clean-up, so describe that to the person first (see cleanup_preview). Folders and destination cannot be changed here.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "plan": plan,
+                    "schedule": { "type": "string", "description": "off, hourly, every:6h, or daily@HH:MM" },
+                    "keep": { "type": "string", "description": "smart, recent, recent:30d:12w, or all" },
+                    "filters_on": { "type": "array", "items": { "type": "string" } },
+                    "filters_off": { "type": "array", "items": { "type": "string" } },
+                    "skip": { "type": "array", "items": { "type": "string" }, "description": "Add the person's own names or file types to leave out" },
+                    "unskip": { "type": "array", "items": { "type": "string" } }
+                },
+                "required": ["plan"]
+            }
+        },
+        {
+            "name": "cleanup_preview",
+            "description": "Show which old points in time the backup's history rule would remove, without removing anything. Read-only.",
+            "inputSchema": { "type": "object", "properties": { "plan": plan }, "required": ["plan"] }
+        },
+        {
+            "name": "reconnect",
+            "description": "If a backup's network share has dropped, try to reconnect it (uses the sign-in the system already saved; never prompts). Reports whether the destination is available.",
+            "inputSchema": { "type": "object", "properties": { "plan": plan }, "required": ["plan"] }
+        },
+        {
+            "name": "logs",
+            "description": "The recent log of what GBackup did and what went wrong: starts, steps, connection retries, warnings and full errors. Use it to explain a failure. Contains file paths but never passwords. Read-only.",
+            "inputSchema": { "type": "object", "properties": { "lines": { "type": "integer", "description": "How many lines from the end, default 80" } } }
+        },
+        {
             "name": "browse",
             "description": "List the files and folders inside one folder of a point in time. Omit `path` to start at the top of the backup; pass an entry's `path` back to go deeper. Read-only.",
             "inputSchema": {
@@ -195,6 +254,181 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             let report = engine::restore(&config, plan, snapshot, &target, sink()).map_err(e)?;
             Ok(json!({ "restore": report }))
         }
+        "list_places" => Ok(json!({
+            "places": space::connected_places(),
+            "suggested_folders": space::suggested_folders().into_iter().map(|(name, path)| json!({ "name": name, "path": path })).collect::<Vec<_>>(),
+        })),
+        "list_filters" => Ok(json!({
+            "filters": gbackup_core::filters::LIBRARY.iter().map(|f| json!({
+                "id": f.id, "name": f.name, "description": f.description, "examples": f.examples(), "recommended": f.recommended,
+            })).collect::<Vec<_>>(),
+            "also": "Developer build files (dependency folders, compiler output) are left out by default for every backup.",
+        })),
+        "create_backup" => {
+            use gbackup_core::config::Retention;
+            use gbackup_core::schedule::Schedule;
+            let mut config = config;
+            let name = arg(args, "name")?.to_string();
+            let strings = |key: &str| -> Vec<String> {
+                args.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+            };
+            let folders = strings("folders");
+            if folders.is_empty() {
+                return Err("give at least one folder to protect".into());
+            }
+            let mut sources = Vec::new();
+            for f in &folders {
+                let p = PathBuf::from(f);
+                if !p.is_absolute() {
+                    return Err(format!("{f}: folders must be absolute paths"));
+                }
+                sources.push(std::fs::canonicalize(&p).map_err(|_| format!("folder not found: {f}"))?);
+            }
+            let destination = arg(args, "destination")?.to_string();
+            if !std::path::Path::new(&destination).is_absolute() {
+                return Err("destination must be an absolute path to a folder".into());
+            }
+            let filters = match args.get("filters").and_then(Value::as_array) {
+                Some(_) => {
+                    let ids = strings("filters");
+                    for id in &ids {
+                        if gbackup_core::filters::get(id).is_none() {
+                            return Err(format!("no filter called `{id}` (see list_filters)"));
+                        }
+                    }
+                    ids
+                }
+                None => gbackup_core::filters::recommended(),
+            };
+            let schedule = match args.get("schedule").and_then(Value::as_str) {
+                Some(s) => Schedule::parse(s).ok_or_else(|| format!("unknown schedule `{s}`"))?,
+                None => Schedule::Daily { hour: 12, minute: 0 },
+            };
+            let retention = match args.get("keep").and_then(Value::as_str) {
+                Some(s) => Retention::parse(s).ok_or_else(|| format!("unknown history rule `{s}`"))?,
+                None => Retention::Smart,
+            };
+            let mut plan = gbackup_core::Plan {
+                name: name.clone(),
+                sources,
+                excludes: strings("skip").iter().filter_map(|x| gbackup_core::filters::normalize(x)).collect(),
+                share: None,
+                filters,
+                destination,
+                destination_options: Default::default(),
+                fast_restore: None,
+                skip_build_files: true,
+                retention,
+                schedule,
+                retries: 8,
+            };
+            if engine::destination_holds_backup(&plan) {
+                return Err("that folder already holds a backup. Connecting to it needs its recovery password, which only the person should type: ask them to use New backup in the GBackup app and choose that folder.".into());
+            }
+            plan.share = engine::share_of(&plan);
+            let password = gbackup_core::secrets::generate_password();
+            config.add_plan(plan.clone()).map_err(e)?;
+            // The password is stored before anything is made at the destination:
+            // a backup whose password nobody has is worse than no backup, and
+            // would leave that folder unusable for the next attempt.
+            gbackup_core::secrets::set_password(&plan.name, &password).map_err(|err| format!("the backup was not created because its password could not be saved to the keychain: {err}"))?;
+            if let Err(err) = engine::init_plan(&config, &plan, &password) {
+                let _ = gbackup_core::secrets::delete_password(&plan.name);
+                return Err(err.to_string());
+            }
+            config.save().map_err(e)?;
+            gbackup_core::logfile::write(&format!("[{}] backup created through an assistant, kept at {}", plan.name, plan.destination));
+            Ok(json!({
+                "created": plan,
+                "recovery_password": "saved in this computer's keychain; not shown to assistants",
+                "tell_the_person": format!("Open GBackup, select \"{name}\" and press \"Show recovery password\". Write it down or save it in a password manager: it is the only way to open this backup if this computer is lost."),
+                "next": "Call `backup` to make the first backup.",
+            }))
+        }
+        "change_backup" => {
+            use gbackup_core::config::Retention;
+            use gbackup_core::schedule::Schedule;
+            let mut config = config;
+            let name = arg(args, "plan")?.to_string();
+            let strings = |key: &str| -> Vec<String> {
+                args.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+            };
+            for id in strings("filters_on").iter().chain(strings("filters_off").iter()) {
+                if gbackup_core::filters::get(id).is_none() {
+                    return Err(format!("no filter called `{id}` (see list_filters)"));
+                }
+            }
+            let schedule = match args.get("schedule").and_then(Value::as_str) {
+                Some(s) => Some(Schedule::parse(s).ok_or_else(|| format!("unknown schedule `{s}`"))?),
+                None => None,
+            };
+            let retention = match args.get("keep").and_then(Value::as_str) {
+                Some(s) => Some(Retention::parse(s).ok_or_else(|| format!("unknown history rule `{s}`"))?),
+                None => None,
+            };
+            let plan = config.plan_mut(&name).map_err(e)?;
+            if let Some(s) = schedule {
+                plan.schedule = s;
+            }
+            if let Some(r) = retention {
+                plan.retention = r;
+            }
+            for id in strings("filters_on") {
+                if !plan.filters.contains(&id) {
+                    plan.filters.push(id);
+                }
+            }
+            let off = strings("filters_off");
+            plan.filters.retain(|f| !off.contains(f));
+            for x in strings("skip") {
+                if let Some(p) = gbackup_core::filters::normalize(&x) {
+                    if !plan.excludes.contains(&p) {
+                        plan.excludes.push(p);
+                    }
+                }
+            }
+            let drop: Vec<String> = strings("unskip").iter().filter_map(|x| gbackup_core::filters::normalize(x)).collect();
+            plan.excludes.retain(|x| !drop.contains(x));
+            let plan = plan.clone();
+            config.save().map_err(e)?;
+            gbackup_core::logfile::write(&format!("[{}] settings changed through an assistant", plan.name));
+            Ok(json!({
+                "plan": plan.name,
+                "schedule": plan.schedule.describe(),
+                "history_kept": plan.retention.describe(),
+                "filters": plan.filters,
+                "own_patterns": plan.excludes,
+                "note": "Filter changes apply from the next backup. A shorter history removes old points in time at the next clean-up; use cleanup_preview to see which.",
+            }))
+        }
+        "cleanup_preview" => {
+            let plan = config.plan(arg(args, "plan")?).map_err(e)?;
+            let report = engine::clean_up(&config, plan, true, sink()).map_err(e)?;
+            Ok(json!({ "history_kept": plan.retention.describe(), "preview": report }))
+        }
+        "reconnect" => {
+            let mut config = config;
+            let _ = engine::note_shares(&mut config);
+            let plan = config.plan(arg(args, "plan")?).map_err(e)?;
+            let result = if engine::destination_available(plan) {
+                "already_connected"
+            } else {
+                match &plan.share {
+                    None => "not_on_a_known_network_share",
+                    Some(address) if !gbackup_core::share::reachable(address) => "storage_not_answering_on_this_network",
+                    Some(address) => {
+                        gbackup_core::share::allow_now();
+                        gbackup_core::share::reconnect(address);
+                        if engine::destination_available(plan) { "reconnected" } else { "could_not_connect" }
+                    }
+                }
+            };
+            Ok(json!({ "result": result, "destination_connected": engine::destination_available(plan) }))
+        }
+        "logs" => {
+            let lines = args.get("lines").and_then(Value::as_u64).unwrap_or(80).min(1000) as usize;
+            Ok(json!({ "lines": gbackup_core::logfile::tail(lines) }))
+        }
         "browse" => {
             let plan = config.plan(arg(args, "plan")?).map_err(e)?;
             let snapshot = args.get("snapshot").and_then(Value::as_str).unwrap_or("latest");
@@ -247,7 +481,7 @@ fn handle(request: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "gbackup", "title": "GBackup", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "GBackup manages encrypted, versioned backups on this computer. Call `status` first. `backup`, `run_due` and `verify` are safe to run at any time. `restore` only writes into a new or empty folder."
+                "instructions": "GBackup manages encrypted, versioned backups on this computer. You are helping a person who may know nothing about backups: use plain words, and say what you are about to do before you change anything.\n\nStart with `status`. To set up a first backup, use `list_places` and `list_filters`, agree the folders and the destination with the person, then `create_backup` and `backup`. After creating a backup, always tell them to open GBackup and write down the recovery password: you are never shown it, and must not ask for it.\n\nSafe at any time: status, backup, run_due, verify, snapshots, browse, find, file_versions, logs, list_places, list_filters, cleanup_preview, reconnect. `restore` only writes into a new or empty folder, so it can never overwrite work. `change_backup` alters schedule, history and filters; explain the effect first. Nothing here deletes backed-up data except the automatic thinning of old history according to the rule the person chose. If something fails, read `logs` and explain the cause in one or two sentences."
             }))
         }
         "ping" => Ok(json!({})),

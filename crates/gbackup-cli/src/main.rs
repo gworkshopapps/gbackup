@@ -1,5 +1,7 @@
 //! gbackup command line.
 
+// "And whatsoever ye do in word or deed, do all in the name of the Lord Jesus, giving thanks to God and the
+// Father by him." Colossians 3:17 (KJV)
 mod mcp;
 
 use std::collections::BTreeMap;
@@ -124,6 +126,8 @@ enum PlanCmd {
     Remove { name: String },
     /// Store the password for an existing backup in the system keychain.
     Password { name: String },
+    /// Show a backup's recovery password, so you can write it down.
+    Recovery { name: String },
     /// Set when a plan runs by itself: off, hourly, every:6h, daily@14:30.
     Schedule { name: String, when: String },
     /// Set how much history is kept: all, smart, recent, recent:30d:12w.
@@ -477,6 +481,16 @@ fn run(cli: &Cli) -> Result<()> {
             } else {
                 println!("Password saved to the keychain.");
             }
+        }
+        Command::Plan(PlanCmd::Recovery { name }) => {
+            config.plan(name)?;
+            // Shown to a person at a terminal only: never into a pipe, a log or a script.
+            if !std::io::stdout().is_terminal() || cli.json {
+                bail!("the recovery password is only shown at a terminal, to a person");
+            }
+            let password = secrets::get_password(name)?;
+            println!("Recovery password for \"{name}\":\n\n    {password}\n");
+            println!("Write it down or save it in a password manager. It is the only way to open\nthis backup if this computer is lost.");
         }
         Command::Plan(PlanCmd::Schedule { name, when }) => {
             let schedule = gbackup_core::schedule::Schedule::parse(when)

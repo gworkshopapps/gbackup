@@ -82,6 +82,8 @@ pub fn allow_now() {
     }
 }
 
+// "The LORD shall preserve thy going out and thy coming in from this time forth, and even for evermore."
+// Psalm 121:8 (KJV)
 /// Try to reconnect a share that has dropped. Quiet and polite: it only
 /// tries when the machine answers, at most once every two minutes, and it
 /// never asks the user for anything (a share needing a password it does not

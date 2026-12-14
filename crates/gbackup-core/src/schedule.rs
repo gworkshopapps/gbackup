@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::{Config, Plan, PlanState};
 
+// "Let all things be done decently and in order." 1 Corinthians 14:40 (KJV)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Schedule {
@@ -62,6 +63,7 @@ pub fn clock(hour: u8, minute: u8) -> String {
 /// After a failed attempt, wait this long before trying again by itself.
 const RETRY_AFTER_FAILURE_SECS: i64 = 15 * 60;
 
+// "Go to the ant, thou sluggard; consider her ways, and be wise:" Proverbs 6:6 (KJV)
 /// When the plan should next run by itself (unix seconds). `None` if not scheduled.
 /// A time at or before `now` means it is due.
 pub fn next_run(schedule: Schedule, state: &PlanState, now: i64) -> Option<i64> {

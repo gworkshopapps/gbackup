@@ -13,7 +13,8 @@ New to backups? Start with the first guide. Each one is short and assumes no exp
 | [Automatic backups](07-automatic.md) | You want it to run by itself |
 | [What gets left out](10-filters.md) | You want to skip apps, caches, videos or your own folders |
 | [How much history is kept](09-history.md) | You wonder why old versions disappear, or the backup is getting big |
-| [Command line and AI agents](08-command-line.md) | You script things, or an AI assistant manages your machine |
+| [Command line](08-command-line.md) | You script things |
+| [Using GBackup with an AI assistant](11-ai-assistants.md) | You want an assistant to check, set up or restore backups with you |
 
 ## The three things to decide
 

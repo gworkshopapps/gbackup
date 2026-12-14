@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result};
 
+// "Keep thy heart with all diligence; for out of it are the issues of life." Proverbs 4:23 (KJV)
 const SERVICE: &str = "gbackup";
 
 /// Environment override, used by scripts, CI and headless servers with no keychain.
