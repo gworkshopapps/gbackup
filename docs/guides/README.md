@@ -9,6 +9,7 @@ New to backups? Start with the first guide. Each one is short and assumes no exp
 | [Back up to a NAS](03-nas.md) | You have a Synology, QNAP or other network storage box |
 | [Back up to cloud storage](04-cloud.md) | You want a copy outside your home or office |
 | [Getting files back](05-restore.md) | You deleted or damaged something |
+| [A recovery drive, and a new computer](12-recovery-drive.md) | You want to be ready for a lost or dead computer, or you are moving to a new one |
 | [Fast restore](06-fast-restore.md) | You want restores without downloading |
 | [Automatic backups](07-automatic.md) | You want it to run by itself |
 | [What gets left out](10-filters.md) | You want to skip apps, caches, videos or your own folders |

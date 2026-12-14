@@ -97,5 +97,18 @@ check 'clean-up thins history as previewed' '[ $AFTER = $KEPT ] && [ $AFTER -lt 
 $G -q check hist --full >/dev/null; check 'backup verifies after clean-up' '[ $? = 0 ]'
 $G -q restore hist --to $T/histout >/dev/null; check 'newest restore intact after clean-up' '[ "$(cat $T/histout/a.txt)" = one ]'
 
+# Recovery drive: a full copy that restores on another computer with nothing else.
+mkdir -p $T/usb
+$G -q recovery-drive docs $T/usb >/dev/null; check 'make a recovery drive' '[ $? = 0 ] && [ -f "$T/usb/GBackup Recovery/START HERE.html" ] && [ -f "$T/usb/GBackup Recovery/backup/config" ]'
+check 'the recovery drive holds no password' '! grep -rq "test-pass-123" "$T/usb/GBackup Recovery/START HERE.html" "$T/usb/GBackup Recovery/backup-details.json"'
+POINTS=$($G -q --json snapshots docs | j 'len(d["snapshots"])')
+check 'making it again adds nothing twice' '[ "$($G -q --json recovery-drive docs $T/usb | j "d[\"points_added\"]")" = 0 ]'
+check 'another computer connects to the drive' 'GBACKUP_HOME=$T/home2 $G -q connect $T/usb >/dev/null && [ "$(GBACKUP_HOME=$T/home2 $G -q --json snapshots docs | j "len(d[\"snapshots\"])")" = $POINTS ]'
+GBACKUP_HOME=$T/home2 $G -q restore docs --to $T/fromusb >/dev/null
+check 'files restored from the drive are identical' 'diff -r -x node_modules $T/src $T/fromusb >/dev/null'
+check 'the drive verifies byte for byte' 'GBACKUP_HOME=$T/home2 $G -q check docs --full >/dev/null'
+check 'a wrong password does not connect' '! GBACKUP_HOME=$T/home3 GBACKUP_PASSWORD=not-it $G -q connect $T/usb >/dev/null 2>&1 && ! GBACKUP_HOME=$T/home3 $G plan list 2>/dev/null | grep -q docs'
+check 'a folder with no backup is refused' '! GBACKUP_HOME=$T/home3 $G -q connect $T/src >/dev/null 2>&1'
+
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi

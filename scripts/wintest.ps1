@@ -100,5 +100,23 @@ Check 'clean-up thins history as previewed' ($after -eq $pre.kept -and $after -l
 & $G -q restore hist --to "$T\histout" | Out-Null
 Check 'newest restore intact after clean-up' ((Get-Content "$T\histout\a.txt" -Raw).Trim() -eq 'one')
 
+# Recovery drive: a full copy that restores on another computer with nothing else.
+New-Item -ItemType Directory -Force "$T\usb" | Out-Null
+& $G -q recovery-drive hist "$T\usb" | Out-Null
+Check 'make a recovery drive' ($LASTEXITCODE -eq 0 -and (Test-Path "$T\usb\GBackup Recovery\START HERE.html") -and (Test-Path "$T\usb\GBackup Recovery\backup\config"))
+Check 'the recovery drive holds no password' (-not (Select-String -Path "$T\usb\GBackup Recovery\START HERE.html","$T\usb\GBackup Recovery\backup-details.json" -Pattern 'test-pass-123' -Quiet))
+$again = (& $G -q --json recovery-drive hist "$T\usb" | ConvertFrom-Json)
+Check 'making it again adds nothing twice' ($again.points_added -eq 0 -and $again.points_in_time -eq $after)
+$home1 = $env:GBACKUP_HOME; $env:GBACKUP_HOME = "$T\home2"
+& $G -q connect "$T\usb" | Out-Null
+Check 'another computer connects to the drive' ($LASTEXITCODE -eq 0 -and (& $G -q --json snapshots hist | ConvertFrom-Json).snapshots.Count -eq $after)
+& $G -q restore hist --to "$T\fromusb" | Out-Null
+Check 'files restored from the drive are right' ((Get-Content "$T\fromusb\a.txt" -Raw).Trim() -eq 'one')
+& $G -q check hist --full | Out-Null; Check 'the drive verifies byte for byte' ($LASTEXITCODE -eq 0)
+$env:GBACKUP_HOME = "$T\home3"; $pw = $env:GBACKUP_PASSWORD; $env:GBACKUP_PASSWORD = 'not-it'
+cmd /c "`"$G`" -q connect `"$T\usb`" >nul 2>nul"
+Check 'a wrong password does not connect' ($LASTEXITCODE -ne 0)
+$env:GBACKUP_PASSWORD = $pw; $env:GBACKUP_HOME = $home1
+
 Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { 'ALL PASSED' } else { "$fail FAILED"; exit 1 }

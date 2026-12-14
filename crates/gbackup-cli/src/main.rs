@@ -104,6 +104,21 @@ enum Command {
     Filters,
     /// Reconnect the network share a plan's backup lives on, if it has dropped.
     Reconnect { plan: String },
+    /// Make (or bring up to date) a recovery drive: a full copy of the backup,
+    /// a copy of GBackup and instructions, on a drive you can restore from
+    /// anywhere. The recovery password is never written to it.
+    RecoveryDrive {
+        plan: String,
+        /// The drive or folder to put it on, e.g. /Volumes/USB or E:\
+        drive: PathBuf,
+    },
+    /// Connect this computer to a backup that already exists (a recovery
+    /// drive, or the drive an older computer backed up to) so its files can be
+    /// restored here. Asks for the recovery password.
+    Connect {
+        /// The drive or folder that holds the backup.
+        folder: PathBuf,
+    },
     /// Run every scheduled plan that is due (for cron, Task Scheduler, or an agent).
     /// Plans whose destination is not connected are skipped quietly.
     RunDue,
@@ -827,6 +842,41 @@ fn run(cli: &Cli) -> Result<()> {
                 for line in tail {
                     println!("{line}");
                 }
+            }
+        }
+        Command::RecoveryDrive { plan, drive } => {
+            let plan = config.plan(plan)?;
+            let report = engine::make_recovery_drive(&config, plan, drive, sink.clone())?;
+            ui.clear();
+            if cli.json {
+                out(serde_json::to_value(&report)?);
+            } else {
+                println!(
+                    "Recovery drive ready at {}\n{} points in time ({} added now), {} on the drive.{}\nOpen \"START HERE.html\" on the drive for the steps. Keep your recovery password somewhere else: it is not on the drive.",
+                    report.folder.display(),
+                    report.points_in_time,
+                    report.points_added,
+                    human(report.bytes),
+                    if report.app_included { " A copy of GBackup is on it too." } else { "" },
+                );
+            }
+        }
+        Command::Connect { folder } => {
+            if engine::find_backup_in(folder).is_none() {
+                bail!("no backup was found in {}", folder.display());
+            }
+            let password = match std::env::var(gbackup_core::secrets::PASSWORD_ENV) {
+                Ok(p) if !p.is_empty() => p,
+                _ => rpassword::prompt_password("Recovery password of that backup: ")?,
+            };
+            let plans = engine::connect_existing(&mut config, folder, &password)?;
+            if cli.json {
+                out(serde_json::json!({ "connected": plans.iter().map(|p| &p.name).collect::<Vec<_>>() }));
+            } else {
+                for plan in &plans {
+                    println!("Connected to \"{}\". See its points in time with:  gbackup snapshots {}", plan.name, plan.name);
+                }
+                println!("Nothing in the backup was changed. Restore with:  gbackup restore <name> --to <folder>");
             }
         }
         Command::Reconnect { plan } => {

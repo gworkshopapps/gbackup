@@ -100,6 +100,11 @@ fn tools() -> Value {
             "inputSchema": { "type": "object", "properties": { "plan": plan }, "required": ["plan"] }
         },
         {
+            "name": "recovery_drive",
+            "description": "Make, or bring up to date, a recovery drive for a backup: a full copy of the backup with all its history, a copy of GBackup and plain instructions, in a 'GBackup Recovery' folder on the given drive. The person can then restore on any computer with no network. Needs about as much free room as the backup uses. The recovery password is never written to the drive: remind the person to keep it somewhere else. Use list_places to find connected drives. Can take a long time for a large backup.",
+            "inputSchema": { "type": "object", "properties": { "plan": plan, "drive": { "type": "string", "description": "The drive or folder to put it on" } }, "required": ["plan", "drive"] }
+        },
+        {
             "name": "reconnect",
             "description": "If a backup's network share has dropped, try to reconnect it (uses the sign-in the system already saved; never prompts). Reports whether the destination is available.",
             "inputSchema": { "type": "object", "properties": { "plan": plan }, "required": ["plan"] }
@@ -406,6 +411,14 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             let report = engine::clean_up(&config, plan, true, sink()).map_err(e)?;
             Ok(json!({ "history_kept": plan.retention.describe(), "preview": report }))
         }
+        "recovery_drive" => {
+            let plan = config.plan(arg(args, "plan")?).map_err(e)?;
+            let report = engine::make_recovery_drive(&config, plan, std::path::Path::new(arg(args, "drive")?), sink()).map_err(e)?;
+            Ok(json!({
+                "report": report,
+                "note": "The drive restores on any computer: open START HERE.html on it. The recovery password is not on the drive. To use it on another computer the person runs GBackup there and chooses 'I already have a backup' (or `gbackup connect <drive>`), then types the password themselves.",
+            }))
+        }
         "reconnect" => {
             let mut config = config;
             let _ = engine::note_shares(&mut config);
@@ -481,7 +494,7 @@ fn handle(request: &Value) -> Option<Value> {
                 "protocolVersion": version,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": "gbackup", "title": "GBackup", "version": env!("CARGO_PKG_VERSION") },
-                "instructions": "GBackup manages encrypted, versioned backups on this computer. You are helping a person who may know nothing about backups: use plain words, and say what you are about to do before you change anything.\n\nStart with `status`. To set up a first backup, use `list_places` and `list_filters`, agree the folders and the destination with the person, then `create_backup` and `backup`. After creating a backup, always tell them to open GBackup and write down the recovery password: you are never shown it, and must not ask for it.\n\nSafe at any time: status, backup, run_due, verify, snapshots, browse, find, file_versions, logs, list_places, list_filters, cleanup_preview, reconnect. `restore` only writes into a new or empty folder, so it can never overwrite work. `change_backup` alters schedule, history and filters; explain the effect first. Nothing here deletes backed-up data except the automatic thinning of old history according to the rule the person chose. If something fails, read `logs` and explain the cause in one or two sentences."
+                "instructions": "GBackup manages encrypted, versioned backups on this computer. You are helping a person who may know nothing about backups: use plain words, and say what you are about to do before you change anything.\n\nStart with `status`. To set up a first backup, use `list_places` and `list_filters`, agree the folders and the destination with the person, then `create_backup` and `backup`. After creating a backup, always tell them to open GBackup and write down the recovery password: you are never shown it, and must not ask for it.\n\nSafe at any time: status, backup, run_due, verify, snapshots, browse, find, file_versions, logs, list_places, list_filters, cleanup_preview, reconnect. `restore` only writes into a new or empty folder, so it can never overwrite work. `change_backup` alters schedule, history and filters; explain the effect first. Nothing here deletes backed-up data except the automatic thinning of old history according to the rule the person chose. If something fails, read `logs` and explain the cause in one or two sentences.\n\nTo be ready for a lost computer, offer `recovery_drive`: it puts a full copy of the backup, the app and the steps on a USB drive. On a new computer the person opens GBackup and chooses 'I already have a backup' themselves, because that asks for the recovery password."
             }))
         }
         "ping" => Ok(json!({})),

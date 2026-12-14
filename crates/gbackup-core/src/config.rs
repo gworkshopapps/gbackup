@@ -175,6 +175,9 @@ pub struct Settings {
     /// Show a system notification when an automatic backup fails or goes overdue.
     #[serde(default = "default_true")]
     pub notify_on_problems: bool,
+    /// Interface language code ("de", "ja"…). Empty means "same as this computer".
+    #[serde(default)]
+    pub language: String,
     /// Show the Donate link. People can hide it.
     #[serde(default = "default_true")]
     pub show_donate: bool,
@@ -185,7 +188,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, show_donate: true, wait_on_low_battery: true }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true }
     }
 }
 

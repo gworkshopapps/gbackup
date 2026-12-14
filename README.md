@@ -23,6 +23,8 @@
 - **Tells you when something is wrong:** a notification when an automatic backup fails or goes overdue, and silence otherwise.
 - **A walkthrough for your first backup:** five short pages, with your connected drives listed for you.
 - **Leaves out what you can get again:** ready-made filters for installed apps, caches, temporary files and more, aware of Mac, Windows and Linux. Add your own names and file types.
+- **Ready for a lost computer:** make a recovery drive (a full copy of the backup, the app and the steps on a USB drive), and on a new computer press *I already have a backup* to take your files back.
+- **Thirteen languages:** English, Spanish, German, French, Italian, Portuguese, Dutch, Polish, Turkish, Japanese, Chinese, Korean and Vietnamese.
 - **Open format:** backups are stored in the [restic](https://restic.net) repository format, so the free `restic` tool can read them with the same password.
 
 ## Install

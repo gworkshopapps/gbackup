@@ -500,7 +500,7 @@ fn snapshots_in(
         .into_iter()
         .filter(|s| s.tags.contains(&tag))
         .collect();
-    snaps.sort_by_key(|s| s.time.timestamp().as_second());
+    snaps.sort_by_key(|s| s.time.timestamp());
     Ok(snaps)
 }
 
@@ -892,7 +892,7 @@ fn cleanup_one(
     let now = rustic_core::jiff::Zoned::now();
     let decided = keep.apply(snaps, &now).map_err(engine_err)?;
     let mut doomed: Vec<&SnapshotFile> = decided.iter().filter(|d| !d.keep).map(|d| &d.snapshot).collect();
-    doomed.sort_by_key(|s| std::cmp::Reverse(s.time.timestamp().as_second()));
+    doomed.sort_by_key(|s| std::cmp::Reverse(s.time.timestamp()));
     let mut report = CleanupReport {
         total,
         kept: total - doomed.len(),
@@ -1138,7 +1138,7 @@ pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn Eve
         .into_iter()
         .filter(|s| s.tags.contains(&tag))
         .collect();
-    snaps.sort_by_key(|s| s.time.timestamp().as_second());
+    snaps.sort_by_key(|s| s.time.timestamp());
     let mut versions: Vec<(FileVersion, Vec<String>)> = Vec::new();
     for snap in &snaps {
         let Ok(node) = repo.node_from_snapshot_and_path(snap, path) else { continue };
@@ -1161,4 +1161,273 @@ pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn Eve
         ));
     }
     Ok(versions.into_iter().rev().map(|(v, _)| v).collect())
+}
+
+// "And I will restore to you the years that the locust hath eaten" Joel 2:25 (KJV)
+
+/// The folder a recovery drive keeps everything in.
+pub const RECOVERY_FOLDER: &str = "GBackup Recovery";
+const RECOVERY_BACKUP: &str = "backup";
+const RECOVERY_DETAILS: &str = "backup-details.json";
+
+/// What making (or updating) a recovery drive did.
+#[derive(Debug, Clone, Serialize)]
+pub struct RecoveryDriveReport {
+    /// The `GBackup Recovery` folder on the drive.
+    pub folder: PathBuf,
+    /// Points in time now on the drive.
+    pub points_in_time: usize,
+    /// How many of them this run added.
+    pub points_added: usize,
+    /// Space the copy of the backup uses on the drive.
+    pub bytes: u64,
+    /// Whether a copy of the GBackup app was put on the drive too.
+    pub app_included: bool,
+}
+
+/// Put everything needed to get files back onto a drive: a full copy of the
+/// backup with its whole history, a copy of GBackup itself, and plain
+/// instructions. The drive then restores on any computer with nothing else,
+/// no network and no storage box. The recovery password is never written to
+/// the drive. Running it again brings the drive up to date.
+pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc<dyn EventSink>) -> Result<RecoveryDriveReport> {
+    crate::logfile::record(
+        &plan.name,
+        &format!("recovery drive at {}", drive.display()),
+        |r: &RecoveryDriveReport| format!("{} points in time on the drive ({} added), {} bytes", r.points_in_time, r.points_added, r.bytes),
+        || {
+            let sink = crate::logfile::tee(sink, &plan.name);
+            if !drive.is_dir() {
+                return Err(Error::Invalid(format!("{} is not a folder that is connected right now", drive.display())));
+            }
+            let folder = if drive.file_name().is_some_and(|n| n == RECOVERY_FOLDER) { drive.to_path_buf() } else { drive.join(RECOVERY_FOLDER) };
+            let copy = folder.join(RECOVERY_BACKUP);
+            let copy_location = path_str(&copy)?;
+            if Path::new(&plan.destination) == copy || Path::new(&plan.destination).starts_with(&folder) {
+                return Err(Error::Invalid("that is where this backup already lives; choose a different drive".into()));
+            }
+            let password = secrets::get_password(&plan.name)?;
+
+            // Read from the destination; if it cannot be reached, the
+            // fast-restore copy on this computer has the same points in time.
+            let (location, options) = if destination_available(plan) {
+                (plan.destination.clone(), plan.destination_options.clone())
+            } else if let Some(local) = plan.fast_restore.as_ref().filter(|p| p.join("config").is_file()) {
+                (path_str(local)?, BTreeMap::new())
+            } else {
+                return Err(Error::Invalid("the backup destination is not connected, so there is nothing to copy from".into()));
+            };
+
+            // A first copy needs about as much room as the backup itself.
+            if !copy.join("config").is_file() {
+                if let Some(local) = local_parent(&location).map(|_| Path::new(&location)).filter(|p| p.is_dir()) {
+                    let needed = space::dir_size(local);
+                    let free = space::free_space(drive).unwrap_or(u64::MAX);
+                    if needed.saturating_add(64 * 1024 * 1024) > free {
+                        return Err(Error::Invalid(format!(
+                            "not enough room on that drive: the backup is {} and the drive has {} free",
+                            crate::human::bytes(needed),
+                            crate::human::bytes(free)
+                        )));
+                    }
+                }
+            }
+
+            std::fs::create_dir_all(&copy)?;
+            init_one(config.dir(), &copy_location, &BTreeMap::new(), &password)?;
+
+            sink.emit(Event::Info { message: "Reading the backup".into() });
+            let tag = plan_tag(&plan.name);
+            let source = open(config.dir(), &location, &options, &password, &sink)?.to_indexed().map_err(engine_err)?;
+            let snaps: Vec<SnapshotFile> = source.get_all_snapshots().map_err(engine_err)?.into_iter().filter(|s| s.tags.contains(&tag)).collect();
+            if snaps.is_empty() {
+                return Err(Error::Invalid("this backup has no points in time yet; run a backup first".into()));
+            }
+            let target = open(config.dir(), &copy_location, &BTreeMap::new(), &password, &sink)?.to_indexed_ids().map_err(engine_err)?;
+            let wanted: Vec<SnapshotFile> = target
+                .relevant_copy_snapshots(|s| s.tags.contains(&tag), &snaps)
+                .map_err(engine_err)?
+                .into_iter()
+                .filter(|c| c.relevant)
+                .map(|c| c.sn)
+                .collect();
+            if !wanted.is_empty() {
+                sink.emit(Event::Info { message: "Copying the backup to the recovery drive".into() });
+                source.copy(&target, wanted.iter()).map_err(engine_err)?;
+            }
+            drop(target);
+
+            sink.emit(Event::Info { message: "Adding GBackup and the instructions".into() });
+            let app_included = include_app(&folder);
+            let details = serde_json::json!({
+                "name": plan.name,
+                "folders": plan.sources,
+                "made_unix": chrono::Utc::now().timestamp(),
+                "made_with": env!("CARGO_PKG_VERSION"),
+                "points_in_time": snaps.len(),
+            });
+            std::fs::write(folder.join(RECOVERY_DETAILS), serde_json::to_vec_pretty(&details).unwrap_or_default())?;
+            std::fs::write(folder.join("START HERE.html"), recovery_instructions(plan, snaps.len(), app_included))?;
+
+            Ok(RecoveryDriveReport { points_in_time: snaps.len(), points_added: wanted.len(), bytes: space::dir_size(&copy), app_included, folder })
+        },
+    )
+}
+
+/// Put a copy of the running GBackup next to the backup, so the drive can be
+/// used on a computer with no internet. Best effort: the instructions also
+/// say where to download it.
+fn include_app(folder: &Path) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    #[cfg(target_os = "macos")]
+    {
+        let Some(app) = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app")) else { return false };
+        let zip = folder.join("GBackup for Mac.zip");
+        let _ = std::fs::remove_file(&zip);
+        return std::process::Command::new("/usr/bin/ditto")
+            .args(["-c", "-k", "--keepParent"])
+            .arg(app)
+            .arg(&zip)
+            .status()
+            .is_ok_and(|s| s.success());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let Some(dir) = exe.parent() else { return false };
+        let out = folder.join("GBackup for Windows");
+        if std::fs::create_dir_all(&out).is_err() {
+            return false;
+        }
+        let mut copied = false;
+        for name in ["GBackup-App.exe", "gbackup.exe"] {
+            if dir.join(name).is_file() && std::fs::copy(dir.join(name), out.join(name)).is_ok() {
+                copied = true;
+            }
+        }
+        return copied;
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (exe, folder);
+        false
+    }
+}
+
+fn recovery_instructions(plan: &Plan, points: usize, app_included: bool) -> String {
+    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let folders = plan.sources.iter().map(|p| format!("<li>{}</li>", esc(&p.display().to_string()))).collect::<String>();
+    let app = if app_included {
+        "A copy of GBackup is on this drive, in this folder (<b>GBackup for Mac.zip</b> or <b>GBackup for Windows</b>). You can also download the newest one from <b>github.com/gworkshopapps/gbackup/releases</b>."
+    } else {
+        "Download GBackup from <b>github.com/gworkshopapps/gbackup/releases</b>. It is free."
+    };
+    format!(
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>GBackup Recovery</title>
+<style>body{{font:17px/1.55 -apple-system,Segoe UI,sans-serif;max-width:720px;margin:48px auto;padding:0 24px;color:#1c2230}}
+h1{{font-size:30px;margin-bottom:4px}}h2{{font-size:20px;margin-top:34px}}.sub{{color:#5b6475}}
+ol li{{margin:10px 0}}.box{{border:1px solid #c9d0dc;border-radius:10px;padding:14px 18px;margin:18px 0;background:#f6f8fb}}
+.line{{border-bottom:1px solid #1c2230;height:34px;margin-top:8px}}</style>
+<h1>GBackup Recovery</h1>
+<p class="sub">This drive holds a complete copy of the backup "{name}" with {points} points in time, made on {date}.</p>
+<div class="box"><b>You need the recovery password.</b> It is not stored on this drive. Without it nobody can open the backup, including us.</div>
+<h2>Get your files back on any computer</h2>
+<ol>
+<li>{app}</li>
+<li>Open GBackup and choose <b>I already have a backup</b>.</li>
+<li>Choose this drive. GBackup finds the backup on it.</li>
+<li>Type the recovery password.</li>
+<li>Press <b>Browse files</b> to take back single files or folders, or <b>Restore all</b> for everything. Pick a folder on the new computer to put them in.</li>
+</ol>
+<p>No internet and no other storage is needed. The files on this drive are never changed by restoring.</p>
+<h2>What is in this backup</h2>
+<ul>{folders}</ul>
+<h2>If the whole computer was lost</h2>
+<ol>
+<li>Set up the new or repaired computer the normal way first (on a Mac, macOS Recovery reinstalls the system; on a PC, the Windows setup does).</li>
+<li>Then follow the steps above to bring your files back.</li>
+<li>Install your apps again from where you got them. Apps are not part of the backup; your documents and settings folders are.</li>
+</ol>
+<h2>Recovery password (print this page and write it here only if the drive is kept somewhere safe)</h2>
+<div class="line"></div>
+</html>
+"#,
+        name = esc(&plan.name),
+        points = points,
+        date = chrono::Local::now().format("%B %-d, %Y"),
+        app = app,
+        folders = folders,
+    )
+}
+
+/// The backup kept in `folder`, or in the `GBackup Recovery/backup` folder of
+/// a recovery drive when the drive itself (or its recovery folder) is given.
+pub fn find_backup_in(folder: &Path) -> Option<PathBuf> {
+    [folder.to_path_buf(), folder.join(RECOVERY_BACKUP), folder.join(RECOVERY_FOLDER).join(RECOVERY_BACKUP)]
+        .into_iter()
+        .find(|p| p.join("config").is_file())
+}
+
+/// Connect this computer to a backup that already exists (a recovery drive, or
+/// the drive or storage box an older computer backed up to), so its files can
+/// be browsed and restored here. Nothing in the backup is changed. Automatic
+/// backups stay off: this computer's folders may be different.
+///
+/// Returns the plans that were added, one for each backup found there.
+pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> Result<Vec<Plan>> {
+    let Some(location) = find_backup_in(folder) else {
+        return Err(Error::Invalid(format!("no backup was found in {}", folder.display())));
+    };
+    let location = path_str(&location)?;
+    let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
+    let repo = open(config.dir(), &location, &BTreeMap::new(), password, &sink)?;
+    let mut snaps = repo.get_all_snapshots().map_err(engine_err)?;
+    snaps.sort_by_key(|s| s.time.timestamp());
+    // Newest point in time of each backup kept there.
+    let mut found: BTreeMap<String, &SnapshotFile> = BTreeMap::new();
+    for snap in &snaps {
+        for tag in snap.tags.iter() {
+            if let Some(name) = tag.strip_prefix("gbackup:") {
+                let _ = found.insert(name.to_string(), snap);
+            }
+        }
+    }
+    if found.is_empty() {
+        return Err(Error::Invalid("that folder holds a backup, but not one made by GBackup".into()));
+    }
+    let mut added = Vec::new();
+    for (name, snap) in found {
+        if let Some(existing) = config.plans.iter().find(|p| p.name == name) {
+            if existing.destination == location {
+                added.push(existing.clone());
+                continue;
+            }
+            return Err(Error::PlanExists(name));
+        }
+        let plan = Plan {
+            name: name.clone(),
+            sources: snap.paths.iter().map(PathBuf::from).collect(),
+            excludes: Vec::new(),
+            filters: Vec::new(),
+            share: None,
+            destination: location.clone(),
+            destination_options: BTreeMap::new(),
+            fast_restore: None,
+            skip_build_files: false,
+            schedule: crate::schedule::Schedule::Off,
+            retention: Retention::KeepAll,
+            retries: 8,
+        };
+        // Where there is no keychain (servers, tests) the password comes from
+        // the environment each time, which is fine as long as it is the same.
+        if let Err(e) = secrets::set_password(&name, password) {
+            if secrets::get_password(&name).ok().as_deref() != Some(password) {
+                return Err(e);
+            }
+        }
+        config.add_plan(plan.clone())?;
+        crate::logfile::write(&format!("[{name}] connected to the existing backup at {location}"));
+        added.push(plan);
+    }
+    config.save()?;
+    Ok(added)
 }

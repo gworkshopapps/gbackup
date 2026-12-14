@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Thirteen languages: English, Español, Deutsch, Français, Italiano, Português, Nederlands, Polski, Türkçe, 日本語, 中文, 한국어 and Tiếng Việt. The app starts in your computer's language; change it under Settings. The command line and the guides are in English.
+- Recovery drive: **Make a recovery drive…** puts a full copy of a backup with all its history, a copy of GBackup and a page of steps on a USB drive, so files can be restored on any computer with no network. The recovery password is never written to it. `gbackup recovery-drive <plan> <drive>` does the same.
+- **I already have a backup**: on a new or repaired computer, point GBackup at a recovery drive, or at the drive or share the old computer backed up to, type the recovery password, and take your files back. `gbackup connect <folder>` at a terminal.
+- Fixed: when two backups finished within the same second, restoring "the latest" could bring back the earlier of the two.
+- Fixed: long text in a backup's details now wraps inside its panel, and the icon on the Settings heading shows correctly.
+
 ## 0.4.0
 
 - An AI assistant can now work with you on backups through `gbackup mcp`: set one up (it lists your connected drives and the filters), change its schedule, history and filters, read the log to explain a failure, reconnect a dropped share, and preview a clean-up. See the new guide.

@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2346,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "eframe",
@@ -2359,12 +2359,14 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "png",
  "rfd",
+ "serde_json",
+ "sys-locale",
  "tray-icon",
 ]
 
 [[package]]
 name = "gbackup-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "chrono",
  "directories",

@@ -3,6 +3,7 @@
 
 // "And whatsoever ye do in word or deed, do all in the name of the Lord Jesus, giving thanks to God and the
 // Father by him." Colossians 3:17 (KJV)
+mod i18n;
 mod logo;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -230,8 +231,16 @@ struct NewPlan {
     error: Option<String>,
 }
 
+/// Connecting this computer to a backup that already exists.
+struct Connect {
+    folder: PathBuf,
+    password: String,
+    error: Option<String>,
+}
+
 struct App {
     config: Config,
+    connect: Option<Connect>,
     selected: Option<String>,
     run: Shared,
     info: Arc<Mutex<BTreeMap<String, Info>>>,
@@ -267,10 +276,28 @@ struct App {
 }
 
 use egui_phosphor::regular as icon;
+use i18n::tr;
 
-/// A label with an icon in front of it.
+/// A label with an icon in front of it, in the current language.
 fn ic(icon: &str, text: &str) -> String {
-    format!("{icon}  {text}")
+    format!("{icon}  {}", tr(text))
+}
+
+/// The same for a name that must be shown as it is (a file, a folder, a drive).
+fn ic_raw(icon: &str, name: &str) -> String {
+    format!("{icon}  {name}")
+}
+
+/// A date and time. English gets the familiar form; other languages get the
+/// plain year-month-day form everyone reads the same way.
+fn date_text(unix: i64) -> String {
+    if i18n::current() == "en" {
+        human::date(unix)
+    } else {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d  %H:%M").to_string())
+            .unwrap_or_default()
+    }
 }
 
 const DONATE_URL: &str = "https://gbackupapp.com/donate/";
@@ -322,11 +349,11 @@ fn diagnostics() -> String {
 /// The tick boxes for what a backup leaves out. Shared by the walkthrough and
 /// by "Change" on an existing backup.
 fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<String>, excludes: &mut Vec<String>, new_exclude: &mut String) {
-    let mut toggle = |ui: &mut egui::Ui, on: &mut bool, name: &str, what: &str, examples: &str| {
-        ui.checkbox(on, RichText::new(name).strong());
+    let toggle = |ui: &mut egui::Ui, on: &mut bool, name: &str, what: &str, examples: &str| {
+        ui.checkbox(on, RichText::new(tr(name)).strong());
         ui.indent(name, |ui| {
-            ui.label(RichText::new(what).color(DIM));
-            ui.label(RichText::new(format!("For example: {examples}")).color(DIM).small());
+            ui.label(RichText::new(tr(what)).color(DIM));
+            ui.label(RichText::new(tr(format!("For example: {examples}"))).color(DIM).small());
         });
         ui.add_space(2.0);
     };
@@ -350,13 +377,13 @@ fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<Str
         "node_modules, Rust target folders, Python virtual environments",
     );
     ui.separator();
-    ui.label(RichText::new("Your own").strong());
-    ui.label(RichText::new("Type a folder or file name, or a file type like *.psd, and press Add.").color(DIM).small());
+    ui.label(RichText::new(tr("Your own")).strong());
+    ui.label(RichText::new(tr("Type a folder or file name, or a file type like *.psd, and press Add.")).color(DIM).small());
     let mut remove = None;
     for (i, pattern) in excludes.iter().enumerate() {
         ui.horizontal(|ui| {
-            ui.label(pattern.trim_start_matches("**/"));
-            if ui.small_button("Remove").clicked() {
+            ui.label(tr(pattern.trim_start_matches("**/")));
+            if ui.small_button(tr("Remove")).clicked() {
                 remove = Some(i);
             }
         });
@@ -365,9 +392,9 @@ fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<Str
         excludes.remove(i);
     }
     ui.horizontal(|ui| {
-        let field = ui.add(egui::TextEdit::singleline(new_exclude).desired_width(260.0).hint_text("Old Stuff   or   *.psd"));
+        let field = ui.add(egui::TextEdit::singleline(new_exclude).desired_width(260.0).hint_text(tr("Old Stuff   or   *.psd")));
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.button("Add").clicked() || enter {
+        if ui.button(tr("Add")).clicked() || enter {
             if let Some(p) = gbackup_core::filters::normalize(new_exclude) {
                 if !excludes.contains(&p) {
                     excludes.push(p);
@@ -380,8 +407,9 @@ fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<Str
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        style(&cc.egui_ctx);
         let config = Config::load().unwrap_or_default();
+        i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
+        style(&cc.egui_ctx);
         let selected = config.plans.first().map(|p| p.name.clone());
         let app = Self {
             config,
@@ -393,6 +421,7 @@ impl App {
             filter_edit: None,
             settings_open: false,
             revealed: None,
+            connect: None,
             toast: None,
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
@@ -427,6 +456,16 @@ impl App {
         let mut app = app;
         if app.config.plans.is_empty() {
             app.form = Some(new_plan_form(true));
+        }
+        // `--connect <folder>` opens straight at "I already have a backup" for
+        // that drive, as the recovery drive's instructions describe.
+        {
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(folder) = args.iter().position(|a| a == "--connect").and_then(|i| args.get(i + 1)) {
+                let folder = PathBuf::from(folder);
+                let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
+                app.connect = Some(Connect { folder, password: String::new(), error });
+            }
         }
         if std::env::args().any(|a| a == "--settings") {
             app.settings_open = true;
@@ -653,8 +692,8 @@ impl App {
             if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
                 use tray_icon::menu::{Menu, MenuItem};
                 let menu = Menu::new();
-                let open = MenuItem::new("Open GBackup", true, None);
-                let quit = MenuItem::new("Quit GBackup", true, None);
+                let open = MenuItem::new(tr("Open GBackup"), true, None);
+                let quit = MenuItem::new(tr("Quit GBackup"), true, None);
                 let _ = menu.append(&open);
                 let _ = menu.append(&quit);
                 self.tray_open_id = Some(open.id().clone());
@@ -685,7 +724,7 @@ impl App {
                 let _ = tray.set_tooltip(Some(if title.is_empty() {
                     "GBackup".to_string()
                 } else {
-                    format!("GBackup: backing up, {title}")
+                    tr(format!("GBackup: backing up, {title}"))
                 }));
             }
             self.tray_title = title;
@@ -711,6 +750,43 @@ fn system_ui_font() -> Option<(Vec<u8>, Vec<u8>)> {
         ("/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
     ];
     pairs.iter().find_map(|(r, b)| Some((std::fs::read(r).ok()?, std::fs::read(b).ok()?)))
+}
+
+/// A system font with Japanese, Chinese or Korean glyphs, for those languages.
+fn system_cjk_font(lang: &str) -> Option<Vec<u8>> {
+    let ja: &[&str] = &[
+        "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc",
+        "C:\\Windows\\Fonts\\meiryo.ttc",
+        "C:\\Windows\\Fonts\\YuGothM.ttc",
+        "C:\\Windows\\Fonts\\msgothic.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    ];
+    let zh: &[&str] = &[
+        "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "/System/Library/Fonts/PingFang.ttc",
+        "C:\\Windows\\Fonts\\msyh.ttc",
+        "C:\\Windows\\Fonts\\simhei.ttf",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    ];
+    let ko: &[&str] = &[
+        "/System/Library/Fonts/AppleSDGothicNeo.ttc",
+        "C:\\Windows\\Fonts\\malgun.ttf",
+        "C:\\Windows\\Fonts\\gulim.ttc",
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
+    ];
+    let list = match lang {
+        "ja" => ja,
+        "zh" => zh,
+        "ko" => ko,
+        _ => return None,
+    };
+    list.iter().chain(if lang == "ja" { zh } else { ja }).find_map(|p| std::fs::read(p).ok())
 }
 
 /// A font at a given weight. Fonts without a weight axis ignore it. Optical
@@ -742,11 +818,24 @@ fn style(ctx: &egui::Context) {
         let fallback = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
         fonts.families.insert(egui::FontFamily::Name(BOLD.into()), fallback);
     }
+    // Japanese, Chinese and Korean need a font of their own; the system has one.
+    if let Some(cjk) = system_cjk_font(i18n::current()) {
+        fonts.font_data.insert("cjk".into(), std::sync::Arc::new(egui::FontData::from_owned(cjk)));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Name(BOLD.into())] {
+            if let Some(list) = fonts.families.get_mut(&family) {
+                list.push("cjk".into());
+            }
+        }
+    }
     // Icons come from the Phosphor icon font, after the text fonts.
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    if let Some(icons) = fonts.families.get(&egui::FontFamily::Proportional).and_then(|f| f.last().cloned()) {
+    // The bold family needs the icons as well. They go first there: the icon
+    // font holds nothing but icons, and some system bold fonts have unrelated
+    // symbols at the same places.
+    if fonts.font_data.contains_key("phosphor") {
         if let Some(bold_family) = fonts.families.get_mut(&egui::FontFamily::Name(BOLD.into())) {
-            bold_family.push(icons);
+            bold_family.retain(|f| f != "phosphor");
+            bold_family.insert(0, "phosphor".into());
         }
     }
     ctx.set_fonts(fonts);
@@ -806,7 +895,7 @@ fn side_button(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> eg
 fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
     ui.add_enabled(
         enabled,
-        egui::Button::new(RichText::new(text).color(Color32::from_rgb(8, 28, 20)).strong())
+        egui::Button::new(RichText::new(tr(text)).color(Color32::from_rgb(8, 28, 20)).strong())
             .fill(ACCENT)
             .corner_radius(8)
             .min_size(egui::vec2(140.0, 36.0)),
@@ -824,7 +913,7 @@ fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
 }
 
 fn row(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) {
-    ui.label(RichText::new(label).color(DIM));
+    ui.label(RichText::new(tr(label)).color(DIM));
     ui.label(value);
     ui.end_row();
 }
@@ -909,7 +998,7 @@ impl App {
             for name in overdue {
                 if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
                     self.overdue_notified.insert(name.clone(), Instant::now());
-                    self.notify("Backup is overdue", &format!("\"{name}\" has not been backed up for more than 3 days."));
+                    self.notify(&tr("Backup is overdue"), &tr(format!("\"{name}\" has not been backed up for more than 3 days.")));
                 }
             }
         }
@@ -955,7 +1044,7 @@ impl eframe::App for App {
                 })
             });
             if let Some((plan, error)) = failed {
-                self.notify("Backup did not finish", &format!("\"{plan}\": {error}"));
+                self.notify(&tr("Backup did not finish"), &format!("\"{plan}\": {}", tr(&error)));
             }
             self.config = Config::load().unwrap_or_default();
             if let Some(name) = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| r.plan.clone())) {
@@ -981,6 +1070,8 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                     if self.settings_open {
                         self.settings_ui(ui, &ctx);
+                    } else if self.connect.is_some() {
+                        self.connect_ui(ui, &ctx);
                     } else if self.form.is_some() {
                         self.form_ui(ui, &ctx);
                     } else if self.browser.is_some() {
@@ -992,8 +1083,8 @@ impl eframe::App for App {
                     } else {
                         ui.add_space(120.0);
                         ui.vertical_centered(|ui| {
-                            ui.heading("Nothing is being backed up yet");
-                            ui.label(RichText::new("Pick the folders you care about and where to keep the copy.").color(DIM));
+                            ui.heading(tr("Nothing is being backed up yet"));
+                            ui.label(RichText::new(tr("Pick the folders you care about and where to keep the copy.")).color(DIM));
                             ui.add_space(12.0);
                             if primary(ui, "Set up a backup", true).clicked() {
                                 self.settings_open = false;
@@ -1011,10 +1102,10 @@ impl App {
         ui.add_space(22.0);
         ui.horizontal(|ui| {
             ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(40.0, 40.0)));
-            ui.label(RichText::new("GBackup").size(20.0).strong());
+            ui.label(RichText::new(tr("GBackup")).size(20.0).strong());
         });
         ui.add_space(6.0);
-        ui.label(RichText::new("BACKUPS").size(11.0).color(DIM));
+        ui.label(RichText::new(tr("BACKUPS")).size(11.0).color(DIM));
         ui.add_space(4.0);
         let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none()).map(|r| (r.plan.clone(), r.fraction())));
         let mut pick = None;
@@ -1032,7 +1123,7 @@ impl App {
                         if name == &plan.name {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let t = frac.map(|f| format!("{:.0}%", f * 100.0)).unwrap_or_else(|| "…".into());
-                                ui.label(RichText::new(t).color(ACCENT).small());
+                                ui.label(RichText::new(tr(t)).color(ACCENT).small());
                             });
                         }
                     }
@@ -1062,13 +1153,13 @@ impl App {
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(6.0);
             if self.config.settings.show_donate {
-                let heart = side_button(ui, icon::HEART, "Donate", false).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
+                let heart = side_button(ui, icon::HEART, "Donate", false).on_hover_text(tr("GBackup is free. A donation helps keep it that way. Right-click to hide this."));
                 if heart.clicked() {
                     ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
                 }
                 let mut hide = false;
                 heart.context_menu(|ui| {
-                    if ui.button("Hide the Donate button").clicked() {
+                    if ui.button(tr("Hide the Donate button")).clicked() {
                         hide = true;
                         ui.close();
                     }
@@ -1079,7 +1170,7 @@ impl App {
                 }
             }
             if side_button(ui, icon::BUG, "Report a bug", false)
-                .on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.")
+                .on_hover_text(tr("Copies the version, your system and the recent log, then opens the support page so you can paste them in."))
                 .clicked()
             {
                 self.report_bug(ctx);
@@ -1095,7 +1186,7 @@ impl App {
             }
             if let Some((text, at)) = &self.toast {
                 if at.elapsed().as_secs() < 8 {
-                    ui.label(RichText::new(text).size(12.0).color(GOOD));
+                    ui.label(RichText::new(tr(text)).size(12.0).color(GOOD));
                 }
             }
         });
@@ -1124,7 +1215,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.heading(ic(icon::GEAR, "Settings"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Done").clicked() {
+                if ui.button(tr("Done")).clicked() {
                     close = true;
                 }
             });
@@ -1132,15 +1223,36 @@ impl App {
         ui.add_space(8.0);
 
         let section = |ui: &mut egui::Ui, title: &str| {
-            ui.label(RichText::new(title).size(16.0).strong());
+            ui.label(RichText::new(tr(title)).size(16.0).strong());
             ui.add_space(2.0);
         };
         let option = |ui: &mut egui::Ui, value: &mut bool, label: &str, help: &str| {
-            ui.checkbox(value, label);
-            ui.indent(label, |ui| ui.label(RichText::new(help).color(DIM).small()));
+            ui.checkbox(value, tr(label));
+            ui.indent(label, |ui| ui.label(RichText::new(tr(help)).color(DIM).small()));
             ui.add_space(4.0);
         };
 
+        let mut new_language: Option<String> = None;
+        card(ui, |ui| {
+            section(ui, &ic(icon::GLOBE, "Language"));
+            let chosen = self.config.settings.language.clone();
+            let shown = if chosen.is_empty() {
+                tr("Same as this computer")
+            } else {
+                i18n::LANGS.iter().find(|(c, _, _)| *c == chosen).map(|(_, n, _)| n.to_string()).unwrap_or(chosen.clone())
+            };
+            egui::ComboBox::from_id_salt("language").width(220.0).selected_text(shown).show_ui(ui, |ui| {
+                if ui.selectable_label(chosen.is_empty(), tr("Same as this computer")).clicked() {
+                    new_language = Some(String::new());
+                }
+                for (code, name, _) in i18n::LANGS {
+                    if ui.selectable_label(chosen == code, name).clicked() {
+                        new_language = Some(code.to_string());
+                    }
+                }
+            });
+        });
+        ui.add_space(6.0);
         card(ui, |ui| {
             section(ui, &ic(icon::ARROWS_CLOCKWISE, "Automatic backups"));
             option(
@@ -1155,7 +1267,7 @@ impl App {
                 "Tell me when a backup fails",
                 "A notification when an automatic backup fails, and once a day at most when one is more than three days overdue. Nothing for things that fix themselves, such as an unplugged drive.",
             );
-            ui.label(RichText::new("How often each backup runs, and how much history it keeps, are set on the backup itself.").color(DIM).small());
+            ui.label(RichText::new(tr("How often each backup runs, and how much history it keeps, are set on the backup itself.")).color(DIM).small());
         });
         ui.add_space(6.0);
         card(ui, |ui| {
@@ -1177,7 +1289,7 @@ impl App {
         card(ui, |ui| {
             section(ui, &ic(icon::LIFEBUOY, "Help and support"));
             ui.horizontal(|ui| {
-                if ui.button(ic(icon::NOTEPAD, "Open the log")).on_hover_text("A plain-text record of what GBackup did and what went wrong.").clicked() {
+                if ui.button(ic(icon::NOTEPAD, "Open the log")).on_hover_text(tr("A plain-text record of what GBackup did and what went wrong.")).clicked() {
                     if let Some(path) = gbackup_core::logfile::path() {
                         if !path.exists() {
                             gbackup_core::logfile::write("log opened");
@@ -1203,13 +1315,21 @@ impl App {
         ui.add_space(6.0);
         card(ui, |ui| {
             section(ui, &ic(icon::INFO, "About"));
-            ui.label(format!("GBackup {}", env!("CARGO_PKG_VERSION")));
-            ui.label(RichText::new("Backups are stored in the open restic format. Part of GWorkshop.").color(DIM).small());
+            ui.label(tr(format!("GBackup {}", env!("CARGO_PKG_VERSION"))));
+            ui.label(RichText::new(tr("Backups are stored in the open restic format. Part of GWorkshop.")).color(DIM).small());
             if let Some(path) = gbackup_core::config::home_dir().ok() {
-                ui.label(RichText::new(format!("Settings and logs are kept in {}", path.display())).color(DIM).small());
+                ui.label(RichText::new(tr(format!("Settings and logs are kept in {}", path.display()))).color(DIM).small());
             }
         });
 
+        if let Some(code) = new_language {
+            self.config.settings.language = code.clone();
+            i18n::set(if code.is_empty() { i18n::system_language() } else { &code });
+            // Fonts depend on the language, and the menu bar menu is rebuilt in it.
+            style(ctx);
+            self.tray = None;
+            self.tray_title.clear();
+        }
         if format!("{:?}", self.config.settings) != before {
             self.save_settings();
         }
@@ -1229,8 +1349,8 @@ impl App {
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                     ui.painter().circle_filled(rect.center(), 5.0, color);
-                    ui.label(RichText::new(label).color(color).strong());
-                    ui.label(RichText::new(format!("·  last backup {}", human::ago(state.last_success_unix))).color(DIM));
+                    ui.label(RichText::new(tr(label)).color(color).strong());
+                    ui.label(RichText::new(tr(format!("·  last backup {}", human::ago(state.last_success_unix)))).color(DIM));
                 });
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1238,7 +1358,7 @@ impl App {
                     self.start_backup(ctx, plan.clone(), false);
                 }
                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::SHIELD_CHECK, "Verify")).min_size(egui::vec2(0.0, 36.0)))
-                    .on_hover_text("Read the backup back and confirm every stored byte is intact")
+                    .on_hover_text(tr("Read the backup back and confirm every stored byte is intact"))
                     .clicked()
                 {
                     let p = plan.clone();
@@ -1257,13 +1377,13 @@ impl App {
         // One quiet line about the automatic schedule. No pop-ups, no nagging.
         match self.auto.get(&plan.name) {
             Some(Auto::Held { hold, .. }) => {
-                ui.label(RichText::new(hold.describe()).color(WARN));
+                ui.label(RichText::new(tr(hold.describe())).color(WARN));
             }
             Some(Auto::Waiting { next_unix }) => {
-                ui.label(RichText::new(format!("Next automatic backup: {}", human::date(*next_unix))).color(DIM));
+                ui.label(RichText::new(tr(format!("Next automatic backup: {}", date_text(*next_unix)))).color(DIM));
             }
             Some(Auto::Due) => {
-                ui.label(RichText::new("Automatic backup is starting.").color(DIM));
+                ui.label(RichText::new(tr("Automatic backup is starting.")).color(DIM));
             }
             _ => {}
         }
@@ -1274,15 +1394,15 @@ impl App {
         let recovery = self.recovery.lock().ok().and_then(|r| r.clone()).filter(|(p, _)| p == &plan.name);
         if let Some((_, password)) = recovery {
             card(ui, |ui| {
-                ui.label(RichText::new("Write down your recovery password").strong().color(WARN));
-                ui.label(RichText::new("It is saved in this computer's keychain, but if this computer is lost it is the only way to open the backup.").color(DIM));
+                ui.label(RichText::new(tr("Write down your recovery password")).strong().color(WARN));
+                ui.label(RichText::new(tr("It is saved in this computer's keychain, but if this computer is lost it is the only way to open the backup.")).color(DIM));
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&password).monospace().size(16.0));
-                    if ui.button("Copy").clicked() {
+                    if ui.button(tr("Copy")).clicked() {
                         ctx.copy_text(password.clone());
                     }
                     let first = state.last_success_unix.is_none();
-                    if ui.button(if first { "I saved it. Start the first backup" } else { "I saved it" }).clicked() {
+                    if ui.button(tr(if first { "I saved it. Start the first backup" } else { "I saved it" })).clicked() {
                         if let Ok(mut r) = self.recovery.lock() {
                             *r = None;
                         }
@@ -1314,15 +1434,15 @@ impl App {
                                 vec![c + egui::vec2(-4.0, 0.0), c + egui::vec2(-1.0, 3.0), c + egui::vec2(4.5, -3.5)],
                                 egui::Stroke::new(2.0, BG),
                             );
-                            ui.label(msg);
+                            ui.label(tr(msg));
                         });
-                        dismiss = ui.small_button("Dismiss").clicked();
+                        dismiss = ui.small_button(tr("Dismiss")).clicked();
                     }
                     Some(Err(msg)) => {
-                        ui.label(RichText::new(format!("{} did not finish", run.kind)).color(BAD).strong());
-                        ui.label(msg);
-                        ui.label(RichText::new("Nothing already uploaded is lost. The next backup picks up where this one stopped.").color(DIM));
-                        dismiss = ui.small_button("Dismiss").clicked();
+                        ui.label(RichText::new(tr(format!("{} did not finish", run.kind))).color(BAD).strong());
+                        ui.label(tr(msg));
+                        ui.label(RichText::new(tr("Nothing already uploaded is lost. The next backup picks up where this one stopped.")).color(DIM));
+                        dismiss = ui.small_button(tr("Dismiss")).clicked();
                     }
                 });
                 ui.add_space(6.0);
@@ -1345,7 +1465,7 @@ impl App {
                         &mut cols[0],
                         "Last successful backup",
                         &human::ago(state.last_success_unix),
-                        &state.last_success_unix.map(human::date).unwrap_or_else(|| "Run the first backup".into()),
+                        &state.last_success_unix.map(date_text).unwrap_or_else(|| "Run the first backup".into()),
                         // Colour only when it means something.
                         (color != GOOD).then_some(color),
                     );
@@ -1367,7 +1487,7 @@ impl App {
                         &mut cols[3],
                         "Last verified",
                         &human::ago(state.last_verified_unix),
-                        &state.last_verified_unix.map(human::date).unwrap_or_else(|| "Press Verify to prove it".into()),
+                        &state.last_verified_unix.map(date_text).unwrap_or_else(|| "Press Verify to prove it".into()),
                         state.last_verified_unix.is_none().then_some(WARN),
                     );
                 });
@@ -1380,25 +1500,27 @@ impl App {
         }
 
         card(ui, |ui| {
-            egui::Grid::new("details").num_columns(2).spacing([24.0, 9.0]).show(ui, |ui| {
+            // Long values wrap inside the card instead of running off its edge.
+            let value_width = (ui.available_width() - 250.0).max(280.0);
+            egui::Grid::new("details").num_columns(2).spacing([24.0, 9.0]).max_col_width(value_width).show(ui, |ui| {
                 let folders = plan.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
                 row(ui, if plan.sources.len() == 1 { "Folder" } else { "Folders" }, folders);
                 row(ui, "Goes to", plan.destination.clone());
                 if let Some(t) = state.last_success_unix {
-                    let mut s = human::date(t);
+                    let mut s = date_text(t);
                     if let (Some(b), Some(a)) = (state.last_bytes_processed, state.last_bytes_added) {
-                        s.push_str(&format!("   ({} checked, {} new)", human::bytes(b), human::bytes(a)));
+                        s.push_str(&tr(format!("   ({} checked, {} new)", human::bytes(b), human::bytes(a))));
                     }
                     row(ui, "Last backup", s);
                 }
                 row(ui, "Last verified", match state.last_verified_unix {
-                    Some(t) => RichText::new(format!("{}  ({})", human::date(t), human::ago(Some(t)))),
-                    None => RichText::new("never: press Verify to prove a restore would work").color(WARN),
+                    Some(t) => RichText::new(format!("{}  ({})", date_text(t), tr(human::ago(Some(t))))),
+                    None => RichText::new(tr("never: press Verify to prove a restore would work")).color(WARN),
                 });
-                ui.label(RichText::new("Automatic").color(DIM));
+                ui.label(RichText::new(tr("Automatic")).color(DIM));
                 ui.horizontal(|ui| {
                     let mut chosen = plan.schedule;
-                    egui::ComboBox::from_id_salt("schedule").selected_text(chosen.describe()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("schedule").selected_text(tr(chosen.describe())).show_ui(ui, |ui| {
                         let daily = match plan.schedule {
                             Schedule::Daily { hour, minute } => Schedule::Daily { hour, minute },
                             _ => Schedule::Daily { hour: 12, minute: 0 },
@@ -1410,14 +1532,14 @@ impl App {
                             Schedule::Every { hours: 12 },
                             daily,
                         ] {
-                            ui.selectable_value(&mut chosen, option, option.describe());
+                            ui.selectable_value(&mut chosen, option, tr(option.describe()));
                         }
                     });
                     if let Schedule::Daily { hour, minute } = chosen {
                         let mut h = hour;
-                        egui::ComboBox::from_id_salt("schedule-hour").width(96.0).selected_text(schedule::clock(h, minute)).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("schedule-hour").width(96.0).selected_text(tr(schedule::clock(h, minute))).show_ui(ui, |ui| {
                             for candidate in 0..24u8 {
-                                ui.selectable_value(&mut h, candidate, schedule::clock(candidate, 0));
+                                ui.selectable_value(&mut h, candidate, tr(schedule::clock(candidate, 0)));
                             }
                         });
                         if h != hour {
@@ -1437,23 +1559,23 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label(RichText::new("History kept").color(DIM));
+                ui.label(RichText::new(tr("History kept")).color(DIM));
                 ui.vertical(|ui| {
                     let mut chosen = plan.retention;
-                    egui::ComboBox::from_id_salt("retention").selected_text(chosen.short()).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("retention").selected_text(tr(chosen.short())).show_ui(ui, |ui| {
                         let recent = match plan.retention {
                             Retention::Recent { days, weeks } => Retention::Recent { days, weeks },
                             _ => Retention::Recent { days: 30, weeks: 12 },
                         };
                         for option in [Retention::Smart, recent, Retention::KeepAll] {
-                            ui.selectable_value(&mut chosen, option, option.short());
+                            ui.selectable_value(&mut chosen, option, tr(option.short()));
                         }
                     });
-                    ui.label(RichText::new(match chosen {
+                    ui.label(RichText::new(tr(match chosen {
                         Retention::KeepAll => "Nothing is ever removed. The backup keeps growing.".to_string(),
                         Retention::Smart => "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.".to_string(),
                         Retention::Recent { days, weeks } => format!("Daily for {days} days, then weekly for {weeks} weeks. Older versions are removed."),
-                    }).color(DIM).small());
+                    })).color(DIM).small());
                     if chosen != plan.retention {
                         if let Ok(mut fresh) = Config::load() {
                             if let Ok(p) = fresh.plan_mut(&plan.name) {
@@ -1466,20 +1588,20 @@ impl App {
                     }
                 });
                 ui.end_row();
-                ui.label(RichText::new("Left out").color(DIM));
-                ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr("Left out")).color(DIM));
+                ui.vertical(|ui| {
                     let mut names: Vec<String> = gbackup_core::filters::LIBRARY
                         .iter()
                         .filter(|f| plan.filters.iter().any(|x| x == f.id))
-                        .map(|f| f.name.to_string())
+                        .map(|f| tr(f.name))
                         .collect();
                     if plan.skip_build_files {
-                        names.push("Developer build files".into());
+                        names.push(tr("Developer build files"));
                     }
                     if !plan.excludes.is_empty() {
-                        names.push(format!("{} of your own", plan.excludes.len()));
+                        names.push(tr(format!("{} of your own", plan.excludes.len())));
                     }
-                    ui.label(if names.is_empty() { "Nothing: everything in the folder is backed up".to_string() } else { names.join(", ") });
+                    ui.label(if names.is_empty() { tr("Nothing: everything in the folder is backed up") } else { names.join(", ") });
                     if ui.small_button(ic(icon::FUNNEL, "Change…")).clicked() {
                         self.filter_edit = Some((plan.name.clone(), plan.skip_build_files, plan.filters.clone(), plan.excludes.clone(), String::new()));
                     }
@@ -1487,38 +1609,40 @@ impl App {
                 ui.end_row();
                 match &plan.fast_restore {
                     Some(path) => {
-                        let mut s = format!("On, at {}", path.display());
+                        let mut s = tr(format!("On, at {}", path.display()));
                         if let Some(b) = info.fast_bytes {
-                            s.push_str(&format!("\nUsing {} on this computer", human::bytes(b)));
+                            s.push('\n');
+                            s.push_str(&tr(format!("Using {} on this computer", human::bytes(b))));
                         }
                         if let Some(f) = info.fast_free {
-                            s.push_str(&format!(", {} still free", human::bytes(f)));
+                            s.push_str(&tr(format!(", {} still free", human::bytes(f))));
                         }
                         if state.fast_restore_behind {
-                            s.push_str("\nBehind: missing the newest backup");
+                            s.push('\n');
+                            s.push_str(&tr("Behind: missing the newest backup"));
                         }
                         row(ui, "Fast restore", s);
                     }
-                    None => row(ui, "Fast restore", RichText::new("Off. Restores download from the destination.").color(DIM)),
+                    None => row(ui, "Fast restore", RichText::new(tr("Off. Restores download from the destination.")).color(DIM)),
                 }
-                ui.label(RichText::new("Recovery password").color(DIM));
+                ui.label(RichText::new(tr("Recovery password")).color(DIM));
                 ui.vertical(|ui| {
                     let shown = self.revealed.as_ref().filter(|(p, _)| p == &plan.name).map(|(_, r)| r.clone());
                     match shown {
                         Some(Ok(password)) => {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(&password).monospace().size(15.0));
-                                if ui.small_button("Copy").clicked() {
+                                if ui.small_button(tr("Copy")).clicked() {
                                     ctx.copy_text(password.clone());
                                 }
-                                if ui.small_button("Hide").clicked() {
+                                if ui.small_button(tr("Hide")).clicked() {
                                     self.revealed = None;
                                 }
                             });
-                            ui.label(RichText::new("Write it down or save it in a password manager. It is the only way to open this backup if this computer is lost.").color(DIM).small());
+                            ui.label(RichText::new(tr("Write it down or save it in a password manager. It is the only way to open this backup if this computer is lost.")).color(DIM).small());
                         }
                         Some(Err(e)) => {
-                            ui.label(RichText::new(e).color(BAD));
+                            ui.label(RichText::new(tr(e)).color(BAD));
                         }
                         None => {
                             if ui.small_button(ic(icon::SHIELD_CHECK, "Show recovery password")).clicked() {
@@ -1528,38 +1652,59 @@ impl App {
                     }
                 });
                 ui.end_row();
+                ui.label(RichText::new(tr("Recovery drive")).color(DIM));
+                ui.vertical(|ui| {
+                    if ui.add_enabled(!busy, egui::Button::new(ic(icon::USB, "Make a recovery drive…")).small()).clicked() {
+                        if let Some(drive) = rfd::FileDialog::new().set_title(tr("Choose the drive for the recovery copy")).pick_folder() {
+                            let plan = plan.clone();
+                            let name = plan.name.clone();
+                            self.start(ctx, &name, "Making a recovery drive", move |sink| {
+                                let config = Config::load().map_err(|e| e.to_string())?;
+                                let r = engine::make_recovery_drive(&config, &plan, &drive, sink).map_err(|e| e.to_string())?;
+                                Ok(format!(
+                                    "Recovery drive ready at {}. It holds {} points in time ({}). Keep the recovery password somewhere else: it is not on the drive.",
+                                    r.folder.display(),
+                                    r.points_in_time,
+                                    human::bytes(r.bytes)
+                                ))
+                            });
+                        }
+                    }
+                    ui.label(RichText::new(tr("A full copy of this backup, GBackup itself and the steps to follow, on a USB drive. It restores on any computer with no network.")).color(DIM).small());
+                });
+                ui.end_row();
                 if let Some(e) = &state.last_error {
-                    row(ui, "Last error", RichText::new(e).color(BAD));
+                    row(ui, "Last error", RichText::new(tr(e)).color(BAD));
                 }
             });
         });
         ui.add_space(6.0);
 
         card(ui, |ui| {
-            ui.label(RichText::new("Points in time you can restore").strong());
+            ui.label(RichText::new(tr("Points in time you can restore")).strong());
             match &info.snapshots {
                 _ if info.loading => {
                     ui.horizontal(|ui| {
                         ui.spinner();
-                        ui.label(RichText::new("Reading the backup…").color(DIM));
+                        ui.label(RichText::new(tr("Reading the backup…")).color(DIM));
                     });
                 }
                 Err(e) if !e.is_empty() => {
-                    ui.label(RichText::new(e).color(BAD));
+                    ui.label(RichText::new(tr(e)).color(BAD));
                 }
                 Ok(snaps) if snaps.is_empty() => {
-                    ui.label(RichText::new("None yet. Run the first backup.").color(DIM));
+                    ui.label(RichText::new(tr("None yet. Run the first backup.")).color(DIM));
                 }
                 Ok(snaps) => {
                     egui::Grid::new("snaps").num_columns(6).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
                         for s in snaps.iter().rev().take(50) {
-                            ui.label(human::date(s.time_unix));
-                            ui.label(RichText::new(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default()).color(DIM));
-                            ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
+                            ui.label(tr(date_text(s.time_unix)));
+                            ui.label(RichText::new(tr(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default())).color(DIM));
+                            ui.label(RichText::new(tr(s.bytes.map(human::bytes).unwrap_or_default())).color(DIM));
                             if s.fast_restore {
                                 ui.label(RichText::new(ic(icon::LIGHTNING, "fast restore")).color(GOOD).small());
                             } else {
-                                ui.label(RichText::new("download").color(DIM).small());
+                                ui.label(RichText::new(tr("download")).color(DIM).small());
                             }
                             if ui.button(ic(icon::FOLDER_OPEN, "Browse files")).clicked() {
                                 self.browser = Some(Browser {
@@ -1602,7 +1747,7 @@ impl App {
         if let Ok(guard) = self.run.lock() {
             if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name && !r.log.is_empty()) {
                 ui.add_space(6.0);
-                egui::CollapsingHeader::new(RichText::new("Activity").color(DIM)).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new(tr("Activity")).color(DIM)).show(ui, |ui| {
                     for line in run.log.iter().rev().take(30).rev() {
                         ui.label(RichText::new(line).color(DIM).small());
                     }
@@ -1612,9 +1757,70 @@ impl App {
     }
 
     /// The walkthrough for setting up a backup: one decision per page.
+    /// Ask where the existing backup is.
+    fn pick_existing(&mut self) {
+        let Some(folder) = rfd::FileDialog::new().set_title(tr("Choose the drive or folder that holds the backup")).pick_folder() else { return };
+        let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
+        self.connect = Some(Connect { folder, password: String::new(), error });
+    }
+
+    // "And the LORD shall guide thee continually" Isaiah 58:11 (KJV)
+    /// Connect to a backup that already exists, to take files back from it.
+    fn connect_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let Some(c) = self.connect.as_mut() else { return };
+        let found = engine::find_backup_in(&c.folder).is_some();
+        let (mut go, mut cancel, mut again) = (false, false, false);
+        ui.heading(ic(icon::PLUGS_CONNECTED, "I already have a backup"));
+        ui.label(RichText::new(tr("Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.")).color(DIM));
+        ui.add_space(8.0);
+        card(ui, |ui| {
+            ui.label(RichText::new(tr("The backup is in")).strong());
+            ui.horizontal(|ui| {
+                ui.label(c.folder.display().to_string());
+                again = ui.small_button(tr("Choose another folder…")).clicked();
+            });
+            if found {
+                ui.add_space(8.0);
+                ui.label(RichText::new(tr("Recovery password")).strong());
+                let field = ui.add(egui::TextEdit::singleline(&mut c.password).password(true).desired_width(360.0).hint_text(tr("Recovery password")));
+                go = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !c.password.is_empty();
+                ui.label(RichText::new(tr("The one you wrote down when the backup was made. It is not stored on a recovery drive.")).color(DIM).small());
+            }
+        });
+        ui.add_space(8.0);
+        if let Some(e) = &c.error {
+            ui.label(RichText::new(tr(e)).color(BAD));
+        }
+        ui.horizontal(|ui| {
+            go |= primary(ui, "Connect", found && !c.password.is_empty()).clicked();
+            cancel = ui.button(tr("Cancel")).clicked();
+        });
+        if again {
+            self.pick_existing();
+        } else if cancel {
+            self.connect = None;
+        } else if go {
+            let mut config = Config::load().unwrap_or_default();
+            match engine::connect_existing(&mut config, &c.folder, &c.password) {
+                Ok(plans) => {
+                    self.config = config;
+                    self.connect = None;
+                    self.form = None;
+                    if let Some(plan) = plans.first() {
+                        self.selected = Some(plan.name.clone());
+                        self.load_info(&plan.name, ctx);
+                    }
+                    self.toast = Some(("Connected. Choose a point in time to take files back.".into(), Instant::now()));
+                }
+                Err(e) => c.error = Some(e.to_string()),
+            }
+        }
+    }
+
     fn form_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let busy = self.busy();
         let existing_names: Vec<String> = self.config.plans.iter().map(|p| p.name.clone()).collect();
+        let mut want_connect = false;
         let Some(form) = self.form.as_mut() else { return };
         let mut cancel = false;
         let mut create = false;
@@ -1625,8 +1831,8 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(96.0, 96.0)));
                 ui.add_space(10.0);
-                ui.heading("Welcome to GBackup");
-                ui.label(RichText::new("Let's set up your first backup. It takes about two minutes.").color(DIM));
+                ui.heading(tr("Welcome to GBackup"));
+                ui.label(RichText::new(tr("Let's set up your first backup. It takes about two minutes.")).color(DIM));
                 ui.add_space(18.0);
             });
             card(ui, |ui| {
@@ -1635,23 +1841,31 @@ impl App {
                     ("You choose where the copy lives", "An external drive or a network storage box. Anything connected now is listed for you."),
                     ("GBackup does the rest", "It encrypts the copy, keeps a history you can go back to, and carries on by itself each day. If the connection drops it picks up where it stopped."),
                 ] {
-                    ui.label(RichText::new(title).strong());
-                    ui.label(RichText::new(body).color(DIM));
+                    ui.label(RichText::new(tr(title)).strong());
+                    ui.label(RichText::new(tr(body)).color(DIM));
                     ui.add_space(6.0);
                 }
-                ui.label(RichText::new("Your files are only ever read, never changed.").color(DIM).small());
+                ui.label(RichText::new(tr("Your files are only ever read, never changed.")).color(DIM).small());
             });
             ui.add_space(12.0);
             ui.vertical_centered(|ui| {
                 if primary(ui, "Set up my first backup", true).clicked() {
                     form.step = 1;
                 }
+                ui.add_space(6.0);
+                // For a new or repaired computer: take files back first.
+                if ui.add(egui::Button::new(ic(icon::PLUGS_CONNECTED, "I already have a backup")).min_size(egui::vec2(140.0, 34.0))).clicked() {
+                    want_connect = true;
+                }
             });
+            if want_connect {
+                self.pick_existing();
+            }
             return;
         }
 
         // Where we are.
-        ui.heading(if form.first_run { "Your first backup" } else { "New backup" });
+        ui.heading(tr(if form.first_run { "Your first backup" } else { "New backup" }));
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for (i, name) in PAGES.iter().enumerate() {
@@ -1663,7 +1877,7 @@ impl App {
                 } else {
                     (Color32::from_rgb(32, 36, 45), DIM)
                 };
-                let label = egui::Button::new(RichText::new(format!("{n}  {name}")).size(12.5).color(text)).fill(fill).corner_radius(14);
+                let label = egui::Button::new(RichText::new(format!("{n}  {}", tr(name))).size(12.5).color(text)).fill(fill).corner_radius(14);
                 // Earlier pages can be revisited with a click.
                 if ui.add_enabled(n <= form.step, label).clicked() {
                     form.step = n;
@@ -1679,12 +1893,12 @@ impl App {
         match form.step {
             1 => {
                 card(ui, |ui| {
-                    ui.label(RichText::new("Which folders should be protected?").size(16.0).strong());
-                    ui.label(RichText::new("Pick the ones you could not re-create. You can add more later.").color(DIM));
+                    ui.label(RichText::new(tr("Which folders should be protected?")).size(16.0).strong());
+                    ui.label(RichText::new(tr("Pick the ones you could not re-create. You can add more later.")).color(DIM));
                     ui.add_space(6.0);
                     for (label, path) in form.suggested.clone() {
                         let mut on = form.sources.contains(&path);
-                        if ui.checkbox(&mut on, format!("{label}   {}", path.display())).changed() {
+                        if ui.checkbox(&mut on, format!("{}   {}", tr(&label), path.display())).changed() {
                             if on {
                                 form.sources.push(path);
                             } else {
@@ -1697,7 +1911,7 @@ impl App {
                     for (i, p) in form.sources.iter().enumerate().filter(|(_, p)| !suggested.contains(p)) {
                         ui.horizontal(|ui| {
                             ui.label(p.display().to_string());
-                            if ui.small_button("Remove").clicked() {
+                            if ui.small_button(tr("Remove")).clicked() {
                                 drop = Some(i);
                             }
                         });
@@ -1718,14 +1932,14 @@ impl App {
                 });
                 ui.add_space(6.0);
                 card(ui, |ui| {
-                    ui.label(RichText::new("Give this backup a name").strong());
+                    ui.label(RichText::new(tr("Give this backup a name")).strong());
                     if form.name.is_empty() {
                         if let Some(n) = form.sources.first().and_then(|p| p.file_name()).and_then(|n| n.to_str()) {
                             form.name = n.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
                         }
                     }
-                    ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(260.0).hint_text("documents"));
-                    ui.label(RichText::new("Letters, numbers and dashes. It is just a label for you.").color(DIM).small());
+                    ui.add(egui::TextEdit::singleline(&mut form.name).desired_width(260.0).hint_text(tr("documents")));
+                    ui.label(RichText::new(tr("Letters, numbers and dashes. It is just a label for you.")).color(DIM).small());
                 });
                 let valid_name = !form.name.is_empty() && form.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
                 if form.sources.is_empty() {
@@ -1738,30 +1952,30 @@ impl App {
             }
             2 => {
                 card(ui, |ui| {
-                    ui.label(RichText::new("What should be left out?").size(16.0).strong());
-                    ui.label(RichText::new("These are things most people do not need in a backup. The ticked ones are our suggestion; change anything you like. Your documents, photos and other work are never left out by these.").color(DIM));
+                    ui.label(RichText::new(tr("What should be left out?")).size(16.0).strong());
+                    ui.label(RichText::new(tr("These are things most people do not need in a backup. The ticked ones are our suggestion; change anything you like. Your documents, photos and other work are never left out by these.")).color(DIM));
                     ui.add_space(8.0);
                     filter_picker(ui, &mut form.skip_build_files, &mut form.filters, &mut form.excludes, &mut form.new_exclude);
                 });
             }
             3 => {
                 card(ui, |ui| {
-                    ui.label(RichText::new("Where should the backup be kept?").size(16.0).strong());
-                    ui.label(RichText::new("Somewhere that is not this computer's own disk. GBackup makes its own folder there and touches nothing else.").color(DIM));
+                    ui.label(RichText::new(tr("Where should the backup be kept?")).size(16.0).strong());
+                    ui.label(RichText::new(tr("Somewhere that is not this computer's own disk. GBackup makes its own folder there and touches nothing else.")).color(DIM));
                     ui.add_space(8.0);
                     if form.places.is_empty() {
-                        ui.label(RichText::new("No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.").color(WARN));
+                        ui.label(RichText::new(tr("No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.")).color(WARN));
                     } else {
-                        ui.label(RichText::new("Connected now").strong());
+                        ui.label(RichText::new(tr("Connected now")).strong());
                     }
                     for place in form.places.clone() {
                         let target = place.path.join("GBackup").join(&form.name).display().to_string();
                         let chosen = form.destination == target;
                         ui.horizontal(|ui| {
-                            if ui.radio(chosen, RichText::new(ic(icon::HARD_DRIVES, &place.name)).strong()).clicked() {
+                            if ui.radio(chosen, RichText::new(ic_raw(icon::HARD_DRIVES, &place.name)).strong()).clicked() {
                                 form.destination = target.clone();
                             }
-                            ui.label(RichText::new(format!("{} free", human::bytes(place.free_bytes))).color(DIM));
+                            ui.label(RichText::new(tr(format!("{} free", human::bytes(place.free_bytes)))).color(DIM));
                         });
                     }
                     ui.horizontal(|ui| {
@@ -1781,14 +1995,14 @@ impl App {
                     });
                     if !form.destination.is_empty() {
                         ui.add_space(6.0);
-                        ui.label(RichText::new("The backup will go to").color(DIM).small());
+                        ui.label(RichText::new(tr("The backup will go to")).color(DIM).small());
                         ui.add(egui::TextEdit::singleline(&mut form.destination).desired_width(520.0));
                     }
                     let holds_backup = !form.destination.is_empty() && std::path::Path::new(&form.destination).join("config").is_file();
                     if holds_backup {
                         ui.add_space(4.0);
-                        ui.label(RichText::new("This folder already holds a backup. Enter its recovery password to connect to it. Nothing in it will be erased.").color(WARN));
-                        ui.add(egui::TextEdit::singleline(&mut form.existing_password).password(true).desired_width(360.0).hint_text("Recovery password"));
+                        ui.label(RichText::new(tr("This folder already holds a backup. Enter its recovery password to connect to it. Nothing in it will be erased.")).color(WARN));
+                        ui.add(egui::TextEdit::singleline(&mut form.existing_password).password(true).desired_width(360.0).hint_text(tr("Recovery password")));
                         if form.existing_password.is_empty() {
                             (can_go_on, why_not) = (false, "Enter the recovery password for that backup.".into());
                         }
@@ -1797,14 +2011,14 @@ impl App {
                     }
                 });
                 ui.add_space(6.0);
-                egui::CollapsingHeader::new(RichText::new("Not sure which to use? A short guide").color(ACCENT)).show(ui, |ui| {
+                egui::CollapsingHeader::new(RichText::new(tr("Not sure which to use? A short guide")).color(ACCENT)).show(ui, |ui| {
                     for (title, body) in [
                         ("An external drive", "The simplest choice. Plug in a USB drive with more free space than your folders use. Leave it plugged in, or plug it in now and then: GBackup starts by itself when it sees the drive."),
                         ("A network storage box (Synology, QNAP…)", "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back."),
                         ("Somewhere outside your home", "A drive at home is lost with the computer in a fire or theft. For what you could never replace, add a second backup that lives elsewhere."),
                     ] {
-                        ui.label(RichText::new(title).strong());
-                        ui.label(RichText::new(body).color(DIM));
+                        ui.label(RichText::new(tr(title)).strong());
+                        ui.label(RichText::new(tr(body)).color(DIM));
                         ui.add_space(4.0);
                     }
                 });
@@ -1814,24 +2028,24 @@ impl App {
             }
             4 => {
                 card(ui, |ui| {
-                    ui.label(RichText::new("How often should it back up?").size(16.0).strong());
-                    ui.label(RichText::new("It runs by itself. If the drive is not connected at that time, it waits and starts when it is.").color(DIM));
+                    ui.label(RichText::new(tr("How often should it back up?")).size(16.0).strong());
+                    ui.label(RichText::new(tr("It runs by itself. If the drive is not connected at that time, it waits and starts when it is.")).color(DIM));
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         let daily = match form.schedule {
                             Schedule::Daily { hour, minute } => Schedule::Daily { hour, minute },
                             _ => Schedule::Daily { hour: 12, minute: 0 },
                         };
-                        egui::ComboBox::from_id_salt("wiz-schedule").selected_text(form.schedule.describe()).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("wiz-schedule").selected_text(tr(form.schedule.describe())).show_ui(ui, |ui| {
                             for option in [daily, Schedule::Every { hours: 1 }, Schedule::Every { hours: 6 }, Schedule::Every { hours: 12 }, Schedule::Off] {
-                                ui.selectable_value(&mut form.schedule, option, if option == Schedule::Off { "Only when I press the button".to_string() } else { option.describe() });
+                                ui.selectable_value(&mut form.schedule, option, tr(if option == Schedule::Off { "Only when I press the button".to_string() } else { option.describe() }));
                             }
                         });
                         if let Schedule::Daily { hour, minute } = form.schedule {
                             let mut h = hour;
-                            egui::ComboBox::from_id_salt("wiz-hour").width(96.0).selected_text(schedule::clock(h, minute)).show_ui(ui, |ui| {
+                            egui::ComboBox::from_id_salt("wiz-hour").width(96.0).selected_text(tr(schedule::clock(h, minute))).show_ui(ui, |ui| {
                                 for candidate in 0..24u8 {
-                                    ui.selectable_value(&mut h, candidate, schedule::clock(candidate, 0));
+                                    ui.selectable_value(&mut h, candidate, tr(schedule::clock(candidate, 0)));
                                 }
                             });
                             form.schedule = Schedule::Daily { hour: h, minute: 0 };
@@ -1840,30 +2054,30 @@ impl App {
                 });
                 ui.add_space(6.0);
                 card(ui, |ui| {
-                    ui.label(RichText::new("How much history should it keep?").size(16.0).strong());
-                    ui.label(RichText::new("Each backup is a moment you can go back to. Old ones are thinned out so the backup does not grow for ever.").color(DIM));
+                    ui.label(RichText::new(tr("How much history should it keep?")).size(16.0).strong());
+                    ui.label(RichText::new(tr("Each backup is a moment you can go back to. Old ones are thinned out so the backup does not grow for ever.")).color(DIM));
                     ui.add_space(4.0);
                     for (option, text) in [
                         (Retention::Smart, "Smart (recommended): everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever"),
                         (Retention::Recent { days: 30, weeks: 12 }, "Recent only: daily for 30 days, then weekly for 12 weeks"),
                         (Retention::KeepAll, "Keep everything: nothing is ever removed"),
                     ] {
-                        ui.radio_value(&mut form.retention, option, text);
+                        ui.radio_value(&mut form.retention, option, tr(text));
                     }
                 });
                 ui.add_space(6.0);
                 card(ui, |ui| {
-                    ui.label(RichText::new("Fast restore (optional)").size(16.0).strong());
-                    ui.checkbox(&mut form.fast, "Also keep a copy on this computer, so restores are instant and work offline");
+                    ui.label(RichText::new(tr("Fast restore (optional)")).size(16.0).strong());
+                    ui.checkbox(&mut form.fast, tr("Also keep a copy on this computer, so restores are instant and work offline"));
                     if form.fast {
                         ui.horizontal(|ui| {
-                            ui.add(egui::TextEdit::singleline(&mut form.fast_path).desired_width(400.0).hint_text("Folder for the local copy"));
-                            if ui.button("Choose…").clicked() {
+                            ui.add(egui::TextEdit::singleline(&mut form.fast_path).desired_width(400.0).hint_text(tr("Folder for the local copy")));
+                            if ui.button(tr("Choose…")).clicked() {
                                 if let Some(d) = rfd::FileDialog::new().pick_folder() {
                                     form.fast_path = d.join("GBackup-fast-restore").display().to_string();
                                 }
                             }
-                            if ui.add_enabled(!form.fast_path.is_empty(), egui::Button::new("Check space")).clicked() {
+                            if ui.add_enabled(!form.fast_path.is_empty(), egui::Button::new(tr("Check space"))).clicked() {
                                 let (sources, path, out, ctx) = (form.sources.clone(), PathBuf::from(&form.fast_path), form.preview.clone(), ctx.clone());
                                 std::thread::spawn(move || {
                                     let r = space::fast_restore_preview(&sources, &path).map_err(|e| e.to_string());
@@ -1876,7 +2090,7 @@ impl App {
                         });
                         match form.preview.lock().ok().and_then(|p| p.clone()) {
                             Some(Ok(p)) => {
-                                ui.label(RichText::new(format!(
+                                ui.label(RichText::new(tr(format!(
                                     "This will use up to {} on this computer. {} is free now{}.",
                                     human::bytes(p.estimated_bytes),
                                     human::bytes(p.free_bytes),
@@ -1884,58 +2098,59 @@ impl App {
                                         Some(a) => format!(", about {} afterwards", human::bytes(a)),
                                         None => ", which is not enough".into(),
                                     }
-                                )).color(if p.fits { GOOD } else { BAD }));
+                                ))).color(if p.fits { GOOD } else { BAD }));
                             }
                             Some(Err(e)) => {
-                                ui.label(RichText::new(e).color(BAD));
+                                ui.label(RichText::new(tr(e)).color(BAD));
                             }
                             None => {
-                                ui.label(RichText::new("Press Check space to see how much room it needs before you turn it on.").color(DIM).small());
+                                ui.label(RichText::new(tr("Press Check space to see how much room it needs before you turn it on.")).color(DIM).small());
                             }
                         }
                         if form.fast_path.is_empty() {
                             (can_go_on, why_not) = (false, "Choose a folder for the local copy, or untick fast restore.".into());
                         }
                     } else {
-                        ui.label(RichText::new("You can turn this on later. It uses disk space on this computer.").color(DIM).small());
+                        ui.label(RichText::new(tr("You can turn this on later. It uses disk space on this computer.")).color(DIM).small());
                     }
                 });
             }
             _ => {
                 card(ui, |ui| {
-                    ui.label(RichText::new("Ready to create").size(16.0).strong());
-                    egui::Grid::new("review").num_columns(2).spacing([24.0, 8.0]).show(ui, |ui| {
+                    ui.label(RichText::new(tr("Ready to create")).size(16.0).strong());
+                    let value_width = (ui.available_width() - 220.0).max(280.0);
+                    egui::Grid::new("review").num_columns(2).spacing([24.0, 8.0]).max_col_width(value_width).show(ui, |ui| {
                         row(ui, "Name", form.name.clone());
                         row(ui, "Protects", form.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"));
-                        let mut left_out: Vec<String> = gbackup_core::filters::LIBRARY.iter().filter(|f| form.filters.iter().any(|x| x == f.id)).map(|f| f.name.to_string()).collect();
+                        let mut left_out: Vec<String> = gbackup_core::filters::LIBRARY.iter().filter(|f| form.filters.iter().any(|x| x == f.id)).map(|f| tr(f.name)).collect();
                         if form.skip_build_files {
-                            left_out.push("Developer build files".into());
+                            left_out.push(tr("Developer build files"));
                         }
                         left_out.extend(form.excludes.iter().map(|e| e.trim_start_matches("**/").to_string()));
-                        row(ui, "Leaves out", if left_out.is_empty() { "Nothing".to_string() } else { left_out.join(", ") });
+                        row(ui, "Leaves out", if left_out.is_empty() { tr("Nothing") } else { left_out.join(", ") });
                         row(ui, "Kept at", form.destination.clone());
-                        row(ui, "Runs", if form.schedule == Schedule::Off { "Only when you press the button".to_string() } else { form.schedule.describe() });
-                        row(ui, "History", form.retention.short().to_string());
-                        row(ui, "Fast restore", if form.fast { format!("On, at {}", form.fast_path) } else { "Off".to_string() });
+                        row(ui, "Runs", if form.schedule == Schedule::Off { tr("Only when you press the button") } else { tr(form.schedule.describe()) });
+                        row(ui, "History", tr(form.retention.short()));
+                        row(ui, "Fast restore", if form.fast { tr(format!("On, at {}", form.fast_path)) } else { tr("Off") });
                     });
                 });
                 ui.add_space(6.0);
                 card(ui, |ui| {
-                    ui.label(RichText::new("One thing to do after you press Create").strong().color(WARN));
-                    ui.label(RichText::new("GBackup will show you a recovery password. Write it down or save it in a password manager. It is the only way to open the backup if this computer is lost, and nobody can recover it for you.").color(DIM));
+                    ui.label(RichText::new(tr("One thing to do after you press Create")).strong().color(WARN));
+                    ui.label(RichText::new(tr("GBackup will show you a recovery password. Write it down or save it in a password manager. It is the only way to open the backup if this computer is lost, and nobody can recover it for you.")).color(DIM));
                 });
             }
         }
 
         ui.add_space(10.0);
         if let Some(e) = &form.error {
-            ui.label(RichText::new(e).color(BAD));
+            ui.label(RichText::new(tr(e)).color(BAD));
         }
         if !can_go_on && !why_not.is_empty() {
-            ui.label(RichText::new(&why_not).color(DIM));
+            ui.label(RichText::new(tr(&why_not)).color(DIM));
         }
         ui.horizontal(|ui| {
-            if form.step > 1 && ui.button("Back").clicked() {
+            if form.step > 1 && ui.button(tr("Back")).clicked() {
                 form.step -= 1;
             }
             if form.step < PAGES.len() {
@@ -1946,9 +2161,18 @@ impl App {
             } else {
                 create = primary(ui, "Create backup", can_go_on && !busy).clicked();
             }
-            cancel = ui.button("Cancel").clicked();
+            cancel = ui.button(tr("Cancel")).clicked();
+            if form.step == 1 {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    want_connect = ui.button(ic(icon::PLUGS_CONNECTED, "I already have a backup")).clicked();
+                });
+            }
         });
 
+        if want_connect {
+            self.pick_existing();
+            return;
+        }
         if cancel {
             self.form = None;
             return;
@@ -2004,8 +2228,8 @@ impl App {
     fn filter_edit_ui(&mut self, ui: &mut egui::Ui) {
         let Some((plan, skip_build, filters, excludes, new_exclude)) = self.filter_edit.as_mut() else { return };
         let mut done = None;
-        ui.heading(format!("What \"{plan}\" leaves out"));
-        ui.label(RichText::new("Changes apply from the next backup. Files already backed up stay in the older points in time.").color(DIM));
+        ui.heading(tr(format!("What \"{plan}\" leaves out")));
+        ui.label(RichText::new(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).color(DIM));
         ui.add_space(8.0);
         card(ui, |ui| filter_picker(ui, skip_build, filters, excludes, new_exclude));
         ui.add_space(10.0);
@@ -2013,7 +2237,7 @@ impl App {
             if primary(ui, "Save", true).clicked() {
                 done = Some(true);
             }
-            if ui.button("Cancel").clicked() {
+            if ui.button(tr("Cancel")).clicked() {
                 done = Some(false);
             }
         });
@@ -2039,9 +2263,9 @@ impl App {
 fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: Option<Color32>) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
-        ui.label(RichText::new(label).size(12.0).color(DIM));
-        ui.label(RichText::new(big).size(21.0).strong().color(attention.unwrap_or(TEXT)));
-        ui.label(RichText::new(small).size(12.0).color(DIM));
+        ui.label(RichText::new(tr(label)).size(12.0).color(DIM));
+        ui.label(RichText::new(tr(big)).size(21.0).strong().color(attention.unwrap_or(TEXT)));
+        ui.label(RichText::new(tr(small)).size(12.0).color(DIM));
     });
 }
 
@@ -2108,12 +2332,12 @@ fn gauge(ui: &mut egui::Ui, fraction: Option<f32>, size: f32) {
                 egui::FontId::proportional(size * 0.27),
                 TEXT,
             );
-            painter.text(c + egui::vec2(0.0, size * 0.19), egui::Align2::CENTER_CENTER, "complete", egui::FontId::proportional(12.0), DIM);
+            painter.text(c + egui::vec2(0.0, size * 0.19), egui::Align2::CENTER_CENTER, tr("complete"), egui::FontId::proportional(12.0), DIM);
         }
         None => {
             let t = ui.input(|i| i.time) as f32 * 2.4;
             arc(t, t + 1.5);
-            painter.text(c, egui::Align2::CENTER_CENTER, "working", egui::FontId::proportional(14.0), DIM);
+            painter.text(c, egui::Align2::CENTER_CENTER, tr("working"), egui::FontId::proportional(14.0), DIM);
         }
     }
 }
@@ -2128,7 +2352,7 @@ fn sparkline(ui: &mut egui::Ui, values: &[f32], height: f32) {
         painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, Color32::from_rgb(30, 35, 44)));
     }
     if values.len() < 2 {
-        painter.text(rect.center(), egui::Align2::CENTER_CENTER, "measuring speed", egui::FontId::proportional(12.0), DIM);
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr("measuring speed"), egui::FontId::proportional(12.0), DIM);
         return;
     }
     let max = values.iter().cloned().fold(1.0f32, f32::max) * 1.15;
@@ -2154,8 +2378,8 @@ fn sparkline(ui: &mut egui::Ui, values: &[f32], height: f32) {
 fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
-        ui.label(RichText::new(label).size(10.5).color(DIM));
-        ui.label(RichText::new(value).size(15.0).strong());
+        ui.label(RichText::new(tr(label)).size(10.5).color(DIM));
+        ui.label(RichText::new(tr(value)).size(15.0).strong());
     });
     ui.add_space(14.0);
 }
@@ -2168,17 +2392,17 @@ fn running_ui(ui: &mut egui::Ui, run: &Run) {
         ui.add_space(12.0);
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(&run.phase).size(16.0).strong());
+                ui.label(RichText::new(tr(&run.phase)).size(16.0).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(&run.step).color(DIM).small());
+                    ui.label(RichText::new(tr(&run.step)).color(DIM).small());
                 });
             });
             ui.horizontal(|ui| {
                 if run.bytes {
-                    ui.label(RichText::new(format!("{}/s", human::bytes(run.speed as u64))).size(30.0).strong().color(ACCENT));
-                    ui.label(RichText::new("current speed").color(DIM));
+                    ui.label(RichText::new(tr(format!("{}/s", human::bytes(run.speed as u64)))).size(30.0).strong().color(ACCENT));
+                    ui.label(RichText::new(tr("current speed")).color(DIM));
                 } else {
-                    ui.label(RichText::new(&run.step).size(22.0).strong());
+                    ui.label(RichText::new(tr(&run.step)).size(22.0).strong());
                 }
             });
             sparkline(ui, &run.speed_history, 48.0);
@@ -2199,15 +2423,15 @@ fn running_ui(ui: &mut egui::Ui, run: &Run) {
         });
     });
     if let Some(retry) = &run.retry {
-        ui.label(RichText::new(retry).color(WARN));
+        ui.label(RichText::new(tr(retry)).color(WARN));
     }
 }
 
 /// Bars of new data added by each recent backup.
 fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Backup history").strong());
-        ui.label(RichText::new("new data sent each time").color(DIM).small());
+        ui.label(RichText::new(tr("Backup history")).strong());
+        ui.label(RichText::new(tr("new data sent each time")).color(DIM).small());
     });
     let recent: Vec<&SnapshotInfo> = snaps.iter().rev().take(40).rev().collect();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.0), egui::Sense::hover());
@@ -2224,8 +2448,8 @@ fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
         ui.painter().rect_filled(bar, 3.0, if hot { Color32::WHITE } else if s.fast_restore { GOOD } else { ACCENT });
         if hot {
             egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("gbackup-history"), egui::PopupAnchor::Pointer).show(|ui| {
-                ui.label(human::date(s.time_unix));
-                ui.label(format!("{} new data", human::bytes(s.bytes_added.unwrap_or(0))));
+                ui.label(tr(date_text(s.time_unix)));
+                ui.label(tr(format!("{} new data", human::bytes(s.bytes_added.unwrap_or(0)))));
             });
         }
     }
@@ -2257,15 +2481,15 @@ impl App {
                 close = true;
             }
             ui.vertical(|ui| {
-                ui.heading(format!("Files in {}", plan.name));
+                ui.heading(tr(format!("Files in {}", plan.name)));
                 if time_unix > 0 {
-                    ui.label(RichText::new(format!("As they were on {}", human::date(time_unix))).color(DIM));
+                    ui.label(RichText::new(tr(format!("As they were on {}", date_text(time_unix)))).color(DIM));
                 }
             });
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let field = ui.add(egui::TextEdit::singleline(&mut b.query).desired_width(320.0).hint_text("Find a file or folder by name"));
+            let field = ui.add(egui::TextEdit::singleline(&mut b.query).desired_width(320.0).hint_text(tr("Find a file or folder by name")));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button(ic(icon::MAGNIFYING_GLASS, "Find")).clicked() || enter {
                 search = true;
@@ -2282,31 +2506,31 @@ impl App {
         if let Some((path, result)) = versions {
             card(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Saved versions").strong());
-                    if ui.small_button("Close").clicked() {
+                    ui.label(RichText::new(tr("Saved versions")).strong());
+                    if ui.small_button(tr("Close")).clicked() {
                         clear_versions = true;
                     }
                 });
                 ui.label(RichText::new(&path).color(DIM).small());
                 match result {
                     Err(e) => {
-                        ui.label(RichText::new(e).color(BAD));
+                        ui.label(RichText::new(tr(e)).color(BAD));
                     }
                     Ok(list) if list.is_empty() => {
-                        ui.label(RichText::new("No saved versions found.").color(DIM));
+                        ui.label(RichText::new(tr("No saved versions found.")).color(DIM));
                     }
                     Ok(list) => {
                         egui::Grid::new("versions").num_columns(3).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
                             for v in &list {
-                                ui.label(human::date(v.time_unix));
-                                ui.label(RichText::new(human::bytes(v.size)).color(DIM));
+                                ui.label(tr(date_text(v.time_unix)));
+                                ui.label(RichText::new(tr(human::bytes(v.size))).color(DIM));
                                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore this version…"))).clicked() {
                                     restore = Some((v.snapshot.clone(), path.clone()));
                                 }
                                 ui.end_row();
                             }
                         });
-                        ui.label(RichText::new("Each row is a different version. Backups where the file did not change are folded together.").color(DIM).small());
+                        ui.label(RichText::new(tr("Each row is a different version. Backups where the file did not change are folded together.")).color(DIM).small());
                     }
                 }
             });
@@ -2319,24 +2543,24 @@ impl App {
             if loading {
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new("Reading the backup…").color(DIM));
+                    ui.label(RichText::new(tr("Reading the backup…")).color(DIM));
                 });
             } else if let Some(found) = found {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("Search results").strong());
-                    if ui.small_button("Back to folders").clicked() {
+                    ui.label(RichText::new(tr("Search results")).strong());
+                    if ui.small_button(tr("Back to folders")).clicked() {
                         go = Some(listing.as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.path.clone()));
                     }
                 });
                 match found {
                     Ok(list) => {
                         if list.len() >= 300 {
-                            ui.label(RichText::new("Showing the first 300 matches. Type more of the name to narrow it.").color(WARN).small());
+                            ui.label(RichText::new(tr("Showing the first 300 matches. Type more of the name to narrow it.")).color(WARN).small());
                         }
                         acts.extend(file_rows(ui, &list, true, busy));
                     }
                     Err(e) => {
-                        ui.label(RichText::new(e).color(BAD));
+                        ui.label(RichText::new(tr(e)).color(BAD));
                     }
                 }
             } else {
@@ -2346,15 +2570,15 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let top = l.root.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Backup");
-                            if ui.small_button(top).clicked() {
+                            if ui.small_button(tr(top)).clicked() {
                                 go = Some(None);
                             }
                             let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches('/');
                             let mut so_far = l.root.clone();
                             for part in below.split('/').filter(|p| !p.is_empty()) {
                                 so_far = format!("{}/{}", so_far.trim_end_matches('/'), part);
-                                ui.label(RichText::new("/").color(DIM));
-                                if ui.small_button(part).clicked() {
+                                ui.label(RichText::new(tr("/")).color(DIM));
+                                if ui.small_button(tr(part)).clicked() {
                                     go = Some(Some(so_far.clone()));
                                 }
                             }
@@ -2363,7 +2587,7 @@ impl App {
                         acts.extend(file_rows(ui, &l.entries, false, busy));
                     }
                     Some(Err(e)) => {
-                        ui.label(RichText::new(e).color(BAD));
+                        ui.label(RichText::new(tr(e)).color(BAD));
                     }
                     None => {}
                 }
@@ -2413,20 +2637,20 @@ enum RowAct {
 fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, busy: bool) -> Vec<RowAct> {
     let mut acts = Vec::new();
     if entries.is_empty() {
-        ui.label(RichText::new("Nothing here.").color(DIM));
+        ui.label(RichText::new(tr("Nothing here.")).color(DIM));
         return acts;
     }
     egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
         for e in entries {
             if e.is_dir {
-                if ui.button(ic(icon::FOLDER, &e.name)).on_hover_text("Open this folder").clicked() {
+                if ui.button(ic_raw(icon::FOLDER, &e.name)).on_hover_text(tr("Open this folder")).clicked() {
                     acts.push(RowAct::Open(e.path.clone()));
                 }
             } else {
-                ui.label(ic(icon::FILE, &e.name));
+                ui.label(ic_raw(icon::FILE, &e.name));
             }
-            ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
-            ui.label(RichText::new(e.modified_unix.map(human::date).unwrap_or_default()).color(DIM));
+            ui.label(RichText::new(tr(if e.is_dir { String::new() } else { human::bytes(e.size) })).color(DIM));
+            ui.label(RichText::new(tr(e.modified_unix.map(date_text).unwrap_or_default())).color(DIM));
             ui.horizontal(|ui| {
                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore…"))).clicked() {
                     acts.push(RowAct::Restore(e.path.clone()));

@@ -27,7 +27,7 @@ Add GBackup to your assistant's MCP settings:
 | | Tools |
 |---|---|
 | Look | `status`, `snapshots`, `browse`, `find`, `file_versions`, `logs`, `list_places`, `list_filters`, `cleanup_preview`, `fast_restore_preview` |
-| Run | `backup`, `run_due`, `verify`, `reconnect` |
+| Run | `backup`, `run_due`, `verify`, `reconnect`, `recovery_drive` |
 | Set up and adjust | `create_backup`, `change_backup` |
 | Bring files back | `restore` |
 
