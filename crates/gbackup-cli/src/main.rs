@@ -299,6 +299,13 @@ fn run(cli: &Cli) -> Result<()> {
                 (s.trim_end_matches(['\r', '\n']).to_string(), false)
             } else if std::env::var(secrets::PASSWORD_ENV).map(|p| !p.is_empty()).unwrap_or(false) {
                 (std::env::var(secrets::PASSWORD_ENV)?, false)
+            } else if engine::destination_holds_backup(&plan) {
+                // Connecting to a backup that already exists: it has a password already.
+                if !std::io::stdin().is_terminal() {
+                    bail!("{} already holds a backup; give its recovery password with --password-stdin or {}", plan.destination, secrets::PASSWORD_ENV);
+                }
+                eprintln!("{} already holds a backup.", plan.destination);
+                (rpassword::prompt_password("Its recovery password: ")?, false)
             } else {
                 (secrets::generate_password(), true)
             };

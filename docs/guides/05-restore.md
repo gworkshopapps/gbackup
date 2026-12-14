@@ -26,13 +26,12 @@ You need two things: access to wherever the backup lives, and the recovery passw
 
 ```sh
 gbackup plan add documents --source ~/Documents --to /Volumes/Backups/GBackup/documents
-# enter the recovery password when asked:
-gbackup plan password documents
+# GBackup sees the existing backup and asks for its recovery password
 gbackup snapshots documents
 gbackup restore documents --to ~/restored
 ```
 
-Creating a plan that points at an existing backup never erases it.
+Creating a plan that points at an existing backup never erases it. A wrong password is refused and nothing is changed.
 
 ## If GBackup itself is unavailable
 

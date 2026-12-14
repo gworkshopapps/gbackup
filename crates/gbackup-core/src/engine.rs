@@ -138,6 +138,11 @@ pub fn destination_available(plan: &Plan) -> bool {
     }
 }
 
+/// True when a folder destination already contains a backup repository.
+pub fn destination_holds_backup(plan: &Plan) -> bool {
+    local_parent(&plan.destination).is_some_and(|p| p.join("config").is_file())
+}
+
 /// For plain folder destinations, the folder that must exist first.
 fn local_parent(destination: &str) -> Option<&Path> {
     let is_backend = ["opendal:", "rest:", "rclone:", "local:"]
