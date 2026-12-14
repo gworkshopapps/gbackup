@@ -36,7 +36,7 @@ That installs the app and the `gbackup` command. Or download `GBackup-<version>-
 
 ### Windows 10 / 11 (64-bit)
 
-Download `GBackup-<version>-Windows-x64.zip` from the [latest release](../../releases/latest) and unzip it. `gbackup.exe` is the command line; `GBackup.exe` is the app.
+Download `GBackup-<version>-Windows-x64.zip` from the [latest release](../../releases/latest) and unzip it. `gbackup.exe` is the command line; `GBackup-App.exe` is the app.
 
 The command line is tested on Windows. The Windows app is an early preview. Neither is code-signed yet, so SmartScreen may say "unknown publisher": **More info → Run anyway**.
 
