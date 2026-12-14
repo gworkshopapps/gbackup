@@ -17,6 +17,7 @@ tray-icon = "0.28"
 chrono = "0.4"
 fs4 = "0.13"
 notify-rust = "4"
+egui-phosphor = { version = "0.15", default-features = false, features = ["regular", "fill"] }
 
 [dev-dependencies]
 png = "0.18"

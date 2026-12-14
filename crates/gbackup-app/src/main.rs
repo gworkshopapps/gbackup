@@ -262,6 +262,13 @@ struct App {
     autobrowse: Option<String>,
 }
 
+use egui_phosphor::regular as icon;
+
+/// A label with an icon in front of it.
+fn ic(icon: &str, text: &str) -> String {
+    format!("{icon}  {text}")
+}
+
 const DONATE_URL: &str = "https://gbackupapp.com/donate/";
 const SUPPORT_URL: &str = "https://gworkshop.app/support/";
 
@@ -682,6 +689,10 @@ impl App {
 }
 
 fn style(ctx: &egui::Context) {
+    // Icons come from the Phosphor icon font, added after the text fonts.
+    let mut fonts = egui::FontDefinitions::default();
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    ctx.set_fonts(fonts);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG;
     v.window_fill = CARD;
@@ -976,7 +987,7 @@ impl App {
             self.load_info(&name, ctx);
         }
         ui.add_space(8.0);
-        if ui.button("+  New backup").clicked() {
+        if ui.button(ic(icon::PLUS, "New backup")).clicked() {
             self.settings_open = false;
                 self.form = Some(new_plan_form(self.config.plans.is_empty()));
         }
@@ -986,7 +997,7 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 if self.config.settings.show_donate {
-                    let heart = ui.link(RichText::new("♥ Donate").size(12.5)).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
+                    let heart = ui.link(RichText::new(ic(icon::HEART, "Donate")).size(12.5)).on_hover_text("GBackup is free. A donation helps keep it that way. Right-click to hide this.");
                     if heart.clicked() {
                         ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
                     }
@@ -1002,12 +1013,12 @@ impl App {
                         self.save_settings();
                     }
                 }
-                if ui.link(RichText::new("Report a bug").size(12.5)).on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.").clicked() {
+                if ui.link(RichText::new(ic(icon::BUG, "Report a bug")).size(12.5)).on_hover_text("Copies the version, your system and the recent log, then opens the support page so you can paste them in.").clicked() {
                     self.report_bug(ctx);
                 }
             });
             let selected = self.settings_open;
-            let button = egui::Button::new("Settings").fill(if selected { Color32::from_rgb(38, 43, 54) } else { Color32::TRANSPARENT }).min_size(egui::vec2(ui.available_width(), 32.0));
+            let button = egui::Button::new(ic(icon::GEAR, "Settings")).fill(if selected { Color32::from_rgb(38, 43, 54) } else { Color32::TRANSPARENT }).min_size(egui::vec2(ui.available_width(), 32.0));
             if ui.add(button).clicked() {
                 self.settings_open = !selected;
                 if self.settings_open {
@@ -1045,7 +1056,7 @@ impl App {
         let mac = cfg!(target_os = "macos");
         let mut close = false;
         ui.horizontal(|ui| {
-            ui.heading("Settings");
+            ui.heading(ic(icon::GEAR, "Settings"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.button("Done").clicked() {
                     close = true;
@@ -1065,7 +1076,7 @@ impl App {
         };
 
         card(ui, |ui| {
-            section(ui, "Automatic backups");
+            section(ui, &ic(icon::ARROWS_CLOCKWISE, "Automatic backups"));
             option(
                 ui,
                 &mut self.config.settings.wait_on_low_battery,
@@ -1082,7 +1093,7 @@ impl App {
         });
         ui.add_space(6.0);
         card(ui, |ui| {
-            section(ui, "Where GBackup shows up");
+            section(ui, &ic(icon::STACK, "Where GBackup shows up"));
             option(
                 ui,
                 &mut self.config.settings.menu_bar_icon,
@@ -1098,9 +1109,9 @@ impl App {
         });
         ui.add_space(6.0);
         card(ui, |ui| {
-            section(ui, "Help and support");
+            section(ui, &ic(icon::LIFEBUOY, "Help and support"));
             ui.horizontal(|ui| {
-                if ui.button("Open the log").on_hover_text("A plain-text record of what GBackup did and what went wrong.").clicked() {
+                if ui.button(ic(icon::NOTEPAD, "Open the log")).on_hover_text("A plain-text record of what GBackup did and what went wrong.").clicked() {
                     if let Some(path) = gbackup_core::logfile::path() {
                         if !path.exists() {
                             gbackup_core::logfile::write("log opened");
@@ -1108,10 +1119,10 @@ impl App {
                         open_in_system(&path);
                     }
                 }
-                if ui.button("Report a bug").clicked() {
+                if ui.button(ic(icon::BUG, "Report a bug")).clicked() {
                     self.report_bug(ctx);
                 }
-                if ui.button("Guides").clicked() {
+                if ui.button(ic(icon::BOOK_OPEN, "Guides")).clicked() {
                     ctx.open_url(egui::OpenUrl::new_tab("https://github.com/gworkshopapps/gbackup/blob/main/docs/guides/README.md"));
                 }
             });
@@ -1125,7 +1136,7 @@ impl App {
         });
         ui.add_space(6.0);
         card(ui, |ui| {
-            section(ui, "About");
+            section(ui, &ic(icon::INFO, "About"));
             ui.label(format!("GBackup {}", env!("CARGO_PKG_VERSION")));
             ui.label(RichText::new("Backups are stored in the open restic format. Part of GWorkshop.").color(DIM).small());
             if let Some(path) = gbackup_core::config::home_dir().ok() {
@@ -1157,10 +1168,10 @@ impl App {
                 });
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if primary(ui, "Back Up Now", !busy).clicked() {
+                if primary(ui, &ic(icon::CLOUD_ARROW_UP, "Back Up Now"), !busy).clicked() {
                     self.start_backup(ctx, plan.clone(), false);
                 }
-                if ui.add_enabled(!busy, egui::Button::new("Verify").min_size(egui::vec2(0.0, 36.0)))
+                if ui.add_enabled(!busy, egui::Button::new(ic(icon::SHIELD_CHECK, "Verify")).min_size(egui::vec2(0.0, 36.0)))
                     .on_hover_text("Read the backup back and confirm every stored byte is intact")
                     .clicked()
                 {
@@ -1403,7 +1414,7 @@ impl App {
                         names.push(format!("{} of your own", plan.excludes.len()));
                     }
                     ui.label(if names.is_empty() { "Nothing: everything in the folder is backed up".to_string() } else { names.join(", ") });
-                    if ui.small_button("Change…").clicked() {
+                    if ui.small_button(ic(icon::FUNNEL, "Change…")).clicked() {
                         self.filter_edit = Some((plan.name.clone(), plan.skip_build_files, plan.filters.clone(), plan.excludes.clone(), String::new()));
                     }
                 });
@@ -1453,11 +1464,11 @@ impl App {
                             ui.label(RichText::new(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default()).color(DIM));
                             ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
                             if s.fast_restore {
-                                ui.label(RichText::new("fast restore").color(GOOD).small());
+                                ui.label(RichText::new(ic(icon::LIGHTNING, "fast restore")).color(GOOD).small());
                             } else {
                                 ui.label(RichText::new("download").color(DIM).small());
                             }
-                            if ui.button("Browse files").clicked() {
+                            if ui.button(ic(icon::FOLDER_OPEN, "Browse files")).clicked() {
                                 self.browser = Some(Browser {
                                     plan: plan.clone(),
                                     snapshot: s.id.clone(),
@@ -1467,7 +1478,7 @@ impl App {
                                 });
                                 self.browse_load(ctx, None);
                             }
-                            if ui.add_enabled(!busy, egui::Button::new("Restore all…")).clicked() {
+                            if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
                                 if let Some(target) = rfd::FileDialog::new().set_title("Restore into this folder").pick_folder() {
                                     let (p, id) = (plan.clone(), s.id.clone());
                                     self.start(ctx, &plan.name, "Restoring", move |sink| {
@@ -1602,7 +1613,7 @@ impl App {
                         form.sources.remove(i);
                     }
                     ui.add_space(4.0);
-                    if ui.button("Add another folder…").clicked() {
+                    if ui.button(ic(icon::FOLDER, "Add another folder…")).clicked() {
                         if let Some(dirs) = rfd::FileDialog::new().pick_folders() {
                             for d in dirs {
                                 if !form.sources.contains(&d) {
@@ -1654,17 +1665,17 @@ impl App {
                         let target = place.path.join("GBackup").join(&form.name).display().to_string();
                         let chosen = form.destination == target;
                         ui.horizontal(|ui| {
-                            if ui.radio(chosen, RichText::new(&place.name).strong()).clicked() {
+                            if ui.radio(chosen, RichText::new(ic(icon::HARD_DRIVES, &place.name)).strong()).clicked() {
                                 form.destination = target.clone();
                             }
                             ui.label(RichText::new(format!("{} free", human::bytes(place.free_bytes))).color(DIM));
                         });
                     }
                     ui.horizontal(|ui| {
-                        if ui.button("Look again").clicked() {
+                        if ui.button(ic(icon::ARROWS_CLOCKWISE, "Look again")).clicked() {
                             form.places = space::connected_places();
                         }
-                        if ui.button("Choose another folder…").clicked() {
+                        if ui.button(ic(icon::FOLDER_OPEN, "Choose another folder…")).clicked() {
                             if let Some(d) = rfd::FileDialog::new().pick_folder() {
                                 // A folder that already is a backup is used as it is.
                                 form.destination = if d.join("config").is_file() {
@@ -2143,7 +2154,7 @@ impl App {
         let mut clear_versions = false;
 
         ui.horizontal(|ui| {
-            if ui.button("Back").clicked() {
+            if ui.button(ic(icon::ARROW_LEFT, "Back")).clicked() {
                 close = true;
             }
             ui.vertical(|ui| {
@@ -2157,7 +2168,7 @@ impl App {
         ui.horizontal(|ui| {
             let field = ui.add(egui::TextEdit::singleline(&mut b.query).desired_width(320.0).hint_text("Find a file or folder by name"));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if ui.button("Find").clicked() || enter {
+            if ui.button(ic(icon::MAGNIFYING_GLASS, "Find")).clicked() || enter {
                 search = true;
             }
         });
@@ -2190,7 +2201,7 @@ impl App {
                             for v in &list {
                                 ui.label(human::date(v.time_unix));
                                 ui.label(RichText::new(human::bytes(v.size)).color(DIM));
-                                if ui.add_enabled(!busy, egui::Button::new("Restore this version…")).clicked() {
+                                if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore this version…"))).clicked() {
                                     restore = Some((v.snapshot.clone(), path.clone()));
                                 }
                                 ui.end_row();
@@ -2309,19 +2320,19 @@ fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, busy: bool) 
     egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
         for e in entries {
             if e.is_dir {
-                if ui.link(format!("{}/", e.name)).clicked() {
+                if ui.link(ic(icon::FOLDER, &e.name)).clicked() {
                     acts.push(RowAct::Open(e.path.clone()));
                 }
             } else {
-                ui.label(&e.name);
+                ui.label(ic(icon::FILE, &e.name));
             }
             ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
             ui.label(RichText::new(e.modified_unix.map(human::date).unwrap_or_default()).color(DIM));
             ui.horizontal(|ui| {
-                if ui.add_enabled(!busy, egui::Button::new("Restore…")).clicked() {
+                if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore…"))).clicked() {
                     acts.push(RowAct::Restore(e.path.clone()));
                 }
-                if !e.is_dir && ui.button("Versions").clicked() {
+                if !e.is_dir && ui.button(ic(icon::CLOCK_COUNTER_CLOCKWISE, "Versions")).clicked() {
                     acts.push(RowAct::Versions(e.path.clone()));
                 }
             });

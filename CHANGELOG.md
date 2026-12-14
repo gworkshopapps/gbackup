@@ -3,6 +3,7 @@
 ## 0.3.2
 
 - Settings have their own page, opened from a Settings button, with a line explaining each one. The left column now only lists your backups.
+- Icons on buttons and in the file browser.
 
 ## 0.3.1
 
