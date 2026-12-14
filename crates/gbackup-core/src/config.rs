@@ -29,6 +29,9 @@ pub struct Plan {
     /// dependency folders, compiler output, caches. Source code is always kept.
     #[serde(default = "default_true")]
     pub skip_build_files: bool,
+    /// When this plan runs by itself.
+    #[serde(default)]
+    pub schedule: crate::schedule::Schedule,
     /// How many times to retry when the connection drops mid-backup.
     #[serde(default = "default_retries")]
     pub retries: u32,
@@ -105,11 +108,14 @@ pub struct Settings {
     /// Show the running percentage on the Dock / taskbar icon.
     #[serde(default = "default_true")]
     pub dock_progress: bool,
+    /// Automatic backups wait for power when the battery is low.
+    #[serde(default = "default_true")]
+    pub wait_on_low_battery: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true }
+        Self { menu_bar_icon: true, dock_progress: true, wait_on_low_battery: true }
     }
 }
 

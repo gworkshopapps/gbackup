@@ -57,6 +57,9 @@ enum Command {
     },
     /// Show every plan and how healthy it is.
     Status,
+    /// Run every scheduled plan that is due (for cron, Task Scheduler, or an agent).
+    /// Plans whose destination is not connected are skipped quietly.
+    RunDue,
     /// Local copy for restores without downloading.
     #[command(subcommand, name = "fast-restore")]
     FastRestore(FastCmd),
@@ -74,6 +77,8 @@ enum PlanCmd {
     Remove { name: String },
     /// Store the password for an existing backup in the system keychain.
     Password { name: String },
+    /// Set when a plan runs by itself: off, hourly, every:6h, daily@14:30.
+    Schedule { name: String, when: String },
 }
 
 #[derive(Args)]
@@ -97,6 +102,9 @@ struct AddArgs {
     /// Keep a local copy here for fast restores.
     #[arg(long)]
     fast_restore: Option<PathBuf>,
+    /// Run by itself: off, hourly, every:6h, daily@14:30.
+    #[arg(long)]
+    schedule: Option<String>,
     /// Read the password from standard input instead of generating one.
     #[arg(long)]
     password_stdin: bool,
@@ -267,6 +275,11 @@ fn run(cli: &Cli) -> Result<()> {
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
                 skip_build_files: !a.keep_build_files,
+                schedule: match &a.schedule {
+                    Some(s) => gbackup_core::schedule::Schedule::parse(s)
+                        .with_context(|| format!("unknown schedule `{s}` (use off, hourly, every:6h, daily@14:30)"))?,
+                    None => Default::default(),
+                },
                 retries: 8,
             };
             if let Some(local) = &plan.fast_restore {
@@ -357,6 +370,62 @@ fn run(cli: &Cli) -> Result<()> {
                 out(serde_json::json!({ "ok": true }));
             } else {
                 println!("Password saved to the keychain.");
+            }
+        }
+        Command::Plan(PlanCmd::Schedule { name, when }) => {
+            let schedule = gbackup_core::schedule::Schedule::parse(when)
+                .with_context(|| format!("unknown schedule `{when}` (use off, hourly, every:6h, daily@14:30)"))?;
+            config.plan_mut(name)?.schedule = schedule;
+            config.save()?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "schedule": schedule }));
+            } else {
+                println!("\"{name}\" automatic backups: {}", schedule.describe());
+            }
+        }
+        Command::RunDue => {
+            use gbackup_core::schedule::{auto_status, Auto};
+            let now = chrono::Utc::now().timestamp();
+            let mut results = Vec::new();
+            let mut failed = false;
+            for plan in config.plans.clone() {
+                match auto_status(&config, &plan, now) {
+                    Auto::Due => match engine::run_backup(&config, &plan, sink.clone()) {
+                        Ok(r) => {
+                            ui.clear();
+                            if !cli.json {
+                                println!("Backed up \"{}\": {} new data sent.", plan.name, human(r.destination.bytes_added));
+                            }
+                            results.push(serde_json::json!({ "plan": plan.name, "result": "backed_up", "report": r }));
+                        }
+                        Err(e) => {
+                            ui.clear();
+                            failed = true;
+                            if !cli.json {
+                                eprintln!("Backup of \"{}\" FAILED: {e}", plan.name);
+                            }
+                            results.push(serde_json::json!({ "plan": plan.name, "result": "failed", "error": e.to_string() }));
+                        }
+                    },
+                    Auto::Held { hold, .. } => {
+                        if !cli.json {
+                            println!("\"{}\": {}", plan.name, hold.describe());
+                        }
+                        results.push(serde_json::json!({ "plan": plan.name, "result": "held", "hold": hold }));
+                    }
+                    Auto::Waiting { next_unix } => {
+                        results.push(serde_json::json!({ "plan": plan.name, "result": "not_due", "next_unix": next_unix }));
+                    }
+                    Auto::NotScheduled => {}
+                }
+            }
+            if cli.json {
+                out(serde_json::json!({ "ok": !failed, "plans": results }));
+            } else if results.is_empty() {
+                println!("No plans are scheduled. Set one with: gbackup plan schedule <name> daily@02:00");
+            }
+            if failed {
+                std::process::exit(1);
             }
         }
         Command::Backup { plan, all } => {
@@ -603,6 +672,16 @@ fn print_plan(config: &Config, p: &Plan) {
         println!("  last run:      {} checked, {} new", human(b), human(a));
     }
     println!("  last verified: {}", when(s.last_verified_unix));
+    {
+        use gbackup_core::schedule::{auto_status, Auto};
+        let line = match auto_status(config, p, chrono::Utc::now().timestamp()) {
+            Auto::NotScheduled => "off (runs only when asked)".to_string(),
+            Auto::Waiting { next_unix } => format!("{}, next {}", p.schedule.describe(), when(Some(next_unix)).split(" (").next().unwrap_or_default()),
+            Auto::Due => format!("{}, due now", p.schedule.describe()),
+            Auto::Held { hold, .. } => format!("{}. {}", p.schedule.describe(), hold.describe()),
+        };
+        println!("  automatic:     {line}");
+    }
     match &p.fast_restore {
         Some(local) => println!(
             "  fast restore:  on, using {} at {}{}",

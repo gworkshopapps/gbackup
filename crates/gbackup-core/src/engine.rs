@@ -127,6 +127,17 @@ pub fn init_fast_restore(config: &Config, local: &Path, password: &str) -> Resul
     init_one(config.dir(), &path_str(local)?, &BTreeMap::new(), password)
 }
 
+/// Whether the destination can be reached right now. For a folder (external
+/// drive, mounted network share) this means the folder is there; a drive that
+/// is unplugged or a share that is not mounted is "not available". Remote
+/// services are assumed reachable and left to the retry logic.
+pub fn destination_available(plan: &Plan) -> bool {
+    match local_parent(&plan.destination) {
+        Some(path) => path.join("config").is_file(),
+        None => true,
+    }
+}
+
 /// For plain folder destinations, the folder that must exist first.
 fn local_parent(destination: &str) -> Option<&Path> {
     let is_backend = ["opendal:", "rest:", "rclone:", "local:"]

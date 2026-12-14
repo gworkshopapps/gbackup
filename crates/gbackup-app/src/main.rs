@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText};
+use gbackup_core::schedule::{self, Auto, Schedule};
 use gbackup_core::{config::Config, engine, human, secrets, space, Event, EventSink, Plan, SnapshotInfo};
 
 const BG: Color32 = Color32::from_rgb(15, 17, 21);
@@ -46,7 +47,8 @@ fn main() -> eframe::Result {
     let lock_file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&lock_path).ok();
     if let Some(file) = &lock_file {
         if !fs4::fs_std::FileExt::try_lock_exclusive(file).unwrap_or(true) {
-            eprintln!("GBackup is already running.");
+            // Already running (maybe hidden in the menu bar): ask it to show itself.
+            let _ = std::fs::write(lock_path.with_file_name("show.request"), b"");
             return Ok(());
         }
     }
@@ -202,6 +204,12 @@ struct App {
     tray_title: String,
     tray_failed: bool,
     dock_badge: String,
+    /// What each plan's automatic schedule is doing, refreshed by the scheduler tick.
+    auto: BTreeMap<String, Auto>,
+    last_tick: Option<Instant>,
+    quitting: bool,
+    tray_open_id: Option<tray_icon::menu::MenuId>,
+    tray_quit_id: Option<tray_icon::menu::MenuId>,
     logo: egui::TextureHandle,
     /// Plan to start backing up as soon as the window opens (`--backup <plan>`).
     autostart: Option<String>,
@@ -224,6 +232,11 @@ impl App {
             tray_title: String::new(),
             tray_failed: false,
             dock_badge: String::new(),
+            auto: BTreeMap::new(),
+            last_tick: None,
+            quitting: false,
+            tray_open_id: None,
+            tray_quit_id: None,
             logo: cc.egui_ctx.load_texture(
                 "logo",
                 egui::ColorImage::from_rgba_unmultiplied([160, 160], &logo::render(160)),
@@ -349,7 +362,20 @@ impl App {
             let size = 44u32;
             let rgba = logo::render_template(size);
             if let Ok(icon) = tray_icon::Icon::from_rgba(rgba, size, size) {
-                match tray_icon::TrayIconBuilder::new().with_icon_templated(icon).with_tooltip("GBackup").build() {
+                use tray_icon::menu::{Menu, MenuItem};
+                let menu = Menu::new();
+                let open = MenuItem::new("Open GBackup", true, None);
+                let quit = MenuItem::new("Quit GBackup", true, None);
+                let _ = menu.append(&open);
+                let _ = menu.append(&quit);
+                self.tray_open_id = Some(open.id().clone());
+                self.tray_quit_id = Some(quit.id().clone());
+                match tray_icon::TrayIconBuilder::new()
+                    .with_icon_templated(icon)
+                    .with_tooltip("GBackup")
+                    .with_menu(Box::new(menu))
+                    .build()
+                {
                     Ok(t) => self.tray = Some(t),
                     Err(e) => {
                         if !self.tray_failed {
@@ -441,10 +467,85 @@ fn row(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) {
     ui.end_row();
 }
 
+impl App {
+    fn show_window(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Work that must keep going while the window is hidden.
+    fn background(&mut self, ctx: &egui::Context) {
+        self.update_tray();
+
+        // Menu bar / tray menu.
+        while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
+            if Some(&event.id) == self.tray_open_id.as_ref() {
+                self.show_window(ctx);
+            } else if Some(&event.id) == self.tray_quit_id.as_ref() {
+                // Never quit in the middle of a backup: show the window instead.
+                if self.busy() {
+                    self.show_window(ctx);
+                } else {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+
+        // A second launch asked us to show the window.
+        if let Ok(dir) = gbackup_core::config::home_dir() {
+            let request = dir.join("show.request");
+            if request.exists() {
+                let _ = std::fs::remove_file(&request);
+                self.show_window(ctx);
+            }
+        }
+
+        // Closing the window keeps GBackup running in the menu bar, so
+        // scheduled backups still happen. A running backup is never cut off.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            let stay = self.busy() || (self.config.settings.menu_bar_icon && self.tray.is_some());
+            if stay {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            }
+        }
+
+        // Scheduler: look every 20 seconds.
+        let tick_due = self.last_tick.is_none_or(|t| t.elapsed().as_secs() >= 20);
+        if tick_due {
+            self.last_tick = Some(Instant::now());
+            if !self.busy() {
+                if let Ok(fresh) = Config::load() {
+                    self.config = fresh;
+                }
+            }
+            let now = chrono::Utc::now().timestamp();
+            let mut start = None;
+            self.auto.clear();
+            for plan in &self.config.plans {
+                let status = schedule::auto_status(&self.config, plan, now);
+                if status == Auto::Due && start.is_none() {
+                    start = Some(plan.clone());
+                }
+                self.auto.insert(plan.name.clone(), status);
+            }
+            if let (Some(plan), false) = (start, self.busy()) {
+                self.start_backup(ctx, plan);
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
+    }
+}
+
 impl eframe::App for App {
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.background(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.update_tray();
         if let Some(name) = self.autostart.take() {
             if let Ok(plan) = self.config.plan(&name).cloned() {
                 self.selected = Some(name);
@@ -546,16 +647,27 @@ impl App {
 
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(6.0);
-            let before = (self.config.settings.menu_bar_icon, self.config.settings.dock_progress);
+            let before = (
+                self.config.settings.menu_bar_icon,
+                self.config.settings.dock_progress,
+                self.config.settings.wait_on_low_battery,
+            );
             let (bar, dock) = if cfg!(target_os = "macos") {
                 ("Show in menu bar", "Percentage on Dock icon")
             } else {
                 ("Show in system tray", "Progress on taskbar icon")
             };
+            ui.checkbox(&mut self.config.settings.wait_on_low_battery, RichText::new("Wait for power on low battery").size(12.5));
             ui.checkbox(&mut self.config.settings.dock_progress, RichText::new(dock).size(12.5));
             ui.checkbox(&mut self.config.settings.menu_bar_icon, RichText::new(bar).size(12.5));
             ui.label(RichText::new("SETTINGS").size(11.0).color(DIM));
-            if before != (self.config.settings.menu_bar_icon, self.config.settings.dock_progress) {
+            if before
+                != (
+                    self.config.settings.menu_bar_icon,
+                    self.config.settings.dock_progress,
+                    self.config.settings.wait_on_low_battery,
+                )
+            {
                 // Re-read from disk first so plans changed by a running job are not overwritten.
                 if let Ok(mut fresh) = Config::load() {
                     fresh.settings = self.config.settings.clone();
@@ -602,6 +714,19 @@ impl App {
                 }
             });
         });
+        // One quiet line about the automatic schedule. No pop-ups, no nagging.
+        match self.auto.get(&plan.name) {
+            Some(Auto::Held { hold, .. }) => {
+                ui.label(RichText::new(hold.describe()).color(WARN));
+            }
+            Some(Auto::Waiting { next_unix }) => {
+                ui.label(RichText::new(format!("Next automatic backup: {}", human::date(*next_unix))).color(DIM));
+            }
+            Some(Auto::Due) => {
+                ui.label(RichText::new("Automatic backup is starting.").color(DIM));
+            }
+            _ => {}
+        }
         ui.add_space(10.0);
 
         // Recovery password, shown once after setup.
@@ -664,36 +789,39 @@ impl App {
 
         if !self.busy() || self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.plan != plan.name)).unwrap_or(false) {
             let snaps = info.snapshots.clone().unwrap_or_default();
-            ui.columns(4, |cols| {
-                tile(
-                    &mut cols[0],
-                    "LAST SUCCESSFUL BACKUP",
-                    &human::ago(state.last_success_unix),
-                    &state.last_success_unix.map(human::date).unwrap_or_else(|| "Run the first backup".into()),
-                    color,
-                );
-                tile(
-                    &mut cols[1],
-                    "PROTECTED",
-                    &state.last_bytes_processed.map(human::bytes).unwrap_or_else(|| "nothing yet".into()),
-                    &state.last_files.map(|f| format!("{f} files")).unwrap_or_default(),
-                    ACCENT,
-                );
-                let fast = snaps.iter().filter(|s| s.fast_restore).count();
-                tile(
-                    &mut cols[2],
-                    "RESTORE POINTS",
-                    &snaps.len().to_string(),
-                    &if fast > 0 { format!("{fast} with fast restore") } else { "moments you can go back to".into() },
-                    ACCENT,
-                );
-                tile(
-                    &mut cols[3],
-                    "LAST VERIFIED",
-                    &human::ago(state.last_verified_unix),
-                    &state.last_verified_unix.map(human::date).unwrap_or_else(|| "Press Verify to prove it".into()),
-                    if state.last_verified_unix.is_some() { GOOD } else { WARN },
-                );
+            let fast = snaps.iter().filter(|s| s.fast_restore).count();
+            card(ui, |ui| {
+                ui.columns(4, |cols| {
+                    cell(
+                        &mut cols[0],
+                        "Last successful backup",
+                        &human::ago(state.last_success_unix),
+                        &state.last_success_unix.map(human::date).unwrap_or_else(|| "Run the first backup".into()),
+                        // Colour only when it means something.
+                        (color != GOOD).then_some(color),
+                    );
+                    cell(
+                        &mut cols[1],
+                        "Protected",
+                        &state.last_bytes_processed.map(human::bytes).unwrap_or_else(|| "Nothing yet".into()),
+                        &state.last_files.map(|f| format!("{f} files")).unwrap_or_default(),
+                        None,
+                    );
+                    cell(
+                        &mut cols[2],
+                        "Restore points",
+                        &snaps.len().to_string(),
+                        &if fast > 0 { format!("{fast} with fast restore") } else { "moments you can go back to".into() },
+                        None,
+                    );
+                    cell(
+                        &mut cols[3],
+                        "Last verified",
+                        &human::ago(state.last_verified_unix),
+                        &state.last_verified_unix.map(human::date).unwrap_or_else(|| "Press Verify to prove it".into()),
+                        state.last_verified_unix.is_none().then_some(WARN),
+                    );
+                });
             });
             ui.add_space(6.0);
             if snaps.len() > 1 {
@@ -718,6 +846,51 @@ impl App {
                     Some(t) => RichText::new(format!("{}  ({})", human::date(t), human::ago(Some(t)))),
                     None => RichText::new("never: press Verify to prove a restore would work").color(WARN),
                 });
+                ui.label(RichText::new("Automatic").color(DIM));
+                ui.horizontal(|ui| {
+                    let mut chosen = plan.schedule;
+                    egui::ComboBox::from_id_salt("schedule").selected_text(chosen.describe()).show_ui(ui, |ui| {
+                        let daily = match plan.schedule {
+                            Schedule::Daily { hour, minute } => Schedule::Daily { hour, minute },
+                            _ => Schedule::Daily { hour: 12, minute: 0 },
+                        };
+                        for option in [
+                            Schedule::Off,
+                            Schedule::Every { hours: 1 },
+                            Schedule::Every { hours: 6 },
+                            Schedule::Every { hours: 12 },
+                            daily,
+                        ] {
+                            ui.selectable_value(&mut chosen, option, option.describe());
+                        }
+                    });
+                    if let Schedule::Daily { hour, minute } = chosen {
+                        let mut h = hour;
+                        egui::ComboBox::from_id_salt("schedule-hour").width(96.0).selected_text(schedule::clock(h, minute)).show_ui(ui, |ui| {
+                            for candidate in 0..24u8 {
+                                ui.selectable_value(&mut h, candidate, schedule::clock(candidate, 0));
+                            }
+                        });
+                        if h != hour {
+                            chosen = Schedule::Daily { hour: h, minute: 0 };
+                        }
+                    }
+                    if chosen != plan.schedule {
+                        if let Ok(mut fresh) = Config::load() {
+                            if let Ok(p) = fresh.plan_mut(&plan.name) {
+                                p.schedule = chosen;
+                            }
+                            if fresh.save().is_ok() {
+                                self.config = fresh;
+                                self.last_tick = None;
+                            }
+                        }
+                    }
+                    if chosen != Schedule::Off {
+                        ui.label(RichText::new("Starts by itself when the destination is connected.").color(DIM).small());
+                    }
+                });
+                ui.end_row();
                 row(ui, "Build files", if plan.skip_build_files {
                     "Skipped (dependencies, compiler output, caches). Source code is kept."
                 } else {
@@ -938,6 +1111,7 @@ impl App {
                 destination_options: BTreeMap::new(),
                 fast_restore: form.fast.then(|| PathBuf::from(&form.fast_path)),
                 skip_build_files: form.skip_build_files,
+                schedule: Schedule::Daily { hour: 12, minute: 0 },
                 retries: 8,
             };
             if self.config.plan(&plan.name).is_ok() {
@@ -963,27 +1137,14 @@ impl App {
     }
 }
 
-/// A headline number with a coloured marker.
-fn tile(ui: &mut egui::Ui, label: &str, big: &str, small: &str, color: Color32) {
-    let resp = egui::Frame::new()
-        .fill(CARD)
-        .stroke(egui::Stroke::new(1.0, LINE))
-        .corner_radius(10)
-        .inner_margin(egui::Margin { left: 18, right: 12, top: 12, bottom: 12 })
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(74.0);
-            ui.spacing_mut().item_spacing.y = 3.0;
-            ui.label(RichText::new(label).size(10.5).color(DIM));
-            ui.label(RichText::new(big).size(22.0).strong());
-            ui.label(RichText::new(small).size(12.0).color(DIM));
-        });
-    let r = resp.response.rect;
-    ui.painter().rect_filled(
-        egui::Rect::from_min_max(r.left_top() + egui::vec2(6.0, 12.0), r.left_bottom() + egui::vec2(10.0, -12.0)),
-        2.0,
-        color,
-    );
+/// One headline figure. Plain by default; coloured only when it needs attention.
+fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: Option<Color32>) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.label(RichText::new(label).size(12.0).color(DIM));
+        ui.label(RichText::new(big).size(21.0).strong().color(attention.unwrap_or(TEXT)));
+        ui.label(RichText::new(small).size(12.0).color(DIM));
+    });
 }
 
 /// Ring gauge with the percentage in the middle (or a sweeping arc while the size is unknown).
