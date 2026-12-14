@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gbackup-core", "crates/gbackup-cli"]
+members = ["crates/gbackup-core", "crates/gbackup-cli", "crates/gbackup-app"]
 
 [workspace.package]
 version = "0.1.0"

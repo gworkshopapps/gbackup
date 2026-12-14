@@ -6,6 +6,7 @@
 pub mod config;
 pub mod engine;
 pub mod error;
+pub mod human;
 pub mod progress;
 pub mod secrets;
 pub mod space;
