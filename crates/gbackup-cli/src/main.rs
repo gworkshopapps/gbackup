@@ -91,6 +91,9 @@ struct AddArgs {
     /// Pattern to leave out (repeatable), e.g. '**/node_modules'.
     #[arg(long = "exclude", short)]
     excludes: Vec<String>,
+    /// Also back up dependency folders, compiler output and caches (skipped by default).
+    #[arg(long)]
+    keep_build_files: bool,
     /// Keep a local copy here for fast restores.
     #[arg(long)]
     fast_restore: Option<PathBuf>,
@@ -263,6 +266,7 @@ fn run(cli: &Cli) -> Result<()> {
                 destination: a.to.clone(),
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
+                skip_build_files: !a.keep_build_files,
                 retries: 8,
             };
             if let Some(local) = &plan.fast_restore {
@@ -590,6 +594,10 @@ fn print_plan(config: &Config, p: &Plan) {
         println!("  folder:        {}", src.display());
     }
     println!("  destination:   {}", p.destination);
+    println!(
+        "  build files:   {}",
+        if p.skip_build_files { "skipped (dependencies, compiler output, caches)" } else { "included" }
+    );
     println!("  last backup:   {}", when(s.last_success_unix));
     if let (Some(b), Some(a)) = (s.last_bytes_processed, s.last_bytes_added) {
         println!("  last run:      {} checked, {} new", human(b), human(a));

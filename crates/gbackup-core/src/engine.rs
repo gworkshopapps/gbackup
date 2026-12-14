@@ -9,7 +9,7 @@ use rustic_backend::BackendOptions;
 use rustic_core::repofile::SnapshotFile;
 use rustic_core::{
     BackupOptions, CheckOptions, ConfigOptions, Credentials, Excludes, KeyOptions,
-    LocalDestination, LsOptions, OpenStatus, PathList, Repository, RepositoryOptions,
+    LocalDestination, LocalSourceFilterOptions, LsOptions, OpenStatus, PathList, Repository, RepositoryOptions,
     RepairIndexOptions, RestoreOptions, RusticError, SnapshotOptions,
 };
 use serde::Serialize;
@@ -189,12 +189,19 @@ fn backup_once(
     let mut opts = BackupOptions::default();
     // The engine's glob list is an allow-list unless a pattern starts with `!`,
     // so plan excludes are passed as negated patterns.
+    let presets = if plan.skip_build_files { crate::config::BUILD_FILE_GLOBS } else { &[] };
     let globs: Vec<String> = plan
         .excludes
         .iter()
-        .map(|g| if g.starts_with('!') { g.clone() } else { format!("!{g}") })
+        .map(String::as_str)
+        .chain(presets.iter().copied())
+        .map(|g| if g.starts_with('!') { g.to_string() } else { format!("!{g}") })
         .collect();
     opts.excludes = Excludes::default().globs(globs);
+    if plan.skip_build_files {
+        opts.ignore_filter_opts = LocalSourceFilterOptions::default()
+            .exclude_if_present(vec![crate::config::CACHE_MARKER.to_string()]);
+    }
 
     let snap = SnapshotOptions::default()
         .add_tags(&format!("{},{run_tag}", plan_tag(&plan.name)))

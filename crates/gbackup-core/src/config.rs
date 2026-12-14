@@ -25,10 +25,53 @@ pub struct Plan {
     /// Optional local copy of the backup for fast restores without downloading.
     #[serde(default)]
     pub fast_restore: Option<PathBuf>,
+    /// Leave out files that can be re-created and are not worth backing up:
+    /// dependency folders, compiler output, caches. Source code is always kept.
+    #[serde(default = "default_true")]
+    pub skip_build_files: bool,
     /// How many times to retry when the connection drops mid-backup.
     #[serde(default = "default_retries")]
     pub retries: u32,
 }
+
+fn default_true() -> bool {
+    true
+}
+
+/// Folders and files that tools re-create on demand. Only names that are
+/// unmistakable are listed: generic names such as `build` or `dist` are left
+/// alone because they can hold real work.
+pub const BUILD_FILE_GLOBS: &[&str] = &[
+    "**/node_modules",
+    "**/bower_components",
+    "**/.next",
+    "**/.nuxt",
+    "**/.svelte-kit",
+    "**/.angular",
+    "**/.turbo",
+    "**/.parcel-cache",
+    "**/.vite",
+    "**/__pycache__",
+    "**/*.pyc",
+    "**/.venv",
+    "**/venv",
+    "**/.tox",
+    "**/.pytest_cache",
+    "**/.mypy_cache",
+    "**/.ruff_cache",
+    "**/.gradle",
+    "**/DerivedData",
+    "**/Pods",
+    "**/.terraform",
+    "**/.cache",
+    "**/.DS_Store",
+    "**/Thumbs.db",
+    "**/*.tmp",
+];
+
+/// Folders holding this marker file declare themselves a cache (Rust's
+/// `target` folder does, as do many other tools), so they are skipped too.
+pub const CACHE_MARKER: &str = "CACHEDIR.TAG";
 
 fn default_retries() -> u32 {
     8

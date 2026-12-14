@@ -11,7 +11,17 @@ fn entry(plan: &str) -> Result<keyring::Entry> {
     keyring::Entry::new(SERVICE, plan).map_err(|e| Error::Keychain(e.to_string()))
 }
 
+/// Set to skip the keychain entirely (tests, headless machines).
+pub const NO_KEYCHAIN_ENV: &str = "GBACKUP_NO_KEYCHAIN";
+
+fn keychain_off() -> bool {
+    std::env::var(NO_KEYCHAIN_ENV).map(|v| !v.is_empty()).unwrap_or(false)
+}
+
 pub fn set_password(plan: &str, password: &str) -> Result<()> {
+    if keychain_off() {
+        return Err(Error::Keychain(format!("skipped because {NO_KEYCHAIN_ENV} is set")));
+    }
     entry(plan)?
         .set_password(password)
         .map_err(|e| Error::Keychain(e.to_string()))
@@ -23,6 +33,9 @@ pub fn get_password(plan: &str) -> Result<String> {
             return Ok(p);
         }
     }
+    if keychain_off() {
+        return Err(Error::NoPassword(plan.to_string()));
+    }
     match entry(plan)?.get_password() {
         Ok(p) => Ok(p),
         Err(keyring::Error::NoEntry) => Err(Error::NoPassword(plan.to_string())),
@@ -31,6 +44,9 @@ pub fn get_password(plan: &str) -> Result<String> {
 }
 
 pub fn delete_password(plan: &str) -> Result<()> {
+    if keychain_off() {
+        return Ok(());
+    }
     match entry(plan)?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(Error::Keychain(e.to_string())),
