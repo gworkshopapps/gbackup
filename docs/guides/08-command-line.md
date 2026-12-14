@@ -51,3 +51,27 @@ export GBACKUP_NO_KEYCHAIN=1
 - No command deletes backed-up data except `fast-restore disable --delete`, which removes only the local copy and refuses if the folder does not look like one.
 - Creating a plan against an existing backup reuses it and never wipes it.
 - An interrupted backup can simply be run again.
+
+## MCP server for AI assistants
+
+`gbackup mcp` speaks the Model Context Protocol over standard input/output, so an assistant such as Claude can check on and run your backups directly.
+
+Add it to Claude Code:
+
+```sh
+claude mcp add gbackup -- gbackup mcp
+```
+
+Or to any MCP client's configuration:
+
+```json
+{ "mcpServers": { "gbackup": { "command": "gbackup", "args": ["mcp"] } } }
+```
+
+Tools it offers: `status`, `backup`, `run_due`, `snapshots`, `restore`, `verify`, `fast_restore_preview`.
+
+What an assistant can and cannot do through it:
+
+- It can read status, run backups and verify them. These are safe at any time.
+- It can restore, but only into a new or empty folder. A restore through MCP refuses to write into a folder that already has files.
+- It cannot create, change or remove plans, and it never sees the recovery password.
