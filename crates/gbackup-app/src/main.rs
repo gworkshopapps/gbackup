@@ -13,6 +13,7 @@ use std::time::Instant;
 
 use eframe::egui::{self, Color32, RichText};
 use gbackup_core::schedule::{self, Auto, Schedule};
+use gbackup_core::activity::FileState;
 use gbackup_core::config::Retention;
 use gbackup_core::{config::Config, engine, human, secrets, space, Entry, Event, EventSink, FileVersion, Listing, Plan, SnapshotInfo};
 
@@ -92,6 +93,13 @@ struct Run {
     /// Speed over time, for the graph.
     speed_history: Vec<f32>,
     last_history: Instant,
+    /// The file being handled now, and whether its data is being sent.
+    current: Option<(String, FileState)>,
+    /// The last few files that had something to send, newest first.
+    recent: VecDeque<(String, FileState)>,
+    /// Files with new data, and files checked and found unchanged, so far.
+    sent_files: u64,
+    same_files: u64,
 }
 
 impl Run {
@@ -162,6 +170,16 @@ impl EventSink for Sink {
                     Event::Info { message } => {
                         run.phase = message.clone();
                         run.log.push(message);
+                        run.current = None;
+                    }
+                    Event::File { path, state, sent_files, unchanged_files } => {
+                        run.sent_files = sent_files;
+                        run.same_files = unchanged_files;
+                        if let Some(previous) = run.current.take().filter(|(p, s)| *s != FileState::Unchanged && p != &path) {
+                            run.recent.push_front(previous);
+                            run.recent.truncate(5);
+                        }
+                        run.current = Some((path, state));
                     }
                 }
             }
@@ -357,6 +375,62 @@ fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<Str
         });
         ui.add_space(2.0);
     };
+    ui.label(RichText::new(tr("Your own")).strong());
+    ui.label(RichText::new(tr("Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.")).color(DIM).small());
+    ui.add_space(2.0);
+    let add = |excludes: &mut Vec<String>, text: &str| {
+        // One rule per line; commas and semicolons separate rules too.
+        for piece in text.split(['\n', '\r', ',', ';']) {
+            if let Some(p) = gbackup_core::filters::normalize(piece) {
+                if !excludes.contains(&p) {
+                    excludes.push(p);
+                }
+            }
+        }
+    };
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(ic(icon::FOLDER, "Leave out a folder…")).clicked() {
+            for dir in rfd::FileDialog::new().pick_folders().unwrap_or_default() {
+                add(excludes, &exact_path(&dir));
+            }
+        }
+        if ui.button(ic(icon::FILE, "Leave out a file…")).clicked() {
+            for file in rfd::FileDialog::new().pick_files().unwrap_or_default() {
+                add(excludes, &exact_path(&file));
+            }
+        }
+        if ui.button(ic(icon::CLIPBOARD_TEXT, "Paste rules")).on_hover_text(tr("Adds every line of the text you copied as a rule.")).clicked() {
+            if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                add(excludes, &text);
+            }
+        }
+        if ui.add_enabled(!excludes.is_empty(), egui::Button::new(ic(icon::COPY, "Copy rules"))).on_hover_text(tr("Copies your rules, one per line, to paste into another backup or computer.")).clicked() {
+            ui.ctx().copy_text(excludes.iter().map(|p| rule_text(p)).collect::<Vec<_>>().join("\n"));
+        }
+    });
+    ui.horizontal(|ui| {
+        let field = ui.add(egui::TextEdit::singleline(new_exclude).desired_width(260.0).hint_text(tr("Old Stuff   or   *.psd")));
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if ui.button(ic(icon::PLUS, "Add")).clicked() || enter {
+            add(excludes, new_exclude);
+            new_exclude.clear();
+        }
+    });
+    let mut remove = None;
+    for (i, pattern) in excludes.iter().enumerate() {
+        ui.horizontal(|ui| {
+            if ui.small_button(ic(icon::X, "Remove")).clicked() {
+                remove = Some(i);
+            }
+            ui.add(egui::Label::new(RichText::new(rule_text(pattern)).monospace().size(12.5)).truncate());
+        });
+    }
+    if let Some(i) = remove {
+        excludes.remove(i);
+    }
+    ui.add_space(6.0);
+    ui.separator();
+    ui.label(RichText::new(tr("Ready-made")).strong());
     for f in gbackup_core::filters::LIBRARY {
         let mut on = filters.iter().any(|x| x == f.id);
         let before = on;
@@ -376,33 +450,19 @@ fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &mut Vec<Str
         "Dependency folders and compiler output that tools rebuild. Your source code is always kept.",
         "node_modules, Rust target folders, Python virtual environments",
     );
-    ui.separator();
-    ui.label(RichText::new(tr("Your own")).strong());
-    ui.label(RichText::new(tr("Type a folder or file name, or a file type like *.psd, and press Add.")).color(DIM).small());
-    let mut remove = None;
-    for (i, pattern) in excludes.iter().enumerate() {
-        ui.horizontal(|ui| {
-            ui.label(tr(pattern.trim_start_matches("**/")));
-            if ui.small_button(tr("Remove")).clicked() {
-                remove = Some(i);
-            }
-        });
-    }
-    if let Some(i) = remove {
-        excludes.remove(i);
-    }
-    ui.horizontal(|ui| {
-        let field = ui.add(egui::TextEdit::singleline(new_exclude).desired_width(260.0).hint_text(tr("Old Stuff   or   *.psd")));
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        if ui.button(tr("Add")).clicked() || enter {
-            if let Some(p) = gbackup_core::filters::normalize(new_exclude) {
-                if !excludes.contains(&p) {
-                    excludes.push(p);
-                }
-            }
-            new_exclude.clear();
-        }
-    });
+}
+
+/// A rule as the person wrote it: the stored pattern without its "anywhere" prefix.
+fn rule_text(pattern: &str) -> String {
+    pattern.trim_start_matches("**/").to_string()
+}
+
+/// A chosen folder or file as a rule that matches only that one.
+fn exact_path(path: &std::path::Path) -> String {
+    let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let text = full.display().to_string();
+    // Windows spells canonical paths with a prefix the rules do not use.
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
 impl App {
@@ -539,6 +599,10 @@ impl App {
                 speed: 0.0,
                 speed_history: Vec::new(),
                 last_history: Instant::now(),
+                current: None,
+                recent: VecDeque::new(),
+                sent_files: 0,
+                same_files: 0,
             });
         }
         self.handled_finish = false;
@@ -829,13 +893,13 @@ fn style(ctx: &egui::Context) {
     }
     // Icons come from the Phosphor icon font, after the text fonts.
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
-    // The bold family needs the icons as well. They go first there: the icon
-    // font holds nothing but icons, and some system bold fonts have unrelated
-    // symbols at the same places.
+    // The bold family needs the icons as well, straight after its text font
+    // (never before it: the icon font also answers for ordinary letters).
     if fonts.font_data.contains_key("phosphor") {
         if let Some(bold_family) = fonts.families.get_mut(&egui::FontFamily::Name(BOLD.into())) {
             bold_family.retain(|f| f != "phosphor");
-            bold_family.insert(0, "phosphor".into());
+            let at = bold_family.len().min(1);
+            bold_family.insert(at, "phosphor".into());
         }
     }
     ctx.set_fonts(fonts);
@@ -2425,6 +2489,47 @@ fn running_ui(ui: &mut egui::Ui, run: &Run) {
     if let Some(retry) = &run.retry {
         ui.label(RichText::new(tr(retry)).color(WARN));
     }
+    files_now(ui, run);
+}
+
+// "Gather up the fragments that remain, that nothing be lost." John 6:12 (KJV)
+/// The file being handled right now, and the last few that had data to send.
+fn files_now(ui: &mut egui::Ui, run: &Run) {
+    let Some((path, state)) = &run.current else { return };
+    ui.add_space(6.0);
+    card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (verb, colour, mark) = match state {
+            FileState::Unchanged => ("Checked", DIM, icon::MAGNIFYING_GLASS),
+            _ => ("Sent", ACCENT, icon::ARROW_UP),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(ic(mark, verb)).color(colour).strong());
+            ui.add(egui::Label::new(RichText::new(tail_of(path, 78)).monospace().size(12.5)).truncate());
+        });
+        if !run.recent.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr("Before that")).color(DIM).small());
+            for (path, state) in &run.recent {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr(if *state == FileState::New { "new" } else { "changed" })).color(DIM).small());
+                    ui.add(egui::Label::new(RichText::new(tail_of(path, 86)).monospace().size(11.5).color(DIM)).truncate());
+                });
+            }
+        }
+        ui.add_space(2.0);
+        ui.label(RichText::new(tr(format!("{} files with new data so far, {} unchanged", run.sent_files, run.same_files))).color(DIM).small());
+    });
+}
+
+/// The end of a long path, which is the part that tells files apart.
+fn tail_of(path: &str, width: usize) -> String {
+    let count = path.chars().count();
+    if count <= width {
+        return path.to_string();
+    }
+    let tail: String = path.chars().skip(count - (width - 1)).collect();
+    format!("…{tail}")
 }
 
 /// Bars of new data added by each recent backup.

@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "Das Sicherungsziel ist nicht verbunden, daher gibt es nichts zu kopieren",
 "this backup has no points in time yet; run a backup first": "Diese Sicherung hat noch keine Zeitpunkte; starte zuerst eine Sicherung",
 "that folder holds a backup, but not one made by GBackup": "Dieser Ordner enthält eine Sicherung, aber keine von GBackup erstellte",
-"a backup plan named \"{}\" already exists": "Es gibt bereits eine Sicherung namens \"{}\""
+"a backup plan named \"{}\" already exists": "Es gibt bereits eine Sicherung namens \"{}\"",
+"Sent": "Gesendet",
+"Checked": "Geprüft",
+"Before that": "Davor",
+"new": "neu",
+"changed": "geändert",
+"{} files with new data so far, {} unchanged": "Bisher {} Dateien mit neuen Daten, {} unverändert",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "Nimm einen Ordner oder eine Datei aus, indem du ihn bzw. sie auswählst, oder tippe einen Namen oder einen Dateityp wie *.psd ein, um ihn überall auszulassen. Mehrere auf einmal: Trenne sie mit Kommas oder füge eine Liste ein.",
+"Leave out a folder…": "Ordner auslassen…",
+"Leave out a file…": "Datei auslassen…",
+"Paste rules": "Regeln einfügen",
+"Adds every line of the text you copied as a rule.": "Fügt jede Zeile des kopierten Textes als Regel hinzu.",
+"Copy rules": "Regeln kopieren",
+"Copies your rules, one per line, to paste into another backup or computer.": "Kopiert deine Regeln, eine pro Zeile, damit du sie in eine andere Sicherung oder auf einem anderen Computer einfügen kannst.",
+"Ready-made": "Vorgefertigt"
 }

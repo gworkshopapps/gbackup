@@ -100,6 +100,16 @@ Check 'clean-up thins history as previewed' ($after -eq $pre.kept -and $after -l
 & $G -q restore hist --to "$T\histout" | Out-Null
 Check 'newest restore intact after clean-up' ((Get-Content "$T\histout\a.txt" -Raw).Trim() -eq 'one')
 
+# A rule that names one exact folder or file leaves out only that one.
+New-Item -ItemType Directory -Force "$T\exact\keep","$T\exact\Old Stuff","$T\exact\sub\Old Stuff" | Out-Null
+Set-Content "$T\exact\keep\a.txt" 'a'; Set-Content "$T\exact\Old Stuff\b.txt" 'b'; Set-Content "$T\exact\sub\Old Stuff\c.txt" 'c'; Set-Content "$T\exact\keep\private.key" 'd'
+$ex = (Resolve-Path "$T\exact").Path
+& $G plan add exact -s "$T\exact" --to "$T\exactrepo" | Out-Null
+& $G -q plan filter exact --skip "$ex\Old Stuff" --skip "$ex\keep\private.key" | Out-Null
+& $G -q backup exact | Out-Null; & $G -q restore exact --to "$T\exactout" | Out-Null
+Check 'a rule for one exact folder leaves out only that folder' (-not (Test-Path "$T\exactout\Old Stuff") -and (Test-Path "$T\exactout\sub\Old Stuff\c.txt"))
+Check 'a rule for one exact file leaves out only that file' (-not (Test-Path "$T\exactout\keep\private.key") -and (Test-Path "$T\exactout\keep\a.txt"))
+
 # Recovery drive: a full copy that restores on another computer with nothing else.
 New-Item -ItemType Directory -Force "$T\usb" | Out-Null
 & $G -q recovery-drive hist "$T\usb" | Out-Null

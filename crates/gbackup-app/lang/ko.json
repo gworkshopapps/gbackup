@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "백업 저장 위치가 연결되어 있지 않아서 복사할 것이 없어요",
 "this backup has no points in time yet; run a backup first": "이 백업에는 아직 시점이 없어요. 먼저 백업을 실행하세요",
 "that folder holds a backup, but not one made by GBackup": "그 폴더에 백업이 있지만 GBackup으로 만든 백업이 아니에요",
-"a backup plan named \"{}\" already exists": "\"{}\"라는 백업 계획이 이미 있어요"
+"a backup plan named \"{}\" already exists": "\"{}\"라는 백업 계획이 이미 있어요",
+"Sent": "보냄",
+"Checked": "확인함",
+"Before that": "이전",
+"new": "새 파일",
+"changed": "변경됨",
+"{} files with new data so far, {} unchanged": "지금까지 새 데이터가 있는 파일 {}개, 변경 없음 {}개",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "폴더나 파일을 선택해서 제외하거나, 이름 또는 *.psd 같은 파일 종류를 입력하면 어디에 있든 제외돼요. 여러 개를 한꺼번에 넣으려면 쉼표로 구분하거나 목록을 붙여넣으세요.",
+"Leave out a folder…": "폴더 제외…",
+"Leave out a file…": "파일 제외…",
+"Paste rules": "규칙 붙여넣기",
+"Adds every line of the text you copied as a rule.": "복사한 텍스트의 각 줄을 규칙으로 추가해요.",
+"Copy rules": "규칙 복사",
+"Copies your rules, one per line, to paste into another backup or computer.": "규칙을 한 줄에 하나씩 복사해요. 다른 백업이나 다른 컴퓨터에 붙여넣을 수 있어요.",
+"Ready-made": "미리 준비된 항목"
 }

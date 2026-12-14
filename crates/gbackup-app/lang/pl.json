@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "miejsce docelowe kopii nie jest podłączone, więc nie ma z czego kopiować",
 "this backup has no points in time yet; run a backup first": "ta kopia nie ma jeszcze punktów przywracania; najpierw utwórz kopię",
 "that folder holds a backup, but not one made by GBackup": "w tym folderze jest kopia, ale nie utworzył jej GBackup",
-"a backup plan named \"{}\" already exists": "plan kopii o nazwie \"{}\" już istnieje"
+"a backup plan named \"{}\" already exists": "plan kopii o nazwie \"{}\" już istnieje",
+"Sent": "Wysłano",
+"Checked": "Sprawdzono",
+"Before that": "Wcześniej",
+"new": "nowy",
+"changed": "zmieniony",
+"{} files with new data so far, {} unchanged": "Pliki z nowymi danymi: {}, bez zmian: {}",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "Pomiń folder lub plik, wybierając go, albo wpisz nazwę lub typ pliku, np. *.psd, aby pomijać go wszędzie. Kilka naraz: oddziel je przecinkami albo wklej listę.",
+"Leave out a folder…": "Pomiń folder…",
+"Leave out a file…": "Pomiń plik…",
+"Paste rules": "Wklej reguły",
+"Adds every line of the text you copied as a rule.": "Dodaje jako regułę każdy wiersz skopiowanego tekstu.",
+"Copy rules": "Kopiuj reguły",
+"Copies your rules, one per line, to paste into another backup or computer.": "Kopiuje Twoje reguły, po jednej w wierszu, aby wkleić je do innej kopii lub na innym komputerze.",
+"Ready-made": "Gotowe"
 }

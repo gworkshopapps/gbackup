@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "de bestemming van de back-up is niet aangesloten, dus er is niets om van te kopiëren",
 "this backup has no points in time yet; run a backup first": "deze back-up heeft nog geen herstelpunten; maak eerst een back-up",
 "that folder holds a backup, but not one made by GBackup": "die map bevat een back-up, maar niet een die door GBackup is gemaakt",
-"a backup plan named \"{}\" already exists": "er bestaat al een back-upplan met de naam \"{}\""
+"a backup plan named \"{}\" already exists": "er bestaat al een back-upplan met de naam \"{}\"",
+"Sent": "Verstuurd",
+"Checked": "Gecontroleerd",
+"Before that": "Daarvoor",
+"new": "nieuw",
+"changed": "gewijzigd",
+"{} files with new data so far, {} unchanged": "{} bestanden met nieuwe gegevens tot nu toe, {} ongewijzigd",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "Sluit een map of bestand uit door het te kiezen, of typ een naam of een bestandstype zoals *.psd om het overal uit te sluiten. Meerdere tegelijk: scheid ze met komma's of plak een lijst.",
+"Leave out a folder…": "Een map uitsluiten…",
+"Leave out a file…": "Een bestand uitsluiten…",
+"Paste rules": "Regels plakken",
+"Adds every line of the text you copied as a rule.": "Voegt elke regel van de gekopieerde tekst toe als regel.",
+"Copy rules": "Regels kopiëren",
+"Copies your rules, one per line, to paste into another backup or computer.": "Kopieert je regels, één per regel, om te plakken in een andere back-up of op een andere computer.",
+"Ready-made": "Kant-en-klaar"
 }

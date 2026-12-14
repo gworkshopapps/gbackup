@@ -97,6 +97,15 @@ check 'clean-up thins history as previewed' '[ $AFTER = $KEPT ] && [ $AFTER -lt 
 $G -q check hist --full >/dev/null; check 'backup verifies after clean-up' '[ $? = 0 ]'
 $G -q restore hist --to $T/histout >/dev/null; check 'newest restore intact after clean-up' '[ "$(cat $T/histout/a.txt)" = one ]'
 
+# A rule that names one exact folder or file leaves out only that one.
+mkdir -p "$T/exact/keep" "$T/exact/Old Stuff" "$T/exact/sub/Old Stuff"; echo a > $T/exact/keep/a.txt; echo b > "$T/exact/Old Stuff/b.txt"; echo c > "$T/exact/sub/Old Stuff/c.txt"; echo d > $T/exact/keep/private.key
+EX=$(cd $T/exact && pwd -P)
+$G plan add exact -s $T/exact --to $T/exactrepo >/dev/null
+$G -q plan filter exact --skip "$EX/Old Stuff" --skip "$EX/keep/private.key" >/dev/null
+$G -q backup exact >/dev/null; $G -q restore exact --to $T/exactout >/dev/null
+check 'a rule for one exact folder leaves out only that folder' '[ ! -e "$T/exactout/Old Stuff" ] && [ -f "$T/exactout/sub/Old Stuff/c.txt" ]'
+check 'a rule for one exact file leaves out only that file' '[ ! -e $T/exactout/keep/private.key ] && [ -f $T/exactout/keep/a.txt ]'
+
 # Recovery drive: a full copy that restores on another computer with nothing else.
 mkdir -p $T/usb
 $G -q recovery-drive docs $T/usb >/dev/null; check 'make a recovery drive' '[ $? = 0 ] && [ -f "$T/usb/GBackup Recovery/START HERE.html" ] && [ -f "$T/usb/GBackup Recovery/backup/config" ]'

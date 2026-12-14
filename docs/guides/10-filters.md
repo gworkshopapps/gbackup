@@ -40,13 +40,20 @@ Changes apply from the next backup. Files already backed up stay in the older po
 
 ## Your own
 
-In the same place, type a name and press **Add**:
+Your own rules are at the top of the same page.
+
+**One particular folder or file:** press **Leave out a folder…** or **Leave out a file…** and choose it. Only that one is left out, even if something else has the same name.
+
+**A name or a file type, wherever it is:** type it and press **Add**. To add several at once, separate them with commas.
 
 | You type | It leaves out |
 |---|---|
 | `Old Stuff` | any folder or file with that name |
 | `*.psd` or `.psd` | every file of that type |
 | `Projects/archive` | that folder inside any Projects folder |
+| `Old Stuff, *.psd, *.tmp` | all three |
+
+**Copying rules to another backup or computer:** press **Copy rules**. Your rules are copied one per line. In the other backup, press **Paste rules**. You can also keep the list in a text file, or paste a list someone sent you.
 
 ## From the command line
 

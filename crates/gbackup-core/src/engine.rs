@@ -217,6 +217,9 @@ fn backup_once(
     let repo = open(config_dir, location, options, password, sink)?
         .to_indexed_ids()
         .map_err(engine_err)?;
+    // So the front end can show which file is being handled.
+    crate::activity::listen();
+    crate::activity::clear();
 
     let sources: Vec<String> = plan
         .sources

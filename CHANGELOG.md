@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1
+
+- Fixed: in 0.5.0 the large page titles (a backup's name, "Welcome to GBackup") were blank.
+- While a backup runs, the app shows the file it has just sent or checked, the ones before it, and how many files had new data. The command line shows the file name on its progress line.
+- Leaving things out is easier: **Leave out a folder…** and **Leave out a file…** choose one exact item, **Paste rules** adds a copied list, **Copy rules** copies yours for another backup or computer, and several rules can be typed at once with commas. Your own rules are now at the top of the page.
+
 ## 0.5.0
 
 - Thirteen languages: English, Español, Deutsch, Français, Italiano, Português, Nederlands, Polski, Türkçe, 日本語, 中文, 한국어 and Tiếng Việt. The app starts in your computer's language; change it under Settings. The command line and the guides are in English.

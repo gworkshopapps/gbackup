@@ -19,6 +19,9 @@ pub enum Event {
     Warning { message: String },
     /// Plain-language status line.
     Info { message: String },
+    /// The file the backup has just dealt with, and what it found.
+    /// `sent_files` and `unchanged_files` count every file so far in this run.
+    File { path: String, state: crate::activity::FileState, sent_files: u64, unchanged_files: u64 },
 }
 
 pub trait EventSink: Send + Sync + 'static {
@@ -93,6 +96,10 @@ impl Bar {
             total: (total != u64::MAX).then_some(total),
             bytes: self.bytes,
         });
+        if let Some((path, state)) = crate::activity::take() {
+            let (sent_files, unchanged_files) = crate::activity::counts();
+            self.sink.emit(Event::File { path, state, sent_files, unchanged_files });
+        }
     }
 }
 

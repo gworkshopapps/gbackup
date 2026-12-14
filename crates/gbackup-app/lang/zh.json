@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "备份的目标位置没有连接，所以没有可复制的内容",
 "this backup has no points in time yet; run a backup first": "这个备份还没有时间点，请先运行一次备份",
 "that folder holds a backup, but not one made by GBackup": "那个文件夹里有备份，但不是由 GBackup 制作的",
-"a backup plan named \"{}\" already exists": "已经有一个名为“{}”的备份计划"
+"a backup plan named \"{}\" already exists": "已经有一个名为“{}”的备份计划",
+"Sent": "已发送",
+"Checked": "已检查",
+"Before that": "此前",
+"new": "新",
+"changed": "已更改",
+"{} files with new data so far, {} unchanged": "目前有新数据的文件 {} 个，未更改 {} 个",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "选择一个文件夹或文件即可将其排除，也可以输入名称或像 *.psd 这样的文件类型，在所有位置排除。一次添加多个：用逗号分隔，或粘贴一份列表。",
+"Leave out a folder…": "排除文件夹…",
+"Leave out a file…": "排除文件…",
+"Paste rules": "粘贴规则",
+"Adds every line of the text you copied as a rule.": "将你复制的文本中的每一行添加为一条规则。",
+"Copy rules": "复制规则",
+"Copies your rules, one per line, to paste into another backup or computer.": "按每行一条复制你的规则，可粘贴到另一个备份或另一台电脑中。",
+"Ready-made": "预设"
 }

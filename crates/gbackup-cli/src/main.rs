@@ -276,6 +276,8 @@ struct Ui {
     json: bool,
     quiet: bool,
     bar: Mutex<Option<ProgressBar>>,
+    /// True once file names are being shown in the progress line.
+    naming: std::sync::atomic::AtomicBool,
 }
 
 impl Ui {
@@ -288,20 +290,33 @@ impl Ui {
     }
 }
 
+/// A file's name, cut to fit the progress line.
+fn short_name(path: &str, width: usize) -> String {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    if name.chars().count() <= width {
+        return name.to_string();
+    }
+    let tail: String = name.chars().rev().take(width - 1).collect::<Vec<_>>().into_iter().rev().collect();
+    format!("…{tail}")
+}
+
 impl EventSink for Ui {
     fn emit(&self, event: Event) {
         if self.quiet {
             return;
         }
         if self.json {
-            if !matches!(event, Event::Progress { .. }) {
+            if !matches!(event, Event::Progress { .. } | Event::File { .. }) {
                 eprintln!("{}", serde_json::to_string(&event).unwrap_or_default());
             }
             return;
         }
         let tty = std::io::stderr().is_terminal();
         match event {
-            Event::Step { .. } => self.clear(),
+            Event::Step { .. } => {
+                self.naming.store(false, std::sync::atomic::Ordering::Relaxed);
+                self.clear()
+            }
             Event::Progress { title, done, total, bytes } => {
                 if !tty {
                     return;
@@ -326,8 +341,22 @@ impl EventSink for Ui {
                     }
                     _ => {}
                 }
-                bar.set_message(title);
+                // Once file names arrive they are the message; keep the title until then.
+                if bar.message().is_empty() || !self.naming.load(std::sync::atomic::Ordering::Relaxed) {
+                    bar.set_message(title);
+                }
                 bar.set_position(done);
+            }
+            Event::File { path, .. } => {
+                if !tty {
+                    return;
+                }
+                if let Ok(guard) = self.bar.lock() {
+                    if let Some(bar) = guard.as_ref() {
+                        self.naming.store(true, std::sync::atomic::Ordering::Relaxed);
+                        bar.set_message(short_name(&path, 28));
+                    }
+                }
             }
             Event::Retrying { attempt, max_attempts, wait_secs, reason } => {
                 self.clear();
@@ -352,7 +381,7 @@ fn run(cli: &Cli) -> Result<()> {
         return mcp::serve();
     }
     let mut config = Config::load()?;
-    let ui = Arc::new(Ui { json: cli.json, quiet: cli.quiet, bar: Mutex::new(None) });
+    let ui = Arc::new(Ui { json: cli.json, quiet: cli.quiet, bar: Mutex::new(None), naming: std::sync::atomic::AtomicBool::new(false) });
     let sink: Arc<dyn EventSink> = ui.clone();
     let out = |v: serde_json::Value| println!("{}", serde_json::to_string_pretty(&v).unwrap_or_default());
 

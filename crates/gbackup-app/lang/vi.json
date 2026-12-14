@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "nơi lưu bản sao lưu chưa được kết nối nên không có gì để chép",
 "this backup has no points in time yet; run a backup first": "bản sao lưu này chưa có điểm thời gian nào; hãy sao lưu trước",
 "that folder holds a backup, but not one made by GBackup": "thư mục đó có một bản sao lưu, nhưng không phải do GBackup tạo",
-"a backup plan named \"{}\" already exists": "đã có kế hoạch sao lưu tên \"{}\""
+"a backup plan named \"{}\" already exists": "đã có kế hoạch sao lưu tên \"{}\"",
+"Sent": "Đã gửi",
+"Checked": "Đã kiểm tra",
+"Before that": "Trước đó",
+"new": "mới",
+"changed": "đã thay đổi",
+"{} files with new data so far, {} unchanged": "{} tệp có dữ liệu mới cho đến nay, {} không đổi",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "Loại trừ một thư mục hoặc tệp bằng cách chọn nó, hoặc nhập một tên hay một loại tệp như *.psd để loại trừ ở mọi nơi. Nhiều mục cùng lúc: ngăn cách bằng dấu phẩy hoặc dán một danh sách.",
+"Leave out a folder…": "Loại trừ một thư mục…",
+"Leave out a file…": "Loại trừ một tệp…",
+"Paste rules": "Dán quy tắc",
+"Adds every line of the text you copied as a rule.": "Thêm từng dòng của văn bản bạn đã sao chép thành một quy tắc.",
+"Copy rules": "Sao chép quy tắc",
+"Copies your rules, one per line, to paste into another backup or computer.": "Sao chép các quy tắc của bạn, mỗi dòng một quy tắc, để dán vào một bản sao lưu hoặc máy tính khác.",
+"Ready-made": "Có sẵn"
 }

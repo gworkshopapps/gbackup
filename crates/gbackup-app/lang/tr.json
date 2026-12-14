@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "yedekleme hedefi bağlı değil, bu yüzden kopyalanacak bir şey yok",
 "this backup has no points in time yet; run a backup first": "bu yedekte henüz zaman noktası yok; önce bir yedekleme yapın",
 "that folder holds a backup, but not one made by GBackup": "o klasörde bir yedek var, ama GBackup tarafından yapılmamış",
-"a backup plan named \"{}\" already exists": "\"{}\" adlı bir yedekleme planı zaten var"
+"a backup plan named \"{}\" already exists": "\"{}\" adlı bir yedekleme planı zaten var",
+"Sent": "Gönderildi",
+"Checked": "Kontrol edildi",
+"Before that": "Bundan önce",
+"new": "yeni",
+"changed": "değişti",
+"{} files with new data so far, {} unchanged": "Şimdiye kadar yeni veri içeren {} dosya, değişmeyen {} dosya",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "Bir klasörü veya dosyayı seçerek dışarıda bırakın ya da her yerde dışarıda bırakmak için bir ad veya *.psd gibi bir dosya türü yazın. Birkaçını birden: virgülle ayırın ya da bir liste yapıştırın.",
+"Leave out a folder…": "Bir klasörü dışarıda bırak…",
+"Leave out a file…": "Bir dosyayı dışarıda bırak…",
+"Paste rules": "Kuralları yapıştır",
+"Adds every line of the text you copied as a rule.": "Kopyaladığınız metnin her satırını bir kural olarak ekler.",
+"Copy rules": "Kuralları kopyala",
+"Copies your rules, one per line, to paste into another backup or computer.": "Kurallarınızı, her satırda bir tane olacak şekilde kopyalar; başka bir yedeğe veya bilgisayara yapıştırabilirsiniz.",
+"Ready-made": "Hazır"
 }

@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "バックアップの保存先が接続されていないため、コピーするものがありません",
 "this backup has no points in time yet; run a backup first": "このバックアップにはまだ復元ポイントがありません。先にバックアップを実行してください",
 "that folder holds a backup, but not one made by GBackup": "そのフォルダーにはバックアップがありますが、GBackupで作成されたものではありません",
-"a backup plan named \"{}\" already exists": "「{}」というバックアッププランはすでにあります"
+"a backup plan named \"{}\" already exists": "「{}」というバックアッププランはすでにあります",
+"Sent": "送信済み",
+"Checked": "確認済み",
+"Before that": "その前",
+"new": "新規",
+"changed": "変更",
+"{} files with new data so far, {} unchanged": "これまでに新しいデータがあるファイル{}件、変更なし{}件",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "フォルダーやファイルを選んで除外できます。名前や *.psd のようなファイルの種類を入力すると、どこにあっても除外されます。複数まとめて入力するときは、カンマで区切るか、リストを貼り付けてください。",
+"Leave out a folder…": "フォルダーを除外…",
+"Leave out a file…": "ファイルを除外…",
+"Paste rules": "ルールを貼り付け",
+"Adds every line of the text you copied as a rule.": "コピーしたテキストの各行をルールとして追加します。",
+"Copy rules": "ルールをコピー",
+"Copies your rules, one per line, to paste into another backup or computer.": "ルールを1行に1つずつコピーします。別のバックアップや別のコンピューターに貼り付けられます。",
+"Ready-made": "あらかじめ用意されたもの"
 }

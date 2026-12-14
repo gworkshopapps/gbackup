@@ -72,7 +72,7 @@ impl EventSink for Tee {
             )),
             Event::Warning { message } => write(&format!("[{}] warning: {message}", self.plan)),
             Event::Info { message } => write(&format!("[{}] {message}", self.plan)),
-            Event::Progress { .. } => {}
+            Event::Progress { .. } | Event::File { .. } => {}
         }
         self.inner.emit(event);
     }

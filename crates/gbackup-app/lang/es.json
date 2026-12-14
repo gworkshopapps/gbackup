@@ -318,5 +318,19 @@
 "the backup destination is not connected, so there is nothing to copy from": "El destino de la copia de seguridad no está conectado, así que no hay nada que copiar",
 "this backup has no points in time yet; run a backup first": "Esta copia de seguridad aún no tiene puntos en el tiempo; haz primero una copia",
 "that folder holds a backup, but not one made by GBackup": "Esa carpeta contiene una copia de seguridad, pero no creada por GBackup",
-"a backup plan named \"{}\" already exists": "Ya existe una copia de seguridad llamada \"{}\""
+"a backup plan named \"{}\" already exists": "Ya existe una copia de seguridad llamada \"{}\"",
+"Sent": "Enviado",
+"Checked": "Revisado",
+"Before that": "Antes de eso",
+"new": "nuevo",
+"changed": "modificado",
+"{} files with new data so far, {} unchanged": "{} archivos con datos nuevos hasta ahora, {} sin cambios",
+"Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.": "Excluye una carpeta o un archivo eligiéndolo, o escribe un nombre o un tipo de archivo como *.psd para excluirlo en todas partes. Varios a la vez: sepáralos con comas o pega una lista.",
+"Leave out a folder…": "Excluir una carpeta…",
+"Leave out a file…": "Excluir un archivo…",
+"Paste rules": "Pegar reglas",
+"Adds every line of the text you copied as a rule.": "Añade como regla cada línea del texto que copiaste.",
+"Copy rules": "Copiar reglas",
+"Copies your rules, one per line, to paste into another backup or computer.": "Copia tus reglas, una por línea, para pegarlas en otra copia de seguridad u otro ordenador.",
+"Ready-made": "Predefinidos"
 }

@@ -4,6 +4,7 @@
 //! repository made here can also be read with stock `restic`.
 
 // "Prove all things; hold fast that which is good." 1 Thessalonians 5:21 (KJV)
+pub mod activity;
 pub mod config;
 pub mod engine;
 pub mod error;
