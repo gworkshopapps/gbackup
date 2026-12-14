@@ -46,3 +46,19 @@ else
   codesign --force --deep -s - "$APP"
 fi
 echo "$APP"
+
+# --dmg: also build dist/GBackup-<version>-macOS.dmg, signed; --notarize submits it to Apple and staples.
+if [[ " $* " == *" --dmg "* ]]; then
+  DMG="dist/GBackup-$VERSION-macOS.dmg"
+  STAGE=$(mktemp -d)
+  cp -R "$APP" "$STAGE/"
+  ln -s /Applications "$STAGE/Applications"
+  rm -f "$DMG"
+  hdiutil create -quiet -volname "GBackup" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+  [[ -n "$SIGN_ID" ]] && codesign --force --timestamp -s "$SIGN_ID" "$DMG"
+  if [[ " $* " == *" --notarize "* ]]; then
+    xcrun notarytool submit "$DMG" --keychain-profile "${NOTARY_PROFILE:-phosphor-notary}" --wait
+    xcrun stapler staple "$DMG"
+  fi
+  echo "$DMG"
+fi

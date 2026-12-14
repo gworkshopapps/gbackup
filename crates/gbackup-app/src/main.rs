@@ -892,9 +892,6 @@ impl App {
                             }
                         }
                     }
-                    if chosen != Schedule::Off {
-                        ui.label(RichText::new("Starts by itself when the destination is connected.").color(DIM).small());
-                    }
                 });
                 ui.end_row();
                 row(ui, "Build files", if plan.skip_build_files {
@@ -1165,30 +1162,61 @@ fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: Optio
     });
 }
 
+/// A lit blue dot with a soft haze, used to mark "now" on the gauge and the graph.
+fn glow_dot(painter: &egui::Painter, at: egui::Pos2, radius: f32) {
+    for (scale, alpha) in [(3.2, 0.07), (2.4, 0.12), (1.7, 0.22)] {
+        painter.circle_filled(at, radius * scale, ACCENT.gamma_multiply(alpha));
+    }
+    painter.circle_filled(at, radius, ACCENT);
+    painter.circle_filled(at, radius * 0.45, Color32::from_rgb(214, 240, 255));
+}
+
 /// Ring gauge with the percentage in the middle (or a sweeping arc while the size is unknown).
 fn gauge(ui: &mut egui::Ui, fraction: Option<f32>, size: f32) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
     let painter = ui.painter();
-    let (c, r) = (rect.center(), size / 2.0 - 9.0);
-    painter.circle_stroke(c, r, egui::Stroke::new(10.0, Color32::from_rgb(40, 46, 58)));
-    let arc = |from: f32, to: f32, stroke: egui::Stroke| {
-        let n = (((to - from).abs() * 40.0) as usize).max(2);
-        let pts: Vec<egui::Pos2> = (0..=n)
-            .map(|i| {
-                let a = from + (to - from) * i as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
-                c + egui::vec2(a.cos(), a.sin()) * r
-            })
-            .collect();
-        painter.add(egui::Shape::line(pts, stroke));
+    // The track is a wide dark channel; the progress line is narrower and
+    // sits inside it, with rounded ends, so it never spills past the ring.
+    const TRACK: f32 = 14.0;
+    const LINE: f32 = 7.0;
+    let (c, r) = (rect.center(), size / 2.0 - 12.0);
+    let point = |angle: f32| {
+        let a = angle - std::f32::consts::FRAC_PI_2;
+        c + egui::vec2(a.cos(), a.sin()) * r
+    };
+    // Both rings are built as filled bands between an inner and an outer
+    // radius, measured from the same centre line. Stroked lines are not used
+    // here: a stroke can sit to one side of its path, which left the progress
+    // line off-centre in the track.
+    let band = |from: f32, to: f32, width: f32, color: Color32| {
+        let n = (((to - from).abs() * 60.0) as usize).max(2);
+        let mut mesh = egui::Mesh::default();
+        for i in 0..=n {
+            let a = from + (to - from) * i as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
+            let dir = egui::vec2(a.cos(), a.sin());
+            mesh.colored_vertex(c + dir * (r - width / 2.0), color);
+            mesh.colored_vertex(c + dir * (r + width / 2.0), color);
+            if i > 0 {
+                let k = (i as u32) * 2;
+                mesh.add_triangle(k - 2, k - 1, k);
+                mesh.add_triangle(k - 1, k, k + 1);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    };
+    band(0.0, std::f32::consts::TAU, TRACK, Color32::from_rgb(43, 49, 63));
+    let arc = |from: f32, to: f32| {
+        band(from, to, LINE, ACCENT);
+        // Rounded ends.
+        painter.circle_filled(point(from), LINE / 2.0, ACCENT);
+        painter.circle_filled(point(to), LINE / 2.0, ACCENT);
     };
     let tau = std::f32::consts::TAU;
     match fraction {
         Some(f) => {
             if f > 0.0 {
-                arc(0.0, tau * f, egui::Stroke::new(16.0, ACCENT.gamma_multiply(0.22)));
-                arc(0.0, tau * f, egui::Stroke::new(10.0, ACCENT));
-                let a = tau * f - std::f32::consts::FRAC_PI_2;
-                painter.circle_filled(c + egui::vec2(a.cos(), a.sin()) * r, 7.0, Color32::WHITE);
+                arc(0.0, tau * f);
+                glow_dot(painter, point(tau * f), 5.0);
             }
             painter.text(
                 c + egui::vec2(0.0, -4.0),
@@ -1201,7 +1229,7 @@ fn gauge(ui: &mut egui::Ui, fraction: Option<f32>, size: f32) {
         }
         None => {
             let t = ui.input(|i| i.time) as f32 * 2.4;
-            arc(t, t + 1.5, egui::Stroke::new(10.0, ACCENT));
+            arc(t, t + 1.5);
             painter.text(c, egui::Align2::CENTER_CENTER, "working", egui::FontId::proportional(14.0), DIM);
         }
     }
@@ -1225,7 +1253,7 @@ fn sparkline(ui: &mut egui::Ui, values: &[f32], height: f32) {
     let pts: Vec<egui::Pos2> = values
         .iter()
         .enumerate()
-        .map(|(i, v)| egui::pos2(rect.left() + rect.width() * i as f32 / (n - 1) as f32, rect.bottom() - 3.0 - (rect.height() - 8.0) * (v / max)))
+        .map(|(i, v)| egui::pos2(rect.left() + (rect.width() - 10.0) * i as f32 / (n - 1) as f32, rect.bottom() - 3.0 - (rect.height() - 8.0) * (v / max)))
         .collect();
     for w in pts.windows(2) {
         painter.add(egui::Shape::convex_polygon(
@@ -1236,7 +1264,7 @@ fn sparkline(ui: &mut egui::Ui, values: &[f32], height: f32) {
     }
     painter.add(egui::Shape::line(pts.clone(), egui::Stroke::new(2.0, ACCENT)));
     if let Some(last) = pts.last() {
-        painter.circle_filled(*last, 4.0, Color32::WHITE);
+        glow_dot(painter, *last, 3.5);
     }
 }
 
