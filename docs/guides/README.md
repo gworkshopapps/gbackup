@@ -12,10 +12,12 @@ New to backups? Start with the first guide. Each one is short and assumes no exp
 | [A recovery drive, and a new computer](12-recovery-drive.md) | You want to be ready for a lost or dead computer, or you are moving to a new one |
 | [Fast restore](06-fast-restore.md) | You want restores without downloading |
 | [Automatic backups](07-automatic.md) | You want it to run by itself |
+| [Pause, stop and quit](14-pause-stop.md) | You want to hold a backup, end it, or quit while one runs |
 | [What gets left out](10-filters.md) | You want to skip apps, caches, videos or your own folders |
 | [How much history is kept](09-history.md) | You wonder why old versions disappear, or the backup is getting big |
 | [Command line](08-command-line.md) | You script things |
 | [Using GBackup with an AI assistant](11-ai-assistants.md) | You want an assistant to check, set up or restore backups with you |
+| [Keeping GBackup up to date](15-updates.md) | You wonder how new versions arrive |
 | [Problem reports and your privacy](13-problem-reports.md) | You want to know what GBackup sends to its makers, and how to turn it off |
 
 ## The three things to decide

@@ -64,6 +64,15 @@ export GBACKUP_NO_KEYCHAIN=1
 
 `gbackup run-due` is the one command an agent or scheduler needs to call regularly: it runs what is due and reports, per plan, `backed_up`, `not_due`, `held` (with the reason) or `failed`.
 
+## Updating
+
+```sh
+gbackup update --check   # is there a newer version?
+gbackup update           # install it over this one
+```
+
+See [Keeping GBackup up to date](15-updates.md).
+
 ## Safe by design for automation
 
 - Old points in time are removed only by the history rule you chose for the backup (`gbackup plan keep`), after a backup or with `gbackup cleanup`. `gbackup cleanup --preview` shows what a rule would remove without removing anything. A backup that could not read some files, or that suddenly holds far fewer files than the last one, removes nothing.

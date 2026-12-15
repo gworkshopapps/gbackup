@@ -22,7 +22,7 @@ If your desktop has no system tray, GBackup opens its window instead, so it is n
 
 ## Keep GBackup running
 
-Closing the window does not quit GBackup. It stays in the menu bar (Mac) or system tray (Windows and Linux) and runs backups on schedule. Use **Quit GBackup** from that icon to stop it completely.
+Closing the window does not quit GBackup. It stays in the menu bar (Mac) or system tray (Windows and Linux) and runs backups on schedule. Use **Quit GBackup** from that icon to stop it completely. The icon's menu also shows how a running backup is getting on, with Pause and Stop.
 
 If you would rather not see the icon, untick "Show in the menu bar" in **Settings**. Open the app again from your Applications folder when you want the window back.
 
@@ -33,6 +33,7 @@ GBackup does not interrupt you about things that will sort themselves out. It sh
 | You see | What it means |
 |---|---|
 | Waiting for the backup destination to be connected | The drive is unplugged or the network share is not connected. It starts as soon as it is. |
+| Stopped by you | You pressed Stop on this backup. It starts again once you press **Back Up Now**. See [Pause, stop and quit](14-pause-stop.md). |
 | Holding off while the battery is low | On battery below 30%. It starts when you plug in. You can turn this off in **Settings**. |
 
 After a failed attempt it waits 15 minutes before trying again.

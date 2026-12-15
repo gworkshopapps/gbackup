@@ -56,4 +56,4 @@ Leave the box unticked and the backed-up files stay where they are. You can brin
 
 ## Updates
 
-GBackup looks for a new version each time it opens. When there is one, an **Update to version…** button appears above Settings and opens the download page. The check asks GitHub for the latest version number and sends nothing about you, your computer or your backups. To switch it off: **Settings**, then **Updates**.
+GBackup keeps itself up to date: it looks for a new version each time it opens, installs it in the background, and shows **Restart to update** above Settings. See [Keeping GBackup up to date](15-updates.md).
