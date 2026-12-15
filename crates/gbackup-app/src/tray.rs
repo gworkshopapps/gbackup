@@ -47,6 +47,23 @@ pub(crate) fn tray_menu(open: &str, quit: &str) -> tray_icon::menu::Menu {
     menu
 }
 
+/// The percentage beside the menu bar icon, in small even-width digits so it
+/// sits quietly next to the clock and does not shift as the numbers change.
+#[cfg(target_os = "macos")]
+fn small_menu_bar_text(tray: &tray_icon::TrayIcon) {
+    use objc2::runtime::AnyObject;
+    use objc2::{class, msg_send};
+    let Some(item) = tray.ns_status_item() else { return };
+    unsafe {
+        let button: *mut AnyObject = msg_send![&*item, button];
+        if button.is_null() {
+            return;
+        }
+        let font: *mut AnyObject = msg_send![class!(NSFont), monospacedDigitSystemFontOfSize: 10.0f64, weight: 0.0f64];
+        let _: () = msg_send![button, setFont: font];
+    }
+}
+
 impl Tray {
     #[cfg(not(target_os = "linux"))]
     pub(crate) fn show(rgba: Vec<u8>, size: u32, open: String, quit: String) -> Result<Self, String> {
@@ -144,7 +161,11 @@ impl Tray {
     pub(crate) fn set_title(&self, title: Option<&str>) {
         match self {
             #[cfg(not(target_os = "linux"))]
-            Tray::Native(t) => t.set_title(title),
+            Tray::Native(t) => {
+                t.set_title(title);
+                #[cfg(target_os = "macos")]
+                small_menu_bar_text(t);
+            }
             #[cfg(target_os = "linux")]
             Tray::Gtk(tx) => {
                 let _ = tx.send(TrayMsg::Title(title.map(str::to_string)));

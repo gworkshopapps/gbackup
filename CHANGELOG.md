@@ -4,6 +4,7 @@
 
 - **Pause, Resume and Stop.** A running backup can now be paused and carried on from the same place, or stopped outright. The buttons sit at the top of the backup's page, where Back Up Now is, and beside each backup in the list, so they are one click away from anywhere in the app. Stopping loses nothing that was already sent: the next backup picks up from there. A backup you stopped is left alone by the schedule until you press Back Up Now. Verifying and restoring can be paused and stopped the same way.
 - **Start from the list.** Each backup in the list has its own start button.
+- On macOS the percentage in the menu bar is smaller, in even-width digits, so it sits quietly beside the clock.
 - Renaming a backup while it runs now says plainly that it can be renamed once the run has finished or been stopped.
 - Inside: the app's code is now split into parts (theme, widgets, job controls, one file per screen) so new features reuse what is there.
 
