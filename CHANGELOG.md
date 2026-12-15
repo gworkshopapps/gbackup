@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.7.4
+## 0.7.5
 
-An important fix for 0.7.3 on macOS. Please update.
-- A network share that is connected but slow to answer (a storage box busy with a large backup) could be taken for a dropped one, and 0.7.3 then disconnected it to connect it afresh, cutting off the backup that was writing to it. No backed-up data was harmed, and the backup carries on from where it stopped, but it should never have happened. A connected share is now never touched: only a connection whose machine has stopped answering altogether, asked three times, is cleared away.
+An important fix for 0.7.3 on macOS. Please update. (0.7.4 was not released.)
+- A network share that is connected but slow to answer (a storage box busy with a large backup) could be taken for a dropped one, and 0.7.3 then disconnected it to connect it afresh, cutting off the backup that was writing to it. No backed-up data was harmed, and the backup carries on from where it stopped, but it should never have happened. A connected share is now never touched while it still answers, however slowly: only a connection that has itself gone silent, to a machine that no longer answers, is cleared away.
+- The cause on many Macs: macOS did not let GBackup reach devices on the local network, and never asked, so a healthy storage box at home looked as if it had gone. GBackup now asks for that permission. If you said no, turn it on under System Settings > Privacy & Security > Local Network.
 - While a backup is running, nothing else tries to reconnect its share.
 - A second connection that lands beside the first (shown as "Backups-1" in Finder) is taken away again.
 

@@ -34,6 +34,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>GBackup reaches the storage box on your network to keep your backup connected.</string>
 </dict></plist>
 PLIST
 # Sign with a stable identity when one is available, so macOS remembers

@@ -117,6 +117,20 @@ fn gone(address: &str) -> bool {
     true
 }
 
+/// True when the connected share itself still answers: a look at its top
+/// folder, given twenty seconds. A share whose machine has gone hangs here;
+/// one that is only busy answers in the end. This is the word that counts,
+/// because the operating system may keep a program from knocking on the
+/// local network at all, and the knock then says "gone" for a healthy box.
+fn alive(mount_point: &str) -> bool {
+    let (tell, hear) = std::sync::mpsc::channel();
+    let place = std::path::PathBuf::from(mount_point);
+    std::thread::spawn(move || {
+        let _ = tell.send(std::fs::read_dir(&place).is_ok());
+    });
+    hear.recv_timeout(Duration::from_secs(20)).unwrap_or(false)
+}
+
 static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Forget when the last attempt was, so the next `reconnect` tries at once
@@ -150,7 +164,7 @@ pub fn reconnect_any(addresses: &[String], folder: Option<&Path>, connected: &dy
         *last = Some(Instant::now());
     }
     if let Some((old, mount_point)) = folder.and_then(mounted_under) {
-        if !gone(&old) {
+        if !gone(&old) || alive(&mount_point) {
             // Connected, only slow. Leave it be.
             return false;
         }
@@ -161,6 +175,9 @@ pub fn reconnect_any(addresses: &[String], folder: Option<&Path>, connected: &dy
         let _ = std::process::Command::new("umount").args(["-f", &mount_point]).output();
     }
     let answering: Vec<&String> = addresses.iter().filter(|a| reachable(a)).collect();
+    if answering.is_empty() {
+        crate::logfile::write("the share is not connected, and none of its addresses answers");
+    }
     let mut tried = false;
     for address in answering {
         let before = mounts();
