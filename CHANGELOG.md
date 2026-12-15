@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.7
+
+- **A menu bar: File, Edit, View and Help.** New backup, open an existing backup, Back Up Now, Pause or resume, Stop, Settings, the log, the guides and the rest are now in the menus, with the usual keys on macOS (Command-N, Command-O, Command-B, Command-comma). On Windows and Linux the bar sits at the top of the window.
+- A backup you stopped now stays stopped after GBackup is closed and reopened, until you press Back Up Now.
+- On macOS the GBackup mark in the menu bar is a little smaller, to match its neighbours.
+- **Stop answers at once.** On a slow or dropped connection the engine can take a while to let go of what it was writing, and 0.7.6 showed nothing but a job that looked stuck. The backup now says Stopped straight away, tells you it is letting go of the destination, and no longer keeps you from quitting.
+
 ## 0.7.6
 
 - **Pause, Resume and Stop.** A running backup can now be paused and carried on from the same place, or stopped outright. The buttons sit at the top of the backup's page, where Back Up Now is, and beside each backup in the list, so they are one click away from anywhere in the app. Stopping loses nothing that was already sent: the next backup picks up from there. A backup you stopped is left alone by the schedule until you press Back Up Now. Verifying and restoring can be paused and stopped the same way.

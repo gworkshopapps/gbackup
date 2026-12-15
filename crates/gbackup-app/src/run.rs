@@ -120,6 +120,16 @@ impl EventSink for Sink {
 
 /// The live view of a running backup, restore or verify.
 pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
+    // Told to stop: say so at once, whatever the engine is still finishing.
+    if gbackup_core::control::stopping() {
+        ui.horizontal(|ui| {
+            ui.add(egui::Spinner::new().size(16.0));
+            ui.label(RichText::new(ic(icon::STOP, "Stopped")).strong());
+        });
+        ui.label(RichText::new(tr("Nothing already sent is lost, and the next backup picks up from here.")).color(DIM));
+        ui.label(RichText::new(tr("Letting go of the destination. On a slow connection this can take a moment. You can quit GBackup meanwhile.")).color(DIM));
+        return;
+    }
     let frac = run.fraction();
     ui.horizontal(|ui| {
         gauge(ui, frac, 150.0);

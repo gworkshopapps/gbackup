@@ -12,6 +12,8 @@ pub(crate) enum JobState {
     /// Running. `can_stop` is false for jobs that must be left to finish.
     Running { can_stop: bool },
     Paused { can_stop: bool },
+    /// Told to stop, and letting go of what it was writing.
+    Stopping,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,7 +57,7 @@ impl JobState {
     pub(crate) fn actions(self) -> Vec<JobAct> {
         match self {
             JobState::Idle { can_start: true } => vec![JobAct::Start],
-            JobState::Idle { can_start: false } => vec![],
+            JobState::Idle { can_start: false } | JobState::Stopping => vec![],
             JobState::Running { can_stop } => [Some(JobAct::Pause), can_stop.then_some(JobAct::Stop)].into_iter().flatten().collect(),
             JobState::Paused { can_stop } => [Some(JobAct::Resume), can_stop.then_some(JobAct::Stop)].into_iter().flatten().collect(),
         }
@@ -115,8 +117,9 @@ impl App {
     pub(crate) fn job_state(&self, plan: &str) -> JobState {
         let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none()).map(|r| (r.plan == plan, r.kind)));
         match running {
+            Some((true, _)) if control::stopping() => JobState::Stopping,
             Some((true, kind)) if control::paused() => JobState::Paused { can_stop: stoppable(kind) },
-            Some((true, kind)) => JobState::Running { can_stop: stoppable(kind) && !control::stopping() },
+            Some((true, kind)) => JobState::Running { can_stop: stoppable(kind) },
             Some((false, _)) => JobState::Idle { can_start: false },
             None => JobState::Idle { can_start: true },
         }
@@ -128,9 +131,8 @@ impl App {
             JobAct::Pause => control::pause(),
             JobAct::Resume => control::resume(),
             JobAct::Stop => {
-                // Stopped by hand stays stopped: the schedule leaves this
-                // backup alone until the person starts it again.
-                self.stopped_by_hand.insert(plan.name.clone());
+                // The engine records that it was stopped by hand, so the
+                // schedule leaves it alone until the person starts it again.
                 control::stop();
             }
         }

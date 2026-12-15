@@ -342,6 +342,9 @@ impl eframe::App for App {
             }
         }
 
+        #[cfg(not(target_os = "macos"))]
+        self.menu_bar_ui(ui, &ctx);
+
         egui::Panel::left("plans")
             .exact_size(230.0)
             .resizable(false)

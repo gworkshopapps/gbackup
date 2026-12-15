@@ -151,6 +151,8 @@ pub enum Hold {
     DestinationUnavailable,
     /// Running on battery and it is getting low.
     LowBattery { percent: u8 },
+    /// The person stopped it, and has not started it again.
+    StoppedByPerson,
 }
 
 impl Hold {
@@ -159,6 +161,7 @@ impl Hold {
             Hold::DestinationUnavailable => {
                 "Waiting for the backup destination to be connected. It will start by itself.".into()
             }
+            Hold::StoppedByPerson => "Stopped by you. Automatic backups start again once you press Back Up Now.".into(),
             Hold::LowBattery { percent } => {
                 format!("Holding off while the battery is low ({percent}%). It will start when plugged in.")
             }
@@ -194,6 +197,10 @@ pub fn on_battery_percent() -> Option<u8> {
 pub const LOW_BATTERY_PERCENT: u8 = 30;
 
 pub fn hold_reason(config: &Config, plan: &Plan) -> Option<Hold> {
+    // Stopped by hand stays stopped: nothing is looked at or reconnected for it.
+    if config.state(&plan.name).stopped_by_person {
+        return Some(Hold::StoppedByPerson);
+    }
     if !crate::engine::destination_available(plan) {
         // A backup of this plan running in another window or command owns
         // its destination, and does its own waiting and reconnecting: a share

@@ -219,6 +219,10 @@ pub struct PlanState {
     /// network, drive unplugged). It carries on as soon as it is back.
     #[serde(default)]
     pub waiting_for_destination: bool,
+    /// The person stopped this backup. The schedule leaves it alone, across
+    /// restarts too, until they start it again themselves.
+    #[serde(default)]
+    pub stopped_by_person: bool,
 }
 
 /// App-wide preferences.

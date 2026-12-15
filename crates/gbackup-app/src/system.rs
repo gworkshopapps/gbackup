@@ -4,6 +4,16 @@ pub(crate) const DONATE_URL: &str = "https://gbackupapp.com/donate/";
 pub(crate) const SUPPORT_URL: &str = "https://gworkshop.app/support/";
 
 /// Open a file or folder in the system's own viewer.
+/// Open the plain-text log in whatever the system reads text with.
+pub(crate) fn open_log() {
+    if let Some(path) = gbackup_core::logfile::path() {
+        if !path.exists() {
+            gbackup_core::logfile::write("log opened");
+        }
+        open_in_system(&path);
+    }
+}
+
 pub(crate) fn open_in_system(path: &std::path::Path) {
     let program = if cfg!(target_os = "macos") {
         "open"

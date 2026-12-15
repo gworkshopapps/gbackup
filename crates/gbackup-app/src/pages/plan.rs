@@ -22,7 +22,7 @@ impl App {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Start, or Pause and Stop while it runs: always in the same place.
                 let job = self.job_state(&plan.name);
-                if job == (JobState::Idle { can_start: false }) {
+                if matches!(job, JobState::Idle { can_start: false } | JobState::Stopping) {
                     primary(ui, &ic(icon::PLAY, "Back Up Now"), false);
                 } else if let Some(act) = job_buttons(ui, job) {
                     self.job_act(ctx, &plan, act);
@@ -112,9 +112,6 @@ impl App {
                     Some(Err(msg)) if msg == STOPPED => {
                         ui.label(RichText::new(ic(icon::STOP, "Stopped")).strong());
                         ui.label(RichText::new(tr("Nothing already sent is lost, and the next backup picks up from here.")).color(DIM));
-                        if plan.schedule != Schedule::Off {
-                            ui.label(RichText::new(tr("Automatic backups wait until you press Back Up Now.")).color(DIM));
-                        }
                         dismiss = ui.small_button(tr("Dismiss")).clicked();
                     }
                     Some(Err(msg)) => {

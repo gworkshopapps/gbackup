@@ -112,6 +112,13 @@ fn pause_holds_and_stop_ends_a_backup() {
     let state = Config::load().unwrap().state("control");
     assert!(state.last_error.is_none(), "a stop was recorded as a failure: {:?}", state.last_error);
     assert!(state.in_progress, "what was sent must be picked up by the next run");
+    assert!(state.stopped_by_person, "a stop by hand must be remembered");
+    let mut scheduled = plan.clone();
+    scheduled.schedule = gbackup_core::schedule::Schedule::parse("hourly").unwrap();
+    assert!(
+        matches!(gbackup_core::schedule::auto_status(&Config::load().unwrap(), &scheduled, i64::MAX / 2), gbackup_core::schedule::Auto::Held { hold: gbackup_core::schedule::Hold::StoppedByPerson, .. }),
+        "the schedule must leave a stopped backup alone"
+    );
     // The lock is free again for the next run.
     assert!(engine::plan_lock(&config, "control").is_ok());
 
@@ -119,6 +126,7 @@ fn pause_holds_and_stop_ends_a_backup() {
     control::reset();
     let report = engine::run_backup(&config, &plan, Arc::new(gbackup_core::NullSink)).expect("the backup after a stop completes");
     assert_eq!(report.destination.files, 2 * FILES as u64);
-    assert!(!Config::load().unwrap().state("control").in_progress);
+    let state = Config::load().unwrap().state("control");
+    assert!(!state.in_progress && !state.stopped_by_person);
     let _ = std::fs::remove_dir_all(&root);
 }

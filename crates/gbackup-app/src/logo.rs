@@ -141,8 +141,9 @@ fn pixel(x: f32, y: f32) -> [f32; 4] {
 /// Single-colour mark for the menu bar / system tray (black with alpha; the
 /// system tints it to match light or dark mode).
 pub fn render_template(size: u32) -> Vec<u8> {
-    // The mark alone, scaled up to fill the icon.
-    let span = 680.0;
+    // The mark alone, with a little room round it so it sits in the menu bar
+    // at the size of its neighbours and not edge to edge.
+    let span = 830.0;
     let (ox, oy) = (CX - span / 2.0 + 10.0, CY - span / 2.0 - 30.0);
     supersampled(size, move |x, y| {
         let (mx, my) = (ox + x / 1024.0 * span, oy + y / 1024.0 * span);

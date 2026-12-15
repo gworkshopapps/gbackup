@@ -106,8 +106,7 @@ impl App {
         }
         ui.add_space(8.0);
         if side_button(ui, icon::PLUS, "New backup", false).clicked() {
-            self.settings_open = false;
-                self.form = Some(new_plan_form(self.config.plans.is_empty()));
+            self.run_cmd(ctx, Cmd::NewBackup);
         }
 
         // Footer: three buttons of the same kind as the rest of the column.

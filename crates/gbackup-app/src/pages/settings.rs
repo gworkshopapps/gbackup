@@ -160,12 +160,7 @@ impl App {
             section(ui, &ic(icon::LIFEBUOY, "Help and support"));
             ui.horizontal(|ui| {
                 if ui.button(ic(icon::NOTEPAD, "Open the log")).on_hover_text(tr("A plain-text record of what GBackup did and what went wrong.")).clicked() {
-                    if let Some(path) = gbackup_core::logfile::path() {
-                        if !path.exists() {
-                            gbackup_core::logfile::write("log opened");
-                        }
-                        open_in_system(&path);
-                    }
+                    open_log();
                 }
                 if ui.button(ic(icon::BUG, "Report a bug")).clicked() {
                     self.report_bug(ctx);

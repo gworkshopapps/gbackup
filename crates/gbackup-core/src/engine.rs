@@ -507,7 +507,15 @@ pub fn run_backup(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Res
             // One program at a time per backup: the app, the command line, a
             // scheduled command and an assistant must never work on it together.
             let _lock = plan_lock(config, &plan.name)?;
-            run_backup_inner(config, plan, sink)
+            let result = run_backup_inner(config, plan, sink);
+            if matches!(result, Err(Error::Stopped)) {
+                // Remembered, so the schedule does not start it again behind
+                // the person's back, now or after the program is reopened.
+                let mut state = config.state(&plan.name);
+                state.stopped_by_person = true;
+                config.save_state(&plan.name, &state)?;
+            }
+            result
         },
     )
 }
@@ -536,6 +544,8 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     let fast_needs_recovery = state.in_progress;
     state.last_attempt_unix = Some(now_unix());
     state.waiting_for_destination = false;
+    // Starting it is the person's (or the schedule's) say-so to run again.
+    state.stopped_by_person = false;
     // The attempt is on record before anything can fail, so a missing password
     // shows up as this backup needing attention and waits its turn like any other failure.
     let password = match secrets::get_password(&plan.name) {

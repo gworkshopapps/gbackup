@@ -116,8 +116,9 @@ pub(crate) struct App {
     /// Shown once after creating a plan.
     pub(crate) recovery: Arc<Mutex<Option<(String, String)>>>,
     pub(crate) handled_finish: bool,
-    /// Backups the person stopped: the schedule waits for them to start these again.
-    pub(crate) stopped_by_hand: std::collections::BTreeSet<String>,
+    /// The system menu bar (macOS), and the language it was written in.
+    pub(crate) menu_bar: Option<MenuBar>,
+    pub(crate) menu_lang: &'static str,
     pub(crate) tray: Option<Tray>,
     /// Started without a window (at login). If no tray icon can be shown, the window is shown after all.
     pub(crate) started_hidden: bool,
@@ -198,7 +199,8 @@ impl App {
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
             handled_finish: true,
-            stopped_by_hand: Default::default(),
+            menu_bar: None,
+            menu_lang: "",
             tray: None,
             tray_title: String::new(),
             tray_failed: false,
@@ -379,9 +381,6 @@ impl App {
     }
 
     pub(crate) fn start_backup(&mut self, ctx: &egui::Context, plan: Plan, automatic: bool) {
-        if !automatic {
-            self.stopped_by_hand.remove(&plan.name);
-        }
         let name = plan.name.clone();
         self.start(ctx, &name, "Backing up", move |sink| {
             let config = Config::load().map_err(|e| e.to_string())?;
@@ -437,18 +436,21 @@ impl App {
             ctx.request_repaint();
         }
 
+        // The File, Edit, View and Help menus, rewritten when the language changes.
+        if self.menu_lang != i18n::current() {
+            self.menu_lang = i18n::current();
+            self.menu_bar = MenuBar::install();
+        }
+
         // Menu bar / tray menu.
         while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
             if Some(&event.id) == self.tray_open_id.as_ref() {
                 self.show_window(ctx);
             } else if Some(&event.id) == self.tray_quit_id.as_ref() {
                 // Never quit in the middle of a backup: show the window instead.
-                if self.busy() {
-                    self.show_window(ctx);
-                } else {
-                    self.quitting = true;
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
+                self.quit(ctx);
+            } else if let Some(cmd) = Cmd::from_id(&event.id.0) {
+                self.run_cmd(ctx, cmd);
             }
         }
 
@@ -493,7 +495,7 @@ impl App {
                 let status = schedule::auto_status(&self.config, plan, now);
                 // Due, and nobody else (another window, the command line) is on it
                 // already: in that case it is simply being done, so wait quietly.
-                if status == Auto::Due && start.is_none() && !self.stopped_by_hand.contains(&plan.name) && engine::plan_lock(&self.config, &plan.name).is_ok() {
+                if status == Auto::Due && start.is_none() && engine::plan_lock(&self.config, &plan.name).is_ok() {
                     start = Some(plan.clone());
                 }
                 self.auto.insert(plan.name.clone(), status);
