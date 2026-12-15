@@ -9,43 +9,45 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// The network share a folder lives on, as (address, where it is mounted).
-pub fn mounted_under(path: &Path) -> Option<(String, String)> {
+/// Every network share connected right now, as (address, where it is mounted).
+fn mounts() -> Vec<(String, String)> {
     #[cfg(target_os = "macos")]
     {
-        let text = String::from_utf8(std::process::Command::new("mount").output().ok()?.stdout).ok()?;
-        let path = path.to_string_lossy();
+        let Ok(out) = std::process::Command::new("mount").output() else { return Vec::new() };
+        let text = String::from_utf8_lossy(&out.stdout);
         // Lines look like: //user@host/Share on /Volumes/Share (smbfs, nodev, ...)
-        let mut best: Option<(String, String)> = None;
+        let mut found = Vec::new();
         for line in text.lines() {
             let Some((source, rest)) = line.split_once(" on ") else { continue };
             let Some((mount_point, kind)) = rest.rsplit_once(" (") else { continue };
-            let scheme = if kind.starts_with("smbfs") {
-                "smb"
+            let address = if kind.starts_with("smbfs") {
+                format!("smb:{source}")
             } else if kind.starts_with("afpfs") {
-                "afp"
+                format!("afp:{source}")
             } else if kind.starts_with("nfs") {
-                "nfs"
+                // nfs sources are host:/export
+                format!("nfs://{}", source.replacen(":/", "/", 1))
             } else {
                 continue;
             };
-            let under = path == mount_point || path.starts_with(&format!("{mount_point}/"));
-            if under && best.as_ref().is_none_or(|(_, m)| mount_point.len() > m.len()) {
-                let address = match scheme {
-                    // nfs sources are host:/export
-                    "nfs" => format!("nfs://{}", source.replacen(":/", "/", 1)),
-                    _ => format!("{scheme}:{source}"),
-                };
-                best = Some((address, mount_point.to_string()));
-            }
+            found.push((address, mount_point.to_string()));
         }
-        best
+        found
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = path;
-        None
+        Vec::new()
     }
+}
+
+fn holds(mount_point: &str, path: &Path) -> bool {
+    let path = path.to_string_lossy();
+    path == mount_point || path.starts_with(&format!("{mount_point}/"))
+}
+
+/// The network share a folder lives on, as (address, where it is mounted).
+pub fn mounted_under(path: &Path) -> Option<(String, String)> {
+    mounts().into_iter().filter(|(_, m)| holds(m, path)).max_by_key(|(_, m)| m.len())
 }
 
 /// The share address (`smb://user@host/Share`) for a folder on a mounted
@@ -100,6 +102,21 @@ pub fn reachable(address: &str) -> bool {
     addrs.any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(3)).is_ok())
 }
 
+/// True only when the machine has really gone: it is asked three times over
+/// some ten seconds, and one answer is enough to say it is still there. A
+/// busy storage box or a weak wireless signal can miss a single knock.
+fn gone(address: &str) -> bool {
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        if reachable(address) {
+            return false;
+        }
+    }
+    true
+}
+
 static LAST_TRY: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// Forget when the last attempt was, so the next `reconnect` tries at once
@@ -118,9 +135,12 @@ pub fn allow_now() {
 /// have is simply left alone). Returns true when a connect was attempted.
 /// A share may be known by several addresses (at home, over a VPN):
 /// each one that answers is tried in turn until `connected` says the
-/// destination is there. `folder` is the destination: a dead connection still
-/// sitting on its mount point (the laptop left that network) is cleared away
-/// first, so the new one lands in the same place.
+/// destination is there. `folder` is the destination.
+///
+/// A share that is still connected is never touched, however slowly it
+/// answers: something may be writing to it. Only a connection whose machine
+/// has really gone (the laptop left that network) is cleared away, so the
+/// new one lands in the same place.
 pub fn reconnect_any(addresses: &[String], folder: Option<&Path>, connected: &dyn Fn() -> bool) -> bool {
     {
         let Ok(mut last) = LAST_TRY.lock() else { return false };
@@ -129,22 +149,33 @@ pub fn reconnect_any(addresses: &[String], folder: Option<&Path>, connected: &dy
         }
         *last = Some(Instant::now());
     }
-    let answering: Vec<&String> = addresses.iter().filter(|a| reachable(a)).collect();
-    if answering.is_empty() {
-        return false;
-    }
     if let Some((old, mount_point)) = folder.and_then(mounted_under) {
-        if !reachable(&old) {
-            crate::logfile::write(&format!("clearing the dead connection to {}", without_user(&old)));
-            let _ = std::process::Command::new("umount").args(["-f", &mount_point]).output();
+        if !gone(&old) {
+            // Connected, only slow. Leave it be.
+            return false;
         }
+        if !addresses.iter().any(|a| reachable(a)) {
+            return false;
+        }
+        crate::logfile::write(&format!("clearing the dead connection to {}", without_user(&old)));
+        let _ = std::process::Command::new("umount").args(["-f", &mount_point]).output();
     }
+    let answering: Vec<&String> = addresses.iter().filter(|a| reachable(a)).collect();
     let mut tried = false;
     for address in answering {
+        let before = mounts();
         crate::logfile::write(&format!("reconnecting the share {}", without_user(address)));
         tried |= mount(address);
         if connected() {
             break;
+        }
+        // A connection that landed somewhere other than the destination's
+        // place is of no use: take it away again (gently; never by force).
+        for (source, mount_point) in mounts() {
+            let new = !before.iter().any(|(_, m)| m == &mount_point);
+            if new && same(&source, address) && !folder.is_some_and(|f| holds(&mount_point, f)) {
+                let _ = std::process::Command::new("umount").arg(&mount_point).output();
+            }
         }
     }
     tried
@@ -206,6 +237,14 @@ mod tests {
         assert!(on_home_network("smb://nas/Share"));
         assert!(!on_home_network("smb://100.79.0.1/Backups"));
         assert!(!on_home_network("smb://nas.example.com/Backups"));
+    }
+
+    #[test]
+    fn knows_what_a_mount_point_holds() {
+        assert!(holds("/Volumes/Backups", Path::new("/Volumes/Backups")));
+        assert!(holds("/Volumes/Backups", Path::new("/Volumes/Backups/Mac/repo")));
+        assert!(!holds("/Volumes/Backups", Path::new("/Volumes/Backups-1/Mac/repo")));
+        assert!(!holds("/Volumes/Backups-1", Path::new("/Volumes/Backups/Mac")));
     }
 
     #[test]

@@ -195,6 +195,12 @@ pub const LOW_BATTERY_PERCENT: u8 = 30;
 
 pub fn hold_reason(config: &Config, plan: &Plan) -> Option<Hold> {
     if !crate::engine::destination_available(plan) {
+        // A backup of this plan running in another window or command owns
+        // its destination, and does its own waiting and reconnecting: a share
+        // that is slow to answer because it is being written to is left alone.
+        if crate::engine::plan_lock(config, &plan.name).is_err() {
+            return Some(Hold::DestinationUnavailable);
+        }
         // A dropped network share is reconnected quietly when its machine
         // answers; the backup then starts on the next look.
         if crate::engine::reconnect(plan) {
