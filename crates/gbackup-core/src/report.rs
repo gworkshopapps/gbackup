@@ -185,6 +185,10 @@ pub fn problem(kind: &str, message: &str, place: &str) -> Option<std::thread::Jo
 /// Report a crash from a panic hook: where in GBackup's own code it happened
 /// and what it said. Waits for the send, because the program is going down.
 pub fn crash(info: &std::panic::PanicHookInfo<'_>, place: &str) {
+    // The engine leaving because the person pressed Stop is not a crash.
+    if crate::control::stopping() {
+        return;
+    }
     let what = info.payload().downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| info.payload().downcast_ref::<String>().cloned()).unwrap_or_default();
     let at = info.location().map(|l| format!("{}:{}:{}", l.file().rsplit("crates/").next().map(|p| format!("crates/{p}")).unwrap_or_default(), l.line(), l.column())).unwrap_or_default();
     crate::logfile::write(&format!("crash at {at}: {what}"));

@@ -1,0 +1,215 @@
+use crate::*;
+
+/// One operation in flight (or just finished).
+pub(crate) struct Run {
+    pub(crate) plan: String,
+    pub(crate) kind: &'static str,
+    pub(crate) phase: String,
+    pub(crate) step: String,
+    pub(crate) done: u64,
+    pub(crate) total: Option<u64>,
+    pub(crate) bytes: bool,
+    pub(crate) step_started: Instant,
+    pub(crate) started: Instant,
+    pub(crate) retry: Option<String>,
+    pub(crate) log: Vec<String>,
+    pub(crate) outcome: Option<Result<String, String>>,
+    /// Started by the schedule rather than by the user.
+    pub(crate) automatic: bool,
+    /// Recent (time, bytes done) samples, for the live speed.
+    pub(crate) samples: VecDeque<(Instant, u64)>,
+    /// Bytes per second right now.
+    pub(crate) speed: f64,
+    /// Speed over time, for the graph.
+    pub(crate) speed_history: Vec<f32>,
+    pub(crate) last_history: Instant,
+    /// The file being handled now, and whether its data is being sent.
+    pub(crate) current: Option<(String, FileState)>,
+    /// The last few files that had something to send, newest first.
+    pub(crate) recent: VecDeque<(String, FileState)>,
+    /// Files with new data, and files checked and found unchanged, so far.
+    pub(crate) sent_files: u64,
+    pub(crate) same_files: u64,
+}
+
+impl Run {
+    pub(crate) fn fraction(&self) -> Option<f32> {
+        match self.total {
+            Some(t) if t > 0 => Some((self.done as f32 / t as f32).clamp(0.0, 1.0)),
+            _ => None,
+        }
+    }
+}
+
+pub(crate) type Shared = Arc<Mutex<Option<Run>>>;
+
+pub(crate) struct Sink {
+    pub(crate) run: Shared,
+    pub(crate) ctx: egui::Context,
+}
+
+impl EventSink for Sink {
+    fn emit(&self, event: Event) {
+        if let Ok(mut guard) = self.run.lock() {
+            if let Some(run) = guard.as_mut() {
+                match event {
+                    Event::Step { title } => {
+                        run.step = title;
+                        run.done = 0;
+                        run.total = None;
+                        run.bytes = false;
+                        run.step_started = Instant::now();
+                        run.samples.clear();
+                        run.speed = 0.0;
+                    }
+                    Event::Progress { title, done, total, bytes } => {
+                        run.step = title;
+                        run.done = done;
+                        run.total = total;
+                        run.bytes = bytes;
+                        run.retry = None;
+                        if bytes {
+                            let now = Instant::now();
+                            run.samples.push_back((now, done));
+                            while run.samples.len() > 2 && now.duration_since(run.samples[0].0).as_secs_f64() > 4.0 {
+                                run.samples.pop_front();
+                            }
+                            if let (Some(first), Some(last)) = (run.samples.front(), run.samples.back()) {
+                                let dt = last.0.duration_since(first.0).as_secs_f64();
+                                if dt > 0.25 {
+                                    run.speed = last.1.saturating_sub(first.1) as f64 / dt;
+                                }
+                            }
+                            if now.duration_since(run.last_history).as_millis() >= 400 {
+                                run.last_history = now;
+                                run.speed_history.push(run.speed as f32);
+                                if run.speed_history.len() > 150 {
+                                    run.speed_history.remove(0);
+                                }
+                            }
+                        }
+                    }
+                    Event::Retrying { attempt, max_attempts, wait_secs, reason } => {
+                        let msg = format!(
+                            "Connection problem. Trying again in {wait_secs}s (try {attempt} of {max_attempts})."
+                        );
+                        run.log.push(format!("{msg} {reason}"));
+                        run.retry = Some(msg);
+                    }
+                    Event::Warning { message } => run.log.push(format!("Warning: {message}")),
+                    Event::Info { message } => {
+                        run.phase = message.clone();
+                        run.log.push(message);
+                        run.current = None;
+                    }
+                    Event::File { path, state, sent_files, unchanged_files } => {
+                        run.sent_files = sent_files;
+                        run.same_files = unchanged_files;
+                        if let Some(previous) = run.current.take().filter(|(p, s)| *s != FileState::Unchanged && p != &path) {
+                            run.recent.push_front(previous);
+                            run.recent.truncate(5);
+                        }
+                        run.current = Some((path, state));
+                    }
+                }
+            }
+        }
+        self.ctx.request_repaint();
+    }
+}
+
+/// The live view of a running backup, restore or verify.
+pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
+    let frac = run.fraction();
+    ui.horizontal(|ui| {
+        gauge(ui, frac, 150.0);
+        ui.add_space(12.0);
+        ui.vertical(|ui| {
+            ui.horizontal(|ui| {
+                if gbackup_core::control::paused() {
+                    ui.label(RichText::new(ic(icon::PAUSE, "Paused")).size(16.0).strong().color(WARN));
+                } else if gbackup_core::control::stopping() {
+                    ui.label(RichText::new(tr("Stopping")).size(16.0).strong().color(WARN));
+                } else {
+                    ui.label(RichText::new(tr(&run.phase)).size(16.0).strong());
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(tr(&run.step)).color(DIM).small());
+                });
+            });
+            ui.horizontal(|ui| {
+                if run.bytes && gbackup_core::control::paused() {
+                    // Held still: no speed to show.
+                    ui.label(RichText::new("0 B/s").size(30.0).strong().color(DIM));
+                    ui.label(RichText::new(tr("current speed")).color(DIM));
+                } else if run.bytes {
+                    ui.label(RichText::new(tr(format!("{}/s", human::bytes(run.speed as u64)))).size(30.0).strong().color(ACCENT));
+                    ui.label(RichText::new(tr("current speed")).color(DIM));
+                } else {
+                    ui.label(RichText::new(tr(&run.step)).size(22.0).strong());
+                }
+            });
+            sparkline(ui, &run.speed_history, 48.0);
+            ui.horizontal(|ui| {
+                if let (true, Some(total)) = (run.bytes, run.total) {
+                    stat(ui, "DONE", &format!("{} of {}", human::bytes(run.done), human::bytes(total)));
+                    let left = if gbackup_core::control::paused() {
+                        "Paused".to_string()
+                    } else if run.speed > 1.0 && total > run.done {
+                        format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
+                    } else {
+                        "working it out".into()
+                    };
+                    stat(ui, "TIME LEFT", &left);
+                } else if let Some(total) = run.total {
+                    stat(ui, "DONE", &format!("{} of {}", run.done, total));
+                }
+                stat(ui, "RUNNING FOR", &human::duration(run.started.elapsed().as_secs()));
+            });
+        });
+    });
+    if let Some(retry) = &run.retry {
+        ui.label(RichText::new(tr(retry)).color(WARN));
+    }
+    files_now(ui, run);
+}
+
+// "Gather up the fragments that remain, that nothing be lost." John 6:12 (KJV)
+/// The file being handled right now, and the last few that had data to send.
+pub(crate) fn files_now(ui: &mut egui::Ui, run: &Run) {
+    let Some((path, state)) = &run.current else { return };
+    ui.add_space(6.0);
+    card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let (verb, colour, mark) = match state {
+            FileState::Unchanged => ("Checked", DIM, icon::MAGNIFYING_GLASS),
+            _ => ("Sent", ACCENT, icon::ARROW_UP),
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(ic(mark, verb)).color(colour).strong());
+            ui.add(egui::Label::new(RichText::new(tail_of(path, 78)).monospace().size(12.5)).truncate());
+        });
+        if !run.recent.is_empty() {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr("Before that")).color(DIM).small());
+            for (path, state) in &run.recent {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(tr(if *state == FileState::New { "new" } else { "changed" })).color(DIM).small());
+                    ui.add(egui::Label::new(RichText::new(tail_of(path, 86)).monospace().size(11.5).color(DIM)).truncate());
+                });
+            }
+        }
+        ui.add_space(2.0);
+        ui.label(RichText::new(tr(format!("{} files with new data so far, {} unchanged", run.sent_files, run.same_files))).color(DIM).small());
+    });
+}
+
+/// The end of a long path, which is the part that tells files apart.
+pub(crate) fn tail_of(path: &str, width: usize) -> String {
+    let count = path.chars().count();
+    if count <= width {
+        return path.to_string();
+    }
+    let tail: String = path.chars().skip(count - (width - 1)).collect();
+    format!("…{tail}")
+}

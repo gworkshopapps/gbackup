@@ -10,6 +10,8 @@ pub enum Error {
     PlanExists(String),
     #[error("no password stored for plan \"{0}\" (set GBACKUP_PASSWORD or run `gbackup plan password {0}`)")]
     NoPassword(String),
+    #[error("stopped. Nothing already sent is lost, and the next backup picks up from here")]
+    Stopped,
     #[error("{0}")]
     Invalid(String),
     #[error("not enough free space: need about {needed} bytes, only {free} free at {path}")]

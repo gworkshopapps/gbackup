@@ -77,7 +77,7 @@ fn engine_err(e: Box<RusticError>) -> Error {
 /// Failures that trying again cannot fix. Everything else (a dropped
 /// connection, a share that went away) is retried.
 fn is_permanent(e: &Error) -> bool {
-    if matches!(e, Error::Invalid(_) | Error::NoPassword(_) | Error::Keychain(_) | Error::NotEnoughSpace { .. } | Error::Busy(_)) {
+    if matches!(e, Error::Invalid(_) | Error::NoPassword(_) | Error::Keychain(_) | Error::NotEnoughSpace { .. } | Error::Busy(_) | Error::Stopped) {
         return true;
     }
     let text = e.to_string().to_lowercase();
@@ -322,7 +322,20 @@ pub struct BackupReport {
     pub cleanup: Option<CleanupReport>,
 }
 
+/// One attempt, which Pause holds and Stop ends.
 fn backup_once(
+    config_dir: &Path,
+    plan: &Plan,
+    location: &str,
+    options: &BTreeMap<String, String>,
+    password: &str,
+    run_tag: &str,
+    sink: &Arc<dyn EventSink>,
+) -> Result<CopyReport> {
+    crate::control::guard(|| backup_attempt(config_dir, plan, location, options, password, run_tag, sink))
+}
+
+fn backup_attempt(
     config_dir: &Path,
     plan: &Plan,
     location: &str,
@@ -413,8 +426,7 @@ fn recover_interrupted(
 ) -> Result<()> {
     sink.emit(Event::Info { message: "Picking up where the last backup stopped".into() });
     let repo = open(config_dir, location, options, password, sink)?;
-    repo.repair_index(&RepairIndexOptions::default(), false)
-        .map_err(engine_err)
+    crate::control::guard(|| repo.repair_index(&RepairIndexOptions::default(), false).map_err(engine_err))
 }
 
 fn copy_report(snap: &SnapshotFile) -> CopyReport {
@@ -449,7 +461,9 @@ fn wait_for_destination(plan: &Plan, sink: &Arc<dyn EventSink>) -> bool {
             sink.emit(Event::Info { message: "The destination is back. Carrying on".into() });
             return true;
         }
-        std::thread::sleep(Duration::from_secs(20.min(limit.max(1))));
+        if !crate::control::sleep(Duration::from_secs(20.min(limit.max(1)))) {
+            return false;
+        }
     }
     false
 }
@@ -572,6 +586,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         })();
         match result {
             Ok(r) => fast_restore = Some(r),
+            Err(Error::Stopped) => return Err(Error::Stopped),
             Err(e) => {
                 sink.emit(Event::Warning { message: format!("fast-restore copy not updated: {e}") });
                 fast_restore_problem = Some(e.to_string());
@@ -608,6 +623,9 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         })();
         match result {
             Ok(r) => break r,
+            // The person stopped it: not a failure, so nothing is marked as
+            // needing attention. What was sent is recovered by the next run.
+            Err(Error::Stopped) => return Err(Error::Stopped),
             Err(e) if is_permanent(&e) || attempt >= max_attempts => {
                 let err = if is_permanent(&e) {
                     e
@@ -630,8 +648,13 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
                     wait_secs,
                     reason: e.to_string(),
                 });
-                std::thread::sleep(Duration::from_secs(wait_secs));
+                if !crate::control::sleep(Duration::from_secs(wait_secs)) {
+                    return Err(Error::Stopped);
+                }
                 if !wait_for_destination(plan, &sink) {
+                    if crate::control::stopping() {
+                        return Err(Error::Stopped);
+                    }
                     // Gone for now (left the network, drive unplugged). What
                     // was sent is kept; the backup carries on when it is back.
                     let err = Error::Invalid("the backup destination is not connected. The backup will carry on by itself when it is back".into());

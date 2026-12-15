@@ -79,6 +79,7 @@ impl std::fmt::Debug for Bar {
 
 impl Bar {
     fn send(&self, force: bool) {
+        crate::control::checkpoint();
         // Throttle to roughly 10 events a second so front ends are not flooded.
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

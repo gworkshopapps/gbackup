@@ -1,0 +1,247 @@
+use crate::*;
+
+/// A label with an icon in front of it, in the current language.
+pub(crate) fn ic(icon: &str, text: &str) -> String {
+    format!("{icon}  {}", tr(text))
+}
+
+/// The same for a name that must be shown as it is (a file, a folder, a drive).
+pub(crate) fn ic_raw(icon: &str, name: &str) -> String {
+    format!("{icon}  {name}")
+}
+
+/// A date and time. English gets the familiar form; other languages get the
+/// plain year-month-day form everyone reads the same way.
+pub(crate) fn date_text(unix: i64) -> String {
+    if i18n::current() == "en" {
+        human::date(unix)
+    } else {
+        chrono::DateTime::from_timestamp(unix, 0)
+            .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d  %H:%M").to_string())
+            .unwrap_or_default()
+    }
+}
+
+pub(crate) fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(CARD)
+        .stroke(egui::Stroke::new(1.0, LINE))
+        .corner_radius(10)
+        .inner_margin(16)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            add(ui)
+        })
+        .inner
+}
+
+/// A time of day that can be typed ("1:30 PM", "13:30", "9") or picked from
+/// the list beside it. Returns the new time once it is a real one: on Enter,
+/// on leaving the field, or on a pick.
+pub(crate) fn time_field(ui: &mut egui::Ui, id: egui::Id, hour: u8, minute: u8) -> Option<(u8, u8)> {
+    let shown = schedule::clock(hour, minute);
+    // What is being typed lives here until it is accepted or abandoned.
+    let mut text: String = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.clone());
+    let unreadable = schedule::parse_clock(&text).is_none();
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut text).desired_width(92.0).text_color(if unreadable { BAD } else { Color32::WHITE }),
+    ).on_hover_text(tr("Type a time, such as 1:30 PM or 13:30"));
+    let mut result = None;
+    if field.lost_focus() {
+        // Enter or clicking away: take it if it is a time, otherwise put the old one back.
+        result = schedule::parse_clock(&text).filter(|t| *t != (hour, minute));
+        ui.data_mut(|d| d.remove::<String>(id));
+    } else if field.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    let mut picked = (hour, minute);
+    egui::ComboBox::from_id_salt(id.with("list")).width(18.0).selected_text("").show_ui(ui, |ui| {
+        for h in 0..24u8 {
+            for m in [0u8, 30] {
+                ui.selectable_value(&mut picked, (h, m), tr(schedule::clock(h, m)));
+            }
+        }
+    });
+    if picked != (hour, minute) {
+        result = Some(picked);
+    }
+    result
+}
+
+/// The one button used down the left column: full width, icon then label,
+/// lit when it is the page being shown.
+pub(crate) fn side_button(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> egui::Response {
+    let fill = if selected { Color32::from_rgb(52, 60, 74) } else { Color32::from_rgb(38, 43, 54) };
+    ui.add(egui::Button::new(ic(icon, label)).fill(fill).corner_radius(8).min_size(egui::vec2(ui.available_width(), 34.0)))
+}
+
+pub(crate) fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Response {
+    ui.add_enabled(
+        enabled,
+        egui::Button::new(RichText::new(tr(text)).color(Color32::from_rgb(8, 28, 20)).strong())
+            .fill(ACCENT)
+            .corner_radius(8)
+            .min_size(egui::vec2(140.0, 36.0)),
+    )
+}
+
+pub(crate) fn row(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) {
+    ui.label(RichText::new(tr(label)).color(DIM));
+    ui.label(value);
+    ui.end_row();
+}
+
+/// One headline figure. Plain by default; coloured only when it needs attention.
+pub(crate) fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: Option<Color32>) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.label(RichText::new(tr(label)).size(12.0).color(DIM));
+        ui.label(RichText::new(tr(big)).size(21.0).strong().color(attention.unwrap_or(TEXT)));
+        ui.label(RichText::new(tr(small)).size(12.0).color(DIM));
+    });
+}
+
+/// A lit blue dot with a soft haze, used to mark "now" on the gauge and the graph.
+pub(crate) fn glow_dot(painter: &egui::Painter, at: egui::Pos2, radius: f32) {
+    for (scale, alpha) in [(3.2, 0.07), (2.4, 0.12), (1.7, 0.22)] {
+        painter.circle_filled(at, radius * scale, ACCENT.gamma_multiply(alpha));
+    }
+    painter.circle_filled(at, radius, ACCENT);
+    painter.circle_filled(at, radius * 0.45, Color32::from_rgb(214, 240, 255));
+}
+
+/// Ring gauge with the percentage in the middle (or a sweeping arc while the size is unknown).
+pub(crate) fn gauge(ui: &mut egui::Ui, fraction: Option<f32>, size: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+    let painter = ui.painter();
+    // The track is a wide dark channel; the progress line is narrower and
+    // sits inside it, with rounded ends, so it never spills past the ring.
+    const TRACK: f32 = 14.0;
+    const LINE: f32 = 7.0;
+    let (c, r) = (rect.center(), size / 2.0 - 12.0);
+    let point = |angle: f32| {
+        let a = angle - std::f32::consts::FRAC_PI_2;
+        c + egui::vec2(a.cos(), a.sin()) * r
+    };
+    // Both rings are built as filled bands between an inner and an outer
+    // radius, measured from the same centre line. Stroked lines are not used
+    // here: a stroke can sit to one side of its path, which left the progress
+    // line off-centre in the track.
+    let band = |from: f32, to: f32, width: f32, color: Color32| {
+        let n = (((to - from).abs() * 60.0) as usize).max(2);
+        let mut mesh = egui::Mesh::default();
+        for i in 0..=n {
+            let a = from + (to - from) * i as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
+            let dir = egui::vec2(a.cos(), a.sin());
+            mesh.colored_vertex(c + dir * (r - width / 2.0), color);
+            mesh.colored_vertex(c + dir * (r + width / 2.0), color);
+            if i > 0 {
+                let k = (i as u32) * 2;
+                mesh.add_triangle(k - 2, k - 1, k);
+                mesh.add_triangle(k - 1, k, k + 1);
+            }
+        }
+        painter.add(egui::Shape::mesh(mesh));
+    };
+    band(0.0, std::f32::consts::TAU, TRACK, Color32::from_rgb(43, 49, 63));
+    let arc = |from: f32, to: f32| {
+        band(from, to, LINE, ACCENT);
+        // Rounded ends.
+        painter.circle_filled(point(from), LINE / 2.0, ACCENT);
+        painter.circle_filled(point(to), LINE / 2.0, ACCENT);
+    };
+    let tau = std::f32::consts::TAU;
+    match fraction {
+        Some(f) => {
+            if f > 0.0 {
+                arc(0.0, tau * f);
+                glow_dot(painter, point(tau * f), 5.0);
+            }
+            painter.text(
+                c + egui::vec2(0.0, -4.0),
+                egui::Align2::CENTER_CENTER,
+                format!("{:.0}%", f * 100.0),
+                egui::FontId::proportional(size * 0.27),
+                TEXT,
+            );
+            painter.text(c + egui::vec2(0.0, size * 0.19), egui::Align2::CENTER_CENTER, tr("complete"), egui::FontId::proportional(12.0), DIM);
+        }
+        None => {
+            let t = ui.input(|i| i.time) as f32 * 2.4;
+            arc(t, t + 1.5);
+            painter.text(c, egui::Align2::CENTER_CENTER, tr("working"), egui::FontId::proportional(14.0), DIM);
+        }
+    }
+}
+
+/// Filled line graph of recent speed.
+pub(crate) fn sparkline(ui: &mut egui::Ui, values: &[f32], height: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6.0, Color32::from_rgb(20, 23, 29));
+    for i in 1..4 {
+        let y = rect.top() + rect.height() * i as f32 / 4.0;
+        painter.line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(1.0, Color32::from_rgb(30, 35, 44)));
+    }
+    if values.len() < 2 {
+        painter.text(rect.center(), egui::Align2::CENTER_CENTER, tr("measuring speed"), egui::FontId::proportional(12.0), DIM);
+        return;
+    }
+    let max = values.iter().cloned().fold(1.0f32, f32::max) * 1.15;
+    let n = values.len();
+    let pts: Vec<egui::Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| egui::pos2(rect.left() + (rect.width() - 10.0) * i as f32 / (n - 1) as f32, rect.bottom() - 3.0 - (rect.height() - 8.0) * (v / max)))
+        .collect();
+    for w in pts.windows(2) {
+        painter.add(egui::Shape::convex_polygon(
+            vec![w[0], w[1], egui::pos2(w[1].x, rect.bottom()), egui::pos2(w[0].x, rect.bottom())],
+            ACCENT.gamma_multiply(0.16),
+            egui::Stroke::NONE,
+        ));
+    }
+    painter.add(egui::Shape::line(pts.clone(), egui::Stroke::new(2.0, ACCENT)));
+    if let Some(last) = pts.last() {
+        glow_dot(painter, *last, 3.5);
+    }
+}
+
+pub(crate) fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        ui.label(RichText::new(tr(label)).size(10.5).color(DIM));
+        ui.label(RichText::new(tr(value)).size(15.0).strong());
+    });
+    ui.add_space(14.0);
+}
+
+/// Bars of new data added by each recent backup.
+pub(crate) fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tr("Backup history")).strong());
+        ui.label(RichText::new(tr("new data sent each time")).color(DIM).small());
+    });
+    let recent: Vec<&SnapshotInfo> = snaps.iter().rev().take(40).rev().collect();
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.0), egui::Sense::hover());
+    let max = recent.iter().filter_map(|s| s.bytes_added).max().unwrap_or(1).max(1) as f32;
+    let slot = (rect.width() / recent.len().max(12) as f32).min(34.0);
+    let hover = ui.input(|i| i.pointer.hover_pos());
+    for (i, s) in recent.iter().enumerate() {
+        let added = s.bytes_added.unwrap_or(0) as f32;
+        // Square-root scale keeps small backups visible next to a big first one.
+        let h = 6.0 + (rect.height() - 8.0) * (added / max).sqrt();
+        let x = rect.left() + slot * i as f32;
+        let bar = egui::Rect::from_min_max(egui::pos2(x + 3.0, rect.bottom() - h), egui::pos2(x + slot - 3.0, rect.bottom()));
+        let hot = hover.is_some_and(|p| p.x >= x && p.x < x + slot && rect.contains(p));
+        ui.painter().rect_filled(bar, 3.0, if hot { Color32::WHITE } else if s.fast_restore { GOOD } else { ACCENT });
+        if hot {
+            egui::Tooltip::always_open(ui.ctx().clone(), ui.layer_id(), egui::Id::unique("gbackup-history"), egui::PopupAnchor::Pointer).show(|ui| {
+                ui.label(date_text(s.time_unix));
+                ui.label(tf("{} new data", &[&human::bytes(s.bytes_added.unwrap_or(0))]));
+            });
+        }
+    }
+}

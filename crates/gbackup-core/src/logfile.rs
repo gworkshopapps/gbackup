@@ -113,6 +113,8 @@ pub fn record<T, E: std::fmt::Display>(plan: &str, what: &str, done: impl Fn(&T)
     let took = started.elapsed().as_secs();
     match &result {
         Ok(value) => write(&format!("[{plan}] {what} finished in {took}s: {}", done(value))),
+        // Stopped by the person is not a failure.
+        Err(_) if crate::control::stopping() => write(&format!("[{plan}] {what} stopped by the person after {took}s")),
         Err(e) => write(&format!("[{plan}] {what} FAILED after {took}s: {e}")),
     }
     result

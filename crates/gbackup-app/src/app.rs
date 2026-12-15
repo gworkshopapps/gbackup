@@ -1,0 +1,522 @@
+use crate::*;
+
+/// Slow-to-fetch facts about a plan, loaded off the UI thread.
+#[derive(Clone)]
+pub(crate) struct Info {
+    pub(crate) loading: bool,
+    pub(crate) snapshots: Result<Vec<SnapshotInfo>, String>,
+    pub(crate) fast_bytes: Option<u64>,
+    pub(crate) fast_free: Option<u64>,
+}
+
+impl Default for Info {
+    fn default() -> Self {
+        Self { loading: false, snapshots: Ok(Vec::new()), fast_bytes: None, fast_free: None }
+    }
+}
+
+/// What the file browser is showing, filled in off the UI thread.
+#[derive(Default)]
+pub(crate) struct BrowseData {
+    pub(crate) loading: bool,
+    pub(crate) listing: Option<Result<Listing, String>>,
+    /// Search results, when a search is showing instead of a folder.
+    pub(crate) found: Option<Result<Vec<Entry>, String>>,
+    /// Versions of one file: (path, versions).
+    pub(crate) versions: Option<(String, Result<Vec<FileVersion>, String>)>,
+}
+
+/// Looking inside one point in time.
+pub(crate) struct Browser {
+    pub(crate) plan: Plan,
+    pub(crate) snapshot: String,
+    pub(crate) time_unix: i64,
+    pub(crate) query: String,
+    pub(crate) data: Arc<Mutex<BrowseData>>,
+}
+
+#[derive(Default, Clone)]
+pub(crate) struct NewPlan {
+    pub(crate) name: String,
+    pub(crate) sources: Vec<PathBuf>,
+    pub(crate) destination: String,
+    pub(crate) skip_build_files: bool,
+    pub(crate) fast: bool,
+    pub(crate) fast_path: String,
+    pub(crate) preview: Arc<Mutex<Option<Result<space::FastRestorePreview, String>>>>,
+    /// Recovery password, asked for only when the destination already holds a backup.
+    pub(crate) existing_password: String,
+    /// Which page of the walkthrough is showing.
+    pub(crate) step: usize,
+    /// True for the very first backup: the walkthrough opens with a welcome page.
+    pub(crate) first_run: bool,
+    pub(crate) filters: Vec<String>,
+    pub(crate) excludes: Vec<String>,
+    pub(crate) new_exclude: String,
+    pub(crate) schedule: Schedule,
+    pub(crate) retention: Retention,
+    /// Drives and shares connected right now, looked up when the walkthrough opens.
+    pub(crate) places: Vec<space::Place>,
+    pub(crate) suggested: Vec<(String, PathBuf)>,
+    pub(crate) error: Option<String>,
+    /// The person has typed in the name box, so it is theirs and is not filled in for them again.
+    pub(crate) name_touched: bool,
+    /// The destination last looked at, and whether it already holds a backup.
+    pub(crate) checked_destination: (String, bool),
+}
+
+/// Connecting this computer to a backup that already exists.
+pub(crate) struct Connect {
+    pub(crate) folder: PathBuf,
+    /// Whether a backup was found there, looked up once when the folder was chosen.
+    pub(crate) found: bool,
+    pub(crate) password: String,
+    pub(crate) error: Option<String>,
+}
+
+pub(crate) struct App {
+    pub(crate) config: Config,
+    pub(crate) connect: Option<Connect>,
+    /// The walkthrough's answers while its backup is being set up, to give back if that fails.
+    pub(crate) setting_up: Option<NewPlan>,
+    /// A history rule the person picked that would remove old points in time, waiting for their yes.
+    pub(crate) pending_keep: Option<(String, Retention)>,
+    /// The backup the user asked to remove, waiting for "are you sure".
+    pub(crate) pending_remove: Option<String>,
+    /// The backup being renamed: (its name, the text typed so far, what went wrong).
+    pub(crate) renaming: Option<(String, String, Option<String>)>,
+    /// Adding a network address to a backup: (backup, typed text, problem).
+    pub(crate) adding_share: Option<(String, String, Option<String>)>,
+    /// A newer version, once the check at opening has found one.
+    pub(crate) update: Arc<Mutex<Option<String>>>,
+    pub(crate) update_checking: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) update_asked: bool,
+    /// Ticked in that dialog: also delete the backed-up files.
+    pub(crate) remove_files: bool,
+    /// Looked up once when that dialog opens: (backup, folder can be deleted, fast-restore copy).
+    pub(crate) remove_probe: Option<(String, bool, Option<PathBuf>)>,
+    /// The last failure each backup told the person about, so the same one is said once.
+    pub(crate) told: BTreeMap<String, String>,
+    /// Whether GBackup starts at login, read when Settings opens (asking the system each frame is slow).
+    pub(crate) at_login: bool,
+    pub(crate) selected: Option<String>,
+    pub(crate) run: Shared,
+    pub(crate) info: Arc<Mutex<BTreeMap<String, Info>>>,
+    pub(crate) form: Option<NewPlan>,
+    pub(crate) browser: Option<Browser>,
+    /// Editing what an existing backup leaves out: (plan, build files, filters, own patterns, text box).
+    pub(crate) filter_edit: Option<(String, bool, Vec<String>, Vec<String>, String)>,
+    pub(crate) settings_open: bool,
+    /// A recovery password the person asked to see: (plan, password or the reason it could not be read).
+    pub(crate) revealed: Option<(String, Result<String, String>)>,
+    /// A short confirmation shown in the sidebar (e.g. after copying report details).
+    pub(crate) toast: Option<(String, Instant)>,
+    /// When each plan was last reported overdue, so it is said once a day at most.
+    pub(crate) overdue_notified: BTreeMap<String, Instant>,
+    /// Shown once after creating a plan.
+    pub(crate) recovery: Arc<Mutex<Option<(String, String)>>>,
+    pub(crate) handled_finish: bool,
+    /// Backups the person stopped: the schedule waits for them to start these again.
+    pub(crate) stopped_by_hand: std::collections::BTreeSet<String>,
+    pub(crate) tray: Option<Tray>,
+    /// Started without a window (at login). If no tray icon can be shown, the window is shown after all.
+    pub(crate) started_hidden: bool,
+    pub(crate) hide_frames: u8,
+    pub(crate) tray_title: String,
+    pub(crate) tray_failed: bool,
+    pub(crate) dock_badge: String,
+    /// What each plan's automatic schedule is doing, refreshed by the scheduler tick.
+    pub(crate) auto: BTreeMap<String, Auto>,
+    pub(crate) last_tick: Option<Instant>,
+    pub(crate) quitting: bool,
+    pub(crate) tray_open_id: Option<tray_icon::menu::MenuId>,
+    pub(crate) tray_quit_id: Option<tray_icon::menu::MenuId>,
+    pub(crate) logo: egui::TextureHandle,
+    /// Plan to start backing up as soon as the window opens (`--backup <plan>`).
+    pub(crate) autostart: Option<String>,
+    /// Plan whose newest backup to open in the file browser (`--browse <plan>`).
+    pub(crate) autobrowse: Option<String>,
+}
+
+pub(crate) fn new_plan_form(first_run: bool) -> NewPlan {
+    NewPlan {
+        skip_build_files: true,
+        step: if first_run { 0 } else { 1 },
+        first_run,
+        filters: gbackup_core::filters::recommended(),
+        schedule: Schedule::Daily { hour: 12, minute: 0 },
+        retention: Retention::Smart,
+        places: space::connected_places(),
+        suggested: space::suggested_folders(),
+        ..Default::default()
+    }
+}
+
+pub(crate) fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
+    let s = config.state(&plan.name);
+    match (&s.last_error, s.last_success_unix) {
+        (Some(_), _) => ("Needs attention", BAD),
+        (None, None) => ("Not backed up yet", WARN),
+        (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => ("Backup is getting old", WARN),
+        _ => ("Protected", GOOD),
+    }
+}
+
+/// The outcome of a job the person stopped.
+pub(crate) const STOPPED: &str = "Stopped. Nothing already sent is lost, and the next backup picks up from here.";
+
+impl App {
+    pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let config = Config::load().unwrap_or_default();
+        i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
+        style(&cc.egui_ctx);
+        let selected = config.plans.first().map(|p| p.name.clone());
+        let app = Self {
+            config,
+            selected,
+            run: Arc::new(Mutex::new(None)),
+            info: Arc::new(Mutex::new(BTreeMap::new())),
+            form: None,
+            browser: None,
+            filter_edit: None,
+            settings_open: false,
+            revealed: None,
+            connect: None,
+            setting_up: None,
+            pending_keep: None,
+            pending_remove: None,
+            renaming: None,
+            adding_share: None,
+            update: Arc::new(Mutex::new(None)),
+            update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            update_asked: false,
+            remove_files: false,
+            remove_probe: None,
+            told: BTreeMap::new(),
+            at_login: gbackup_core::autostart::enabled(),
+            toast: None,
+            overdue_notified: BTreeMap::new(),
+            recovery: Arc::new(Mutex::new(None)),
+            handled_finish: true,
+            stopped_by_hand: Default::default(),
+            tray: None,
+            tray_title: String::new(),
+            tray_failed: false,
+            started_hidden: std::env::args().any(|a| a == "--hidden"),
+            hide_frames: 4,
+            dock_badge: String::new(),
+            auto: BTreeMap::new(),
+            last_tick: None,
+            quitting: false,
+            tray_open_id: None,
+            tray_quit_id: None,
+            logo: cc.egui_ctx.load_texture(
+                "logo",
+                egui::ColorImage::from_rgba_unmultiplied([160, 160], &logo::render(160)),
+                egui::TextureOptions::LINEAR,
+            ),
+            autostart: {
+                let args: Vec<String> = std::env::args().collect();
+                args.iter().position(|a| a == "--backup").and_then(|i| args.get(i + 1).cloned())
+            },
+            autobrowse: {
+                let args: Vec<String> = std::env::args().collect();
+                args.iter().position(|a| a == "--browse").and_then(|i| args.get(i + 1).cloned())
+            },
+        };
+        if let Some(name) = app.selected.clone() {
+            app.load_info(&name, &cc.egui_ctx);
+        }
+        // Nothing set up yet: open straight into the walkthrough.
+        let mut app = app;
+        if app.config.plans.is_empty() {
+            app.form = Some(new_plan_form(true));
+        }
+        // `--connect <folder>` opens straight at "I already have a backup" for
+        // that drive, as the recovery drive's instructions describe.
+        {
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(folder) = args.iter().position(|a| a == "--connect").and_then(|i| args.get(i + 1)) {
+                let folder = PathBuf::from(folder);
+                let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
+                app.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
+            }
+        }
+        if std::env::args().any(|a| a == "--settings") {
+            app.settings_open = true;
+            app.form = None;
+        }
+                // `--walkthrough <page>` opens the walkthrough at a page with sample
+        // answers filled in. Used for screenshots and the manual.
+        let args: Vec<String> = std::env::args().collect();
+        if let Some(page) = args.iter().position(|a| a == "--walkthrough").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<usize>().ok()) {
+            let mut form = new_plan_form(true);
+            form.step = page.min(5);
+            form.name = "documents".into();
+            form.sources = form.suggested.iter().take(2).map(|(_, p)| p.clone()).collect();
+            form.destination = form
+                .places
+                .first()
+                .map(|p| p.path.join("GBackup").join("documents").display().to_string())
+                .unwrap_or_else(|| "/Volumes/Backup Drive/GBackup/documents".into());
+            app.form = Some(form);
+        }
+        app
+    }
+
+    pub(crate) fn busy(&self) -> bool {
+        self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_none())).unwrap_or(false)
+    }
+
+    pub(crate) fn load_info(&self, plan: &str, ctx: &egui::Context) {
+        let Ok(plan) = self.config.plan(plan).cloned() else { return };
+        let (info, ctx) = (self.info.clone(), ctx.clone());
+        if let Ok(mut map) = info.lock() {
+            map.entry(plan.name.clone()).or_default().loading = true;
+        }
+        std::thread::spawn(move || {
+            let result = Config::load().map_err(|e| e.to_string()).and_then(|config| {
+                engine::list_snapshots(&config, &plan, Arc::new(gbackup_core::NullSink)).map_err(|e| e.to_string())
+            });
+            let fast_bytes = plan.fast_restore.as_ref().map(|p| space::dir_size(p));
+            let fast_free = plan.fast_restore.as_ref().and_then(|p| space::free_space(p).ok());
+            if let Ok(mut map) = info.lock() {
+                map.insert(plan.name.clone(), Info { loading: false, snapshots: result, fast_bytes, fast_free });
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Run `work` on a background thread, reporting through the shared run state.
+    pub(crate) fn start<F>(&mut self, ctx: &egui::Context, plan: &str, kind: &'static str, work: F)
+    where
+        F: FnOnce(Arc<dyn EventSink>) -> Result<String, String> + Send + 'static,
+    {
+        if self.busy() {
+            return;
+        }
+        if let Ok(mut guard) = self.run.lock() {
+            *guard = Some(Run {
+                plan: plan.to_string(),
+                kind,
+                phase: kind.to_string(),
+                step: "Starting".into(),
+                done: 0,
+                total: None,
+                bytes: false,
+                step_started: Instant::now(),
+                started: Instant::now(),
+                retry: None,
+                log: Vec::new(),
+                outcome: None,
+                automatic: false,
+                samples: VecDeque::new(),
+                speed: 0.0,
+                speed_history: Vec::new(),
+                last_history: Instant::now(),
+                current: None,
+                recent: VecDeque::new(),
+                sent_files: 0,
+                same_files: 0,
+            });
+        }
+        self.handled_finish = false;
+        gbackup_core::control::reset();
+        let (run, ctx) = (self.run.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let sink: Arc<dyn EventSink> = Arc::new(Sink { run: run.clone(), ctx: ctx.clone() });
+            // A fault inside the job must end as an error on screen, never as a
+            // job that looks as if it is still running for ever.
+            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(sink)))
+                .unwrap_or_else(|_| Err("GBackup hit an internal fault and stopped this job. The details are in the log.".to_string()));
+            // Stopped by the person: that is the outcome, whatever the job said on its way out.
+            let stopped = gbackup_core::control::stopping();
+            let outcome = if stopped && outcome.is_err() { Err(STOPPED.to_string()) } else { outcome };
+            if let (Err(problem), false) = (&outcome, stopped) {
+                // Sent only if the person allows reports, and only for faults that are ours to fix.
+                let _ = gbackup_core::report::problem(kind, problem, "desktop");
+            }
+            if let Ok(mut guard) = run.lock() {
+                if let Some(r) = guard.as_mut() {
+                    r.outcome = Some(outcome);
+                }
+            }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Ask, off the interface thread, whether a newer version is out.
+    /// Change a backup's network addresses and save.
+    pub(crate) fn change_share(&mut self, name: &str, change: impl FnOnce(&mut Plan) -> bool) {
+        if let Ok(mut fresh) = Config::load() {
+            if fresh.plan_mut(name).map(change).unwrap_or(false) && fresh.save().is_ok() {
+                self.config = fresh;
+            }
+        }
+    }
+
+    pub(crate) fn check_for_update(&self, ctx: &egui::Context) {
+        use std::sync::atomic::Ordering;
+        if self.update_checking.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let (slot, flag, ctx) = (self.update.clone(), self.update_checking.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let found = gbackup_core::update::newer_version();
+            if let Ok(mut s) = slot.lock() {
+                *s = found;
+            }
+            flag.store(false, Ordering::Relaxed);
+            ctx.request_repaint();
+        });
+    }
+
+    pub(crate) fn notify(&self, title: &str, body: &str) {
+        if !self.config.settings.notify_on_problems {
+            return;
+        }
+        let _ = notify_rust::Notification::new().appname("GBackup").summary(title).body(body).show();
+    }
+
+    pub(crate) fn start_backup(&mut self, ctx: &egui::Context, plan: Plan, automatic: bool) {
+        if !automatic {
+            self.stopped_by_hand.remove(&plan.name);
+        }
+        let name = plan.name.clone();
+        self.start(ctx, &name, "Backing up", move |sink| {
+            let config = Config::load().map_err(|e| e.to_string())?;
+            let r = engine::run_backup(&config, &plan, sink).map_err(|e| e.to_string())?;
+            // Each sentence is put into the person's language on its own, with
+            // the numbers placed afterwards, so nothing in it can be mistaken
+            // for part of another sentence.
+            let mut msg = tf(
+                "Backup complete. {} files checked ({}), {} of new data sent.",
+                &[&r.destination.files.to_string(), &human::bytes(r.destination.bytes_processed), &human::bytes(r.destination.bytes_added)],
+            );
+            if r.destination.unreadable > 0 {
+                msg.push(' ');
+                msg.push_str(&tf("{} files or folders could not be read and are NOT in this backup. Open the log to see which.", &[&r.destination.unreadable.to_string()]));
+            }
+            if let Some(p) = r.fast_restore_problem {
+                msg.push(' ');
+                msg.push_str(&tf("The fast-restore copy was NOT updated: {}", &[&tr(&p)]));
+            }
+            if let Some(c) = r.cleanup.filter(|c| c.removed > 0) {
+                msg.push(' ');
+                msg.push_str(&tf("{} old points in time were thinned out; {} are kept.", &[&c.removed.to_string(), &c.kept.to_string()]));
+            }
+            Ok(msg)
+        });
+        if automatic {
+            if let Ok(mut guard) = self.run.lock() {
+                if let Some(run) = guard.as_mut() {
+                    run.automatic = true;
+                }
+            }
+        }
+    }
+
+    pub(crate) fn show_window(&self, ctx: &egui::Context) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Work that must keep going while the window is hidden.
+    pub(crate) fn background(&mut self, ctx: &egui::Context) {
+        self.update_tray();
+        // Started at login but there is no tray icon to live in: show the window after all.
+        if self.started_hidden && self.tray.is_none() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            self.started_hidden = false;
+        } else if self.started_hidden && self.hide_frames > 0 {
+            // The window library shows every window once it has drawn its first
+            // frame, so the quiet start hides it again straight away.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hide_frames -= 1;
+            ctx.request_repaint();
+        }
+
+        // Menu bar / tray menu.
+        while let Ok(event) = tray_icon::menu::MenuEvent::receiver().try_recv() {
+            if Some(&event.id) == self.tray_open_id.as_ref() {
+                self.show_window(ctx);
+            } else if Some(&event.id) == self.tray_quit_id.as_ref() {
+                // Never quit in the middle of a backup: show the window instead.
+                if self.busy() {
+                    self.show_window(ctx);
+                } else {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+
+        // A second launch asked us to show the window.
+        if let Ok(dir) = gbackup_core::config::home_dir() {
+            let request = dir.join("show.request");
+            if request.exists() {
+                let _ = std::fs::remove_file(&request);
+                self.show_window(ctx);
+            }
+        }
+
+        // Closing the window keeps GBackup running in the menu bar, so
+        // scheduled backups still happen. A running backup is never cut off.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            let has_tray = self.config.settings.menu_bar_icon && self.tray.is_some();
+            if has_tray {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            } else if self.busy() {
+                // No tray icon to come back through: keep the window, out of the
+                // way, so the running job is neither cut off nor out of reach.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
+        }
+
+        // Scheduler: look every 20 seconds.
+        let tick_due = self.last_tick.is_none_or(|t| t.elapsed().as_secs() >= 20);
+        if tick_due {
+            self.last_tick = Some(Instant::now());
+            if !self.busy() {
+                if let Ok(mut fresh) = Config::load() {
+                    let _ = engine::note_shares(&mut fresh);
+                    self.config = fresh;
+                }
+            }
+            let now = chrono::Utc::now().timestamp();
+            let mut start = None;
+            self.auto.clear();
+            for plan in &self.config.plans {
+                let status = schedule::auto_status(&self.config, plan, now);
+                // Due, and nobody else (another window, the command line) is on it
+                // already: in that case it is simply being done, so wait quietly.
+                if status == Auto::Due && start.is_none() && !self.stopped_by_hand.contains(&plan.name) && engine::plan_lock(&self.config, &plan.name).is_ok() {
+                    start = Some(plan.clone());
+                }
+                self.auto.insert(plan.name.clone(), status);
+            }
+            if let (Some(plan), false) = (start, self.busy()) {
+                self.start_backup(ctx, plan, true);
+            }
+            // Say so, once a day at most, when a scheduled backup has not succeeded for days.
+            let overdue: Vec<String> = self
+                .config
+                .plans
+                .iter()
+                .filter(|p| p.schedule != Schedule::Off)
+                .filter(|p| self.config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400))
+                .map(|p| p.name.clone())
+                .collect();
+            for name in overdue {
+                if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
+                    self.overdue_notified.insert(name.clone(), Instant::now());
+                    self.notify(&tr("Backup is overdue"), &tf("\"{}\" has not been backed up for more than 3 days.", &[&name]));
+                }
+            }
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
+    }
+}

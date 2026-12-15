@@ -1,0 +1,53 @@
+use crate::*;
+
+pub(crate) const DONATE_URL: &str = "https://gbackupapp.com/donate/";
+pub(crate) const SUPPORT_URL: &str = "https://gworkshop.app/support/";
+
+/// Open a file or folder in the system's own viewer.
+pub(crate) fn open_in_system(path: &std::path::Path) {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(target_os = "windows") {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    let _ = std::process::Command::new(program).arg(path).spawn();
+}
+
+/// What to paste into a bug report: version, system and the recent log, with
+/// the home folder's name taken out.
+/// Where a restore really goes. Restoring into a folder that already has
+/// files in it would replace those with the older, backed-up versions, so
+/// the files go into a new folder inside it instead, named for today.
+/// Nothing the person has now is ever written over.
+pub(crate) fn safe_restore_target(picked: PathBuf) -> PathBuf {
+    let empty = std::fs::read_dir(&picked).is_ok_and(|mut d| !d.any(|e| e.is_ok_and(|e| e.file_name() != ".DS_Store")));
+    if empty || !picked.exists() {
+        return picked;
+    }
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H.%M").to_string();
+    let mut target = picked.join(format!("Restored {stamp}"));
+    let mut n = 2;
+    while target.exists() {
+        target = picked.join(format!("Restored {stamp} ({n})"));
+        n += 1;
+    }
+    target
+}
+
+pub(crate) fn diagnostics() -> String {
+    let mut text = format!("{}\n\nRecent activity:\n", gbackup_core::logfile::system_line());
+    for line in gbackup_core::logfile::tail(80) {
+        // The same scrubbing as an automatic report: no file names, folders or paths.
+        text.push_str(&gbackup_core::report::scrub(&line));
+        text.push('\n');
+    }
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let home = home.to_string_lossy().into_owned();
+        if home.len() > 3 {
+            text = text.replace(&home, "~");
+        }
+    }
+    text
+}
