@@ -10,6 +10,9 @@ use gbackup_core::config::{Config, Plan};
 use gbackup_core::{control, engine, Error, Event, EventSink};
 
 const MB: u64 = 1024 * 1024;
+/// Files per round, a quarter of a megabyte each.
+const FILES: u32 = 480;
+const ALL: u64 = FILES as u64 * MB / 4;
 
 /// Files that neither compress nor repeat, so every byte has to be sent.
 fn fill(folder: &Path, files: u32, seed: u64) {
@@ -53,7 +56,7 @@ fn pause_holds_and_stop_ends_a_backup() {
     std::fs::create_dir_all(&dest).unwrap();
     std::env::set_var("GBACKUP_HOME", &home);
     std::env::set_var("GBACKUP_PASSWORD", "test-only-password");
-    fill(&source, 160, 1);
+    fill(&source, FILES, 1);
 
     let plan: Plan = toml::from_str(&format!(
         "name = \"control\"\nsources = [{:?}]\ndestination = {:?}\n",
@@ -74,7 +77,8 @@ fn pause_holds_and_stop_ends_a_backup() {
         Watch {
             done: AtomicU64::new(0),
             acted: AtomicBool::new(false),
-            at: 5 * MB,
+            // The first sign of progress, so a fast computer cannot finish first.
+            at: 1,
             act: Box::new(move || {
                 control::pause();
                 let (me, seen) = (me.clone(), seen.clone());
@@ -92,19 +96,19 @@ fn pause_holds_and_stop_ends_a_backup() {
     let report = engine::run_backup(&config, &plan, watch.clone()).expect("a paused backup finishes once resumed");
     let (first, second) = seen.lock().unwrap().expect("the backup was paused part way");
     assert_eq!(first, second, "progress moved while paused");
-    assert!(first < 40 * MB, "paused only after the work was done: {first}");
-    assert_eq!(report.destination.files, 160);
+    assert!(first < ALL, "paused only after the work was done: {first}");
+    assert_eq!(report.destination.files, FILES as u64);
 
     // Stop part way: it ends as stopped, not as a failure.
-    fill(&source, 160, 2);
+    fill(&source, FILES, 2);
     control::reset();
-    let watch = Arc::new(Watch { done: AtomicU64::new(0), acted: AtomicBool::new(false), at: 45 * MB, act: Box::new(control::stop) });
+    let watch = Arc::new(Watch { done: AtomicU64::new(0), acted: AtomicBool::new(false), at: ALL + 1, act: Box::new(control::stop) });
     let started = std::time::Instant::now();
     let stopped = engine::run_backup(&config, &plan, watch.clone());
     assert!(matches!(stopped, Err(Error::Stopped)), "got {stopped:?}");
     assert!(started.elapsed() < Duration::from_secs(20), "stop was slow");
-    // 80 MB in all: the first 40 are already in the backup, the stop lands in the new 40.
-    assert!(watch.done.load(Ordering::SeqCst) < 80 * MB, "it ran to the end before stopping");
+    // The first half is already in the backup; the stop lands in the new half.
+    assert!(watch.done.load(Ordering::SeqCst) < 2 * ALL, "it ran to the end before stopping");
     let state = Config::load().unwrap().state("control");
     assert!(state.last_error.is_none(), "a stop was recorded as a failure: {:?}", state.last_error);
     assert!(state.in_progress, "what was sent must be picked up by the next run");
@@ -114,7 +118,7 @@ fn pause_holds_and_stop_ends_a_backup() {
     // The next backup picks up and completes.
     control::reset();
     let report = engine::run_backup(&config, &plan, Arc::new(gbackup_core::NullSink)).expect("the backup after a stop completes");
-    assert_eq!(report.destination.files, 320);
+    assert_eq!(report.destination.files, 2 * FILES as u64);
     assert!(!Config::load().unwrap().state("control").in_progress);
     let _ = std::fs::remove_dir_all(&root);
 }
