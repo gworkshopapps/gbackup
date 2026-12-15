@@ -386,5 +386,15 @@
 "Rename this backup": "このバックアップの名前を変更",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "英字、数字、ハイフンが使えます。バックアップ済みの内容はそのまま引き継がれます。",
 "Rename": "名前を変更",
-"Type a time, such as 1:30 PM or 13:30": "時刻を入力してください（例：1:30 PM または 13:30）"
+"Type a time, such as 1:30 PM or 13:30": "時刻を入力してください（例：1:30 PM または 13:30）",
+"Add a network address": "ネットワークアドレスを追加",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "同じ共有フォルダーの別のアドレスです。たとえば、自宅でのアドレスと、VPN経由でのアドレスなどです。Finderで一度接続してパスワードを保存しておくと、GBackupが確認なしで再接続できます。",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "共有フォルダーのアドレスではありません。たとえば smb://192.168.0.2/Backups のような形です。",
+"Network addresses": "ネットワークアドレス",
+"Forget": "忘れる",
+"Add address…": "アドレスを追加…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "共有フォルダーとの接続が切れても、GBackupが自動で再接続し、バックアップは続行されます。応答したアドレスを順に試し、自宅のネットワークを最初に試します。",
+"The destination is not connected. Waiting for it to come back": "保存先が接続されていません。戻るのを待っています",
+"The destination is back. Carrying on": "保存先が戻りました。続行します",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "バックアップの保存先が接続されていません。戻ると、バックアップは自動で続行されます"
 }

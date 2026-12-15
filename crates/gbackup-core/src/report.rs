@@ -113,6 +113,7 @@ pub fn worth_reporting(message: &str) -> bool {
         "not enough free space",
         "no backup was found",
         "already exists",
+        "already being worked on",
         "already holds a backup",
         "already has files",
         "is not a folder",

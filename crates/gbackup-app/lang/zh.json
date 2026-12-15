@@ -386,5 +386,15 @@
 "Rename this backup": "重命名此备份",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "可使用字母、数字和短横线。已备份的所有内容都会保留。",
 "Rename": "重命名",
-"Type a time, such as 1:30 PM or 13:30": "请输入时间，例如 1:30 PM 或 13:30"
+"Type a time, such as 1:30 PM or 13:30": "请输入时间，例如 1:30 PM 或 13:30",
+"Add a network address": "添加网络地址",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "同一个共享文件夹的另一个地址，例如它在家里的地址和通过 VPN 访问的地址。请先在 Finder 中连接一次并保存密码，这样 GBackup 就能在不询问的情况下重新连接。",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "这不是共享文件夹的地址。地址的格式类似 smb://192.168.0.2/Backups",
+"Network addresses": "网络地址",
+"Forget": "忘记",
+"Add address…": "添加地址…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "共享文件夹断开连接时，GBackup 会自动重新连接，备份继续进行。每个有响应的地址都会尝试，优先尝试家里的网络。",
+"The destination is not connected. Waiting for it to come back": "备份的目标位置没有连接。正在等待它恢复",
+"The destination is back. Carrying on": "目标位置已恢复。继续备份",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "备份的目标位置没有连接。恢复后备份会自动继续"
 }

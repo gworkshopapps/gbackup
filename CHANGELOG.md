@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.3
+
+For laptops that come and go:
+- A backup that loses its destination part-way (the laptop left the network, the drive was unplugged) now waits for it, reconnects the share by itself and carries on. If it stays away, the backup steps aside and starts again the moment the destination is back, instead of waiting a quarter of an hour.
+- A network share can be known by several addresses, for example the storage box at home and the same box over a VPN such as Tailscale. GBackup notes each address the first time the share is connected that way, tries each one that answers when the share drops, and prefers the home network. See them on the backup's page under "Network addresses", or with `gbackup plan share <name>`.
+- A connection left hanging by a network that is no longer there is cleared away before reconnecting, and no longer freezes the window while GBackup looks at it.
+- "Already being worked on" is no longer sent as a problem report.
+
 ## 0.7.2
 
 - The time of a daily backup can be typed: "1:30 PM", "13:30", "9" and similar all work. The list beside it offers every half hour. Before, only whole hours could be chosen.

@@ -386,5 +386,15 @@
 "Rename this backup": "Bu yedeği yeniden adlandır",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Harfler, rakamlar ve tireler. Daha önce yedeklenen her şey onunla kalır.",
 "Rename": "Yeniden adlandır",
-"Type a time, such as 1:30 PM or 13:30": "Bir saat yazın, örneğin 1:30 PM veya 13:30"
+"Type a time, such as 1:30 PM or 13:30": "Bir saat yazın, örneğin 1:30 PM veya 13:30",
+"Add a network address": "Ağ adresi ekle",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Aynı paylaşılan klasör için başka bir adres; örneğin evdeki adresi ile VPN üzerinden olan adresi. Finder'da bir kez bağlanın ve parolayı kaydedin; böylece GBackup sormadan yeniden bağlanabilir.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "Bu bir paylaşım adresi değil. Şuna benzemeli: smb://192.168.0.2/Backups",
+"Network addresses": "Ağ adresleri",
+"Forget": "Unut",
+"Add address…": "Adres ekle…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "Paylaşılan klasörün bağlantısı koptuğunda GBackup kendiliğinden yeniden bağlanır ve yedekleme devam eder. Yanıt veren her adres denenir, önce ev ağı denenir.",
+"The destination is not connected. Waiting for it to come back": "Hedef bağlı değil. Geri gelmesi bekleniyor",
+"The destination is back. Carrying on": "Hedef geri geldi. Devam ediliyor",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "yedekleme hedefi bağlı değil. Hedef geri gelince yedekleme kendiliğinden devam edecek"
 }

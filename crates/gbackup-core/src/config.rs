@@ -24,6 +24,10 @@ pub struct Plan {
     /// The address only: the password stays in the system's own keychain.
     #[serde(default)]
     pub share: Option<String>,
+    /// Other addresses for the same share: the storage box as it is reached
+    /// at home, over a VPN and so on. Each is tried when the share has dropped.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub share_also: Vec<String>,
     /// Ready-made filters from the library that are switched on (see `filters`).
     #[serde(default)]
     pub filters: Vec<String>,
@@ -58,6 +62,41 @@ impl Plan {
     /// The name its points in time are filed under: the first name it had.
     pub fn tag_name(&self) -> &str {
         self.snapshot_tag.as_deref().unwrap_or(&self.name)
+    }
+
+    /// Every address this backup's share is known by, the home network first
+    /// (it is the faster road when both answer).
+    pub fn share_addresses(&self) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for a in self.share.iter().chain(self.share_also.iter()) {
+            if !all.iter().any(|b| crate::share::same(a, b)) {
+                all.push(a.clone());
+            }
+        }
+        all.sort_by_key(|a| !crate::share::on_home_network(a));
+        all
+    }
+
+    /// Add an address for the share. False when it was already known.
+    pub fn add_share_address(&mut self, address: &str) -> bool {
+        if self.share_addresses().iter().any(|a| crate::share::same(a, address)) {
+            return false;
+        }
+        match self.share {
+            None => self.share = Some(address.to_string()),
+            Some(_) => self.share_also.push(address.to_string()),
+        }
+        true
+    }
+
+    /// Forget an address. False when it was not known.
+    pub fn remove_share_address(&mut self, address: &str) -> bool {
+        let before = self.share_addresses().len();
+        self.share_also.retain(|a| !crate::share::same(a, address));
+        if self.share.as_deref().is_some_and(|a| crate::share::same(a, address)) {
+            self.share = if self.share_also.is_empty() { None } else { Some(self.share_also.remove(0)) };
+        }
+        self.share_addresses().len() != before
     }
 }
 
@@ -176,6 +215,10 @@ pub struct PlanState {
     /// Files and folders the last backup could not read, and so does not hold.
     #[serde(default)]
     pub last_unreadable: u64,
+    /// The last run stopped because the destination went away (left the
+    /// network, drive unplugged). It carries on as soon as it is back.
+    #[serde(default)]
+    pub waiting_for_destination: bool,
 }
 
 /// App-wide preferences.

@@ -9,15 +9,14 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// The share address (`smb://user@host/Share`) for a folder on a mounted
-/// network share, or None for local disks.
-pub fn address_for(path: &Path) -> Option<String> {
+/// The network share a folder lives on, as (address, where it is mounted).
+pub fn mounted_under(path: &Path) -> Option<(String, String)> {
     #[cfg(target_os = "macos")]
     {
         let text = String::from_utf8(std::process::Command::new("mount").output().ok()?.stdout).ok()?;
         let path = path.to_string_lossy();
         // Lines look like: //user@host/Share on /Volumes/Share (smbfs, nodev, ...)
-        let mut best: Option<(usize, String)> = None;
+        let mut best: Option<(String, String)> = None;
         for line in text.lines() {
             let Some((source, rest)) = line.split_once(" on ") else { continue };
             let Some((mount_point, kind)) = rest.rsplit_once(" (") else { continue };
@@ -31,21 +30,50 @@ pub fn address_for(path: &Path) -> Option<String> {
                 continue;
             };
             let under = path == mount_point || path.starts_with(&format!("{mount_point}/"));
-            if under && best.as_ref().is_none_or(|(len, _)| mount_point.len() > *len) {
+            if under && best.as_ref().is_none_or(|(_, m)| mount_point.len() > m.len()) {
                 let address = match scheme {
                     // nfs sources are host:/export
                     "nfs" => format!("nfs://{}", source.replacen(":/", "/", 1)),
                     _ => format!("{scheme}:{source}"),
                 };
-                best = Some((mount_point.len(), address));
+                best = Some((address, mount_point.to_string()));
             }
         }
-        best.map(|(_, a)| a)
+        best
     }
     #[cfg(not(target_os = "macos"))]
     {
         let _ = path;
         None
+    }
+}
+
+/// The share address (`smb://user@host/Share`) for a folder on a mounted
+/// network share, or None for local disks.
+pub fn address_for(path: &Path) -> Option<String> {
+    mounted_under(path).map(|(address, _)| address)
+}
+
+/// True when the text is a share address GBackup can reconnect:
+/// `smb://host/Share`, also afp and nfs.
+pub fn valid(address: &str) -> bool {
+    host_and_port(address).is_some_and(|(host, _)| !host.is_empty())
+        && address.split_once("://").is_some_and(|(_, rest)| rest.split('/').nth(1).is_some_and(|share| !share.is_empty()))
+        && !address.chars().any(|c| c.is_control())
+}
+
+/// Two addresses for the same place, whatever the user name or letter case.
+pub fn same(a: &str, b: &str) -> bool {
+    without_user(a).trim_end_matches('/').eq_ignore_ascii_case(without_user(b).trim_end_matches('/'))
+}
+
+/// True for an address on the local network (192.168.x.x, 10.x.x.x,
+/// 172.16-31.x.x, a `.local` name): the fast road, tried before a VPN's.
+pub fn on_home_network(address: &str) -> bool {
+    let Some((host, _)) = host_and_port(address) else { return false };
+    match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => ip.is_private(),
+        Err(_) => host.to_ascii_lowercase().ends_with(".local") || !host.contains('.'),
     }
 }
 
@@ -88,7 +116,12 @@ pub fn allow_now() {
 /// tries when the machine answers, at most once every two minutes, and it
 /// never asks the user for anything (a share needing a password it does not
 /// have is simply left alone). Returns true when a connect was attempted.
-pub fn reconnect(address: &str) -> bool {
+/// A share may be known by several addresses (at home, over a VPN):
+/// each one that answers is tried in turn until `connected` says the
+/// destination is there. `folder` is the destination: a dead connection still
+/// sitting on its mount point (the laptop left that network) is cleared away
+/// first, so the new one lands in the same place.
+pub fn reconnect_any(addresses: &[String], folder: Option<&Path>, connected: &dyn Fn() -> bool) -> bool {
     {
         let Ok(mut last) = LAST_TRY.lock() else { return false };
         if last.is_some_and(|t| t.elapsed() < Duration::from_secs(120)) {
@@ -96,10 +129,28 @@ pub fn reconnect(address: &str) -> bool {
         }
         *last = Some(Instant::now());
     }
-    if !reachable(address) {
+    let answering: Vec<&String> = addresses.iter().filter(|a| reachable(a)).collect();
+    if answering.is_empty() {
         return false;
     }
-    crate::logfile::write(&format!("reconnecting the share {}", without_user(address)));
+    if let Some((old, mount_point)) = folder.and_then(mounted_under) {
+        if !reachable(&old) {
+            crate::logfile::write(&format!("clearing the dead connection to {}", without_user(&old)));
+            let _ = std::process::Command::new("umount").args(["-f", &mount_point]).output();
+        }
+    }
+    let mut tried = false;
+    for address in answering {
+        crate::logfile::write(&format!("reconnecting the share {}", without_user(address)));
+        tried |= mount(address);
+        if connected() {
+            break;
+        }
+    }
+    tried
+}
+
+fn mount(address: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
         // Finder's own mount, which uses the sign-in saved in the keychain.
@@ -110,6 +161,7 @@ pub fn reconnect(address: &str) -> bool {
     }
     #[cfg(not(target_os = "macos"))]
     {
+        let _ = address;
         false
     }
 }
@@ -136,6 +188,24 @@ mod tests {
         assert_eq!(host_and_port("smb://u@host:4450/Share/sub"), Some(("host".into(), 4450)));
         assert_eq!(host_and_port("afp://host/Share"), Some(("host".into(), 548)));
         assert_eq!(host_and_port("/Volumes/Drive"), None);
+    }
+
+    #[test]
+    fn knows_addresses() {
+        assert!(valid("smb://greg@192.168.0.2/Backups"));
+        assert!(valid("smb://nas.local/Backups/sub"));
+        assert!(!valid("smb://192.168.0.2"));
+        assert!(!valid("smb://192.168.0.2/"));
+        assert!(!valid("http://host/Share"));
+        assert!(!valid("/Volumes/Backups"));
+        assert!(same("smb://greg@NAS/Backups", "smb://nas/backups/"));
+        assert!(!same("smb://192.168.0.2/Backups", "smb://100.79.0.1/Backups"));
+        assert!(on_home_network("smb://192.168.0.2/Backups"));
+        assert!(on_home_network("smb://u@10.0.0.9/Share"));
+        assert!(on_home_network("smb://nas.local/Share"));
+        assert!(on_home_network("smb://nas/Share"));
+        assert!(!on_home_network("smb://100.79.0.1/Backups"));
+        assert!(!on_home_network("smb://nas.example.com/Backups"));
     }
 
     #[test]

@@ -132,7 +132,10 @@ pub fn next_run(schedule: Schedule, state: &PlanState, now: i64) -> Option<i64> 
         }
     };
     // Do not hammer a destination that just failed.
+    // A run that stopped only because the destination went away is not a
+    // failure to cool off from: it carries on the moment it is back.
     let earliest = match (state.last_attempt_unix, &state.last_error) {
+        (Some(_), Some(_)) if state.waiting_for_destination => i64::MIN,
         (Some(attempt), Some(_)) => attempt + RETRY_AFTER_FAILURE_SECS,
         _ => i64::MIN,
     };
@@ -194,10 +197,8 @@ pub fn hold_reason(config: &Config, plan: &Plan) -> Option<Hold> {
     if !crate::engine::destination_available(plan) {
         // A dropped network share is reconnected quietly when its machine
         // answers; the backup then starts on the next look.
-        if let Some(address) = &plan.share {
-            if crate::share::reconnect(address) && crate::engine::destination_available(plan) {
-                return None;
-            }
+        if crate::engine::reconnect(plan) {
+            return None;
         }
         return Some(Hold::DestinationUnavailable);
     }
@@ -285,6 +286,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(next_run(Schedule::Every { hours: 1 }, &st, now), Some(now - 60 + RETRY_AFTER_FAILURE_SECS));
+    }
+
+    #[test]
+    fn a_dropped_destination_does_not_back_off() {
+        let now = 1_800_000_000;
+        let st = PlanState {
+            last_attempt_unix: Some(now - 60),
+            last_error: Some("not connected".into()),
+            waiting_for_destination: true,
+            ..Default::default()
+        };
+        assert_eq!(next_run(Schedule::Every { hours: 1 }, &st, now), Some(now));
     }
 
     #[test]

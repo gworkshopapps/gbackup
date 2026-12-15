@@ -166,6 +166,17 @@ enum PlanCmd {
     },
     /// Give a backup another name. Everything it has backed up stays with it.
     Rename { name: String, new_name: String },
+    /// The addresses a backup's network share is reached by (at home, over a
+    /// VPN). With no options, shows them. Each is tried when the share drops.
+    Share {
+        name: String,
+        /// Add an address, e.g. smb://192.168.0.2/Backups. Repeatable.
+        #[arg(long)]
+        add: Vec<String>,
+        /// Forget an address. Repeatable.
+        #[arg(long)]
+        remove: Vec<String>,
+    },
     /// Store the password for an existing backup in the system keychain.
     Password { name: String },
     /// Show a backup's recovery password, so you can write it down.
@@ -439,6 +450,7 @@ fn run(cli: &Cli) -> Result<()> {
                 sources,
                 excludes: a.excludes.iter().filter_map(|e| gbackup_core::filters::normalize(e)).collect(),
                 share: None,
+                share_also: Vec::new(),
                 filters: if a.no_filters {
                     Vec::new()
                 } else if a.filters.is_empty() {
@@ -551,6 +563,36 @@ fn run(cli: &Cli) -> Result<()> {
                 out(serde_json::json!({ "ok": true, "plan": plan, "state": config.state(name) }));
             } else {
                 print_plan(&config, plan);
+            }
+        }
+        Command::Plan(PlanCmd::Share { name, add, remove }) => {
+            for address in add {
+                if !gbackup_core::share::valid(address) {
+                    return Err(gbackup_core::Error::Invalid(format!("\"{address}\" is not a share address. It looks like smb://192.168.0.2/Backups")).into());
+                }
+            }
+            let plan = config.plan_mut(name)?;
+            let mut changed = false;
+            for address in add {
+                changed |= plan.add_share_address(address);
+            }
+            for address in remove {
+                changed |= plan.remove_share_address(address);
+            }
+            let addresses = plan.share_addresses();
+            if changed {
+                config.save()?;
+            }
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "plan": name, "addresses": addresses }));
+            } else if addresses.is_empty() {
+                println!("\"{name}\" has no network address noted. Add one with: gbackup plan share {name} --add smb://192.168.0.2/Backups");
+            } else {
+                println!("\"{name}\" reaches its share by:");
+                for a in &addresses {
+                    println!("  {a}");
+                }
+                println!("When the share drops, each one that answers is tried, the home network first.\nConnect to each address once in Finder and save the password, so GBackup can reconnect without asking.");
             }
         }
         Command::Plan(PlanCmd::Rename { name, new_name }) => {
@@ -1045,14 +1087,14 @@ fn run(cli: &Cli) -> Result<()> {
             let result = if connected {
                 "already_connected"
             } else {
-                match &plan.share {
-                    None => "no_share_known",
-                    Some(address) if !gbackup_core::share::reachable(address) => "not_reachable",
-                    Some(address) => {
-                        gbackup_core::share::allow_now();
-                        gbackup_core::share::reconnect(address);
-                        if engine::destination_available(plan) { "reconnected" } else { "could_not_connect" }
-                    }
+                let addresses = plan.share_addresses();
+                if addresses.is_empty() {
+                    "no_share_known"
+                } else if !addresses.iter().any(|a| gbackup_core::share::reachable(a)) {
+                    "not_reachable"
+                } else {
+                    gbackup_core::share::allow_now();
+                    if engine::reconnect(plan) { "reconnected" } else { "could_not_connect" }
                 }
             };
             if cli.json {
@@ -1199,10 +1241,12 @@ fn print_plan(config: &Config, p: &Plan) {
         println!("  folder:        {}", src.display());
     }
     println!("  destination:   {}", p.destination);
-    if let Some(share) = &p.share {
+    let shares = p.share_addresses();
+    for (i, share) in shares.iter().enumerate() {
         // Shown without the user name.
         let shown = share.split_once("://").map(|(s, r)| format!("{s}://{}", r.rsplit('@').next().unwrap_or(r))).unwrap_or_default();
-        println!("  network share: {shown} (reconnected by itself when it drops)");
+        let note = if i == 0 { " (reconnected by itself when it drops)" } else { "" };
+        println!("  network share: {shown}{note}");
     }
     println!(
         "  build files:   {}",

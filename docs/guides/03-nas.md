@@ -20,7 +20,16 @@ On a Mac, GBackup also reconnects the share by itself when it has dropped, as lo
 
 ## Backing up from away
 
-If you reach your NAS from outside over a VPN such as Tailscale, backups work from anywhere the share is connected. They will be slower than at home. If the link drops, the next run continues from where it stopped.
+If you reach your NAS from outside over a VPN such as Tailscale, backups work from anywhere the share is connected. They will be slower than at home.
+
+### At home and away: more than one address
+
+The same shared folder usually has two addresses: one on your home network (`smb://192.168.0.2/Backups`) and one over the VPN (`smb://100.x.x.x/Backups`). GBackup can know both. When the share drops, it tries each address that answers, the home network first, so the backup runs wherever you are.
+
+- Connect to the share once by each address in Finder (Go, Connect to Server) and tick "Remember this password in my keychain". GBackup notes the address by itself the next time it opens.
+- Or add one yourself: on the backup's page, under "Network addresses", press "Add address…". On the command line: `gbackup plan share <name> --add smb://192.168.0.2/Backups`.
+
+If the link drops in the middle of a backup, GBackup waits, reconnects and carries on. If the share stays away, the backup starts again by itself as soon as it is back and only sends what is missing.
 
 ## Tips
 

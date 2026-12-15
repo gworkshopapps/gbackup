@@ -386,5 +386,15 @@
 "Rename this backup": "Deze back-up hernoemen",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Letters, cijfers en streepjes. Alles wat al is geback-upt, blijft erbij.",
 "Rename": "Hernoemen",
-"Type a time, such as 1:30 PM or 13:30": "Typ een tijd, bijvoorbeeld 1:30 PM of 13:30"
+"Type a time, such as 1:30 PM or 13:30": "Typ een tijd, bijvoorbeeld 1:30 PM of 13:30",
+"Add a network address": "Een netwerkadres toevoegen",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Nog een adres voor dezelfde gedeelde map, zoals het adres thuis en het adres via een VPN. Maak er één keer verbinding mee in de Finder en bewaar het wachtwoord, zodat GBackup opnieuw kan verbinden zonder te vragen.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "Dat is geen adres van een gedeelde map. Het ziet er zo uit: smb://192.168.0.2/Backups",
+"Network addresses": "Netwerkadressen",
+"Forget": "Vergeten",
+"Add address…": "Adres toevoegen…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "Als de verbinding met de gedeelde map wegvalt, maakt GBackup vanzelf opnieuw verbinding en gaat de back-up verder. Elk adres dat antwoordt wordt geprobeerd, eerst het thuisnetwerk.",
+"The destination is not connected. Waiting for it to come back": "De bestemming is niet aangesloten. Wachten tot die terugkomt",
+"The destination is back. Carrying on": "De bestemming is terug. Verdergaan",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "de bestemming van de back-up is niet aangesloten. De back-up gaat vanzelf verder zodra die terug is"
 }

@@ -336,6 +336,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 sources,
                 excludes: strings("skip").iter().filter_map(|x| gbackup_core::filters::normalize(x)).collect(),
                 share: None,
+                share_also: Vec::new(),
                 filters,
                 destination,
                 destination_options: Default::default(),
@@ -466,14 +467,14 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             let result = if engine::destination_available(plan) {
                 "already_connected"
             } else {
-                match &plan.share {
-                    None => "not_on_a_known_network_share",
-                    Some(address) if !gbackup_core::share::reachable(address) => "storage_not_answering_on_this_network",
-                    Some(address) => {
-                        gbackup_core::share::allow_now();
-                        gbackup_core::share::reconnect(address);
-                        if engine::destination_available(plan) { "reconnected" } else { "could_not_connect" }
-                    }
+                let addresses = plan.share_addresses();
+                if addresses.is_empty() {
+                    "not_on_a_known_network_share"
+                } else if !addresses.iter().any(|a| gbackup_core::share::reachable(a)) {
+                    "storage_not_answering_on_this_network"
+                } else {
+                    gbackup_core::share::allow_now();
+                    if engine::reconnect(plan) { "reconnected" } else { "could_not_connect" }
                 }
             };
             Ok(json!({ "result": result, "destination_connected": engine::destination_available(plan) }))

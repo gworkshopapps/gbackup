@@ -175,15 +175,16 @@ pub fn share_of(plan: &Plan) -> Option<String> {
     local_parent(&plan.destination).and_then(crate::share::address_for)
 }
 
-/// For plans made before shares were noted: record the share each one lives
-/// on, while it is connected. Returns true when anything was learned.
+/// Record the share each plan lives on, while it is connected. A share
+/// reached by another address than the ones already known (at home one day,
+/// over a VPN the next) has that address added, so either road reconnects it
+/// later. Returns true when anything was learned.
 pub fn note_shares(config: &mut Config) -> Result<bool> {
     let mut changed = false;
     for plan in config.plans.iter_mut() {
-        if plan.share.is_none() && destination_available(plan) {
+        if local_parent(&plan.destination).is_some() && destination_available(plan) {
             if let Some(address) = share_of(plan) {
-                plan.share = Some(address);
-                changed = true;
+                changed |= plan.add_share_address(&address);
             }
         }
     }
@@ -191,6 +192,17 @@ pub fn note_shares(config: &mut Config) -> Result<bool> {
         config.save()?;
     }
     Ok(changed)
+}
+
+/// Try to bring a dropped share back by any of its addresses. True when the
+/// destination is available afterwards.
+pub fn reconnect(plan: &Plan) -> bool {
+    let addresses = plan.share_addresses();
+    if addresses.is_empty() {
+        return false;
+    }
+    crate::share::reconnect_any(&addresses, local_parent(&plan.destination), &|| destination_available(plan));
+    destination_available(plan)
 }
 
 pub fn init_plan(config: &Config, plan: &Plan, password: &str) -> Result<()> {
@@ -215,9 +227,52 @@ pub fn init_fast_restore(config: &Config, local: &Path, password: &str) -> Resul
 /// services are assumed reachable and left to the retry logic.
 pub fn destination_available(plan: &Plan) -> bool {
     match local_parent(&plan.destination) {
-        Some(path) => path.join("config").is_file(),
+        Some(path) => answers(&path.join("config")),
         None => true,
     }
+}
+
+/// `path.is_file()`, but never stuck: a network share whose machine has gone
+/// (the laptop left the building) can hold a simple look for a minute or
+/// more. Each look gets six seconds from the moment it starts, long enough
+/// for a busy storage box; no answer in that time counts as "not there". A
+/// look that is still stuck is not started a second time.
+fn answers(file: &Path) -> bool {
+    use std::sync::{Arc, Condvar, Mutex};
+    type Look = Arc<(Mutex<Option<bool>>, Condvar)>;
+    static LOOKS: Mutex<Vec<(PathBuf, std::time::Instant, Look)>> = Mutex::new(Vec::new());
+    const PATIENCE: Duration = Duration::from_secs(6);
+
+    let (started, look) = {
+        let Ok(mut looks) = LOOKS.lock() else { return file.is_file() };
+        match looks.iter().find(|(p, _, _)| p == file) {
+            Some((_, started, look)) => (*started, look.clone()),
+            None => {
+                let look: Look = Arc::new((Mutex::new(None), Condvar::new()));
+                let started = std::time::Instant::now();
+                looks.push((file.to_path_buf(), started, look.clone()));
+                let (asked, mine) = (file.to_path_buf(), look.clone());
+                std::thread::spawn(move || {
+                    let there = asked.is_file();
+                    if let Ok(mut looks) = LOOKS.lock() {
+                        looks.retain(|(p, _, _)| p != &asked);
+                    }
+                    if let Ok(mut answer) = mine.0.lock() {
+                        *answer = Some(there);
+                    }
+                    mine.1.notify_all();
+                });
+                (started, look)
+            }
+        }
+    };
+    let left = PATIENCE.saturating_sub(started.elapsed());
+    let Ok(answer) = look.0.lock() else { return false };
+    let there = match look.1.wait_timeout_while(answer, left, |a| a.is_none()) {
+        Ok((answer, _)) => answer.unwrap_or(false),
+        Err(_) => false,
+    };
+    there
 }
 
 /// True when a folder destination already contains a backup repository.
@@ -375,6 +430,30 @@ fn copy_report(snap: &SnapshotFile) -> CopyReport {
 }
 
 /// Seconds to wait before retry number `attempt` (1-based): 5, 15, 30, 60, 120, then 300.
+/// How long a running backup waits for a destination that went away before
+/// it steps aside (the scheduler then starts it again when it is back).
+const WAIT_FOR_DESTINATION_SECS: u64 = 10 * 60;
+
+/// Between attempts: if the drive or share has gone, wait for it and try to
+/// reconnect it by each of its addresses. False when it stayed away.
+fn wait_for_destination(plan: &Plan, sink: &Arc<dyn EventSink>) -> bool {
+    if destination_available(plan) {
+        return true;
+    }
+    sink.emit(Event::Info { message: "The destination is not connected. Waiting for it to come back".into() });
+    let started = std::time::Instant::now();
+    let limit = std::env::var("GBACKUP_WAIT_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(WAIT_FOR_DESTINATION_SECS);
+    while started.elapsed().as_secs() < limit {
+        crate::share::allow_now();
+        if reconnect(plan) || destination_available(plan) {
+            sink.emit(Event::Info { message: "The destination is back. Carrying on".into() });
+            return true;
+        }
+        std::thread::sleep(Duration::from_secs(20.min(limit.max(1))));
+    }
+    false
+}
+
 fn backoff_secs(attempt: u32) -> u64 {
     match attempt {
         0 | 1 => 5,
@@ -442,6 +521,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     let mut needs_recovery = state.in_progress;
     let fast_needs_recovery = state.in_progress;
     state.last_attempt_unix = Some(now_unix());
+    state.waiting_for_destination = false;
     // The attempt is on record before anything can fail, so a missing password
     // shows up as this backup needing attention and waits its turn like any other failure.
     let password = match secrets::get_password(&plan.name) {
@@ -537,6 +617,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
                 // Leave `in_progress` set unless nothing can have been uploaded,
                 // so the next run recovers whatever did get through.
                 state.last_error = Some(err.to_string());
+                state.waiting_for_destination = !destination_available(plan);
                 config.save_state(&plan.name, &state)?;
                 return Err(err);
             }
@@ -550,6 +631,15 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
                     reason: e.to_string(),
                 });
                 std::thread::sleep(Duration::from_secs(wait_secs));
+                if !wait_for_destination(plan, &sink) {
+                    // Gone for now (left the network, drive unplugged). What
+                    // was sent is kept; the backup carries on when it is back.
+                    let err = Error::Invalid("the backup destination is not connected. The backup will carry on by itself when it is back".into());
+                    state.last_error = Some(err.to_string());
+                    state.waiting_for_destination = true;
+                    config.save_state(&plan.name, &state)?;
+                    return Err(err);
+                }
             }
         }
     };
@@ -1600,6 +1690,7 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
             excludes: Vec::new(),
             filters: Vec::new(),
             share: None,
+            share_also: Vec::new(),
             destination: location.clone(),
             destination_options: BTreeMap::new(),
             fast_restore: None,

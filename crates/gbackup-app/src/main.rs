@@ -282,6 +282,8 @@ struct App {
     pending_remove: Option<String>,
     /// The backup being renamed: (its name, the text typed so far, what went wrong).
     renaming: Option<(String, String, Option<String>)>,
+    /// Adding a network address to a backup: (backup, typed text, problem).
+    adding_share: Option<(String, String, Option<String>)>,
     /// A newer version, once the check at opening has found one.
     update: Arc<Mutex<Option<String>>>,
     update_checking: Arc<std::sync::atomic::AtomicBool>,
@@ -702,6 +704,7 @@ impl App {
             pending_keep: None,
             pending_remove: None,
             renaming: None,
+            adding_share: None,
             update: Arc::new(Mutex::new(None)),
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             update_asked: false,
@@ -856,6 +859,15 @@ impl App {
     }
 
     /// Ask, off the interface thread, whether a newer version is out.
+    /// Change a backup's network addresses and save.
+    fn change_share(&mut self, name: &str, change: impl FnOnce(&mut Plan) -> bool) {
+        if let Ok(mut fresh) = Config::load() {
+            if fresh.plan_mut(name).map(change).unwrap_or(false) && fresh.save().is_ok() {
+                self.config = fresh;
+            }
+        }
+    }
+
     fn check_for_update(&self, ctx: &egui::Context) {
         use std::sync::atomic::Ordering;
         if self.update_checking.swap(true, Ordering::Relaxed) {
@@ -1536,6 +1548,51 @@ impl eframe::App for App {
                     }
                     Err(e) => self.renaming = Some((old, text, Some(e))),
                 },
+                None => {}
+            }
+        }
+
+        // Another address for a backup's network share.
+        if let Some((name, mut text, mut problem)) = self.adding_share.clone() {
+            let mut answer: Option<bool> = None;
+            egui::Modal::new(egui::Id::new("add-share-address")).show(&ctx, |ui| {
+                ui.set_width(460.0);
+                ui.label(RichText::new(tr("Add a network address")).size(18.0).strong());
+                ui.add_space(4.0);
+                let field = ui.add(egui::TextEdit::singleline(&mut text).hint_text("smb://192.168.0.2/Backups").desired_width(f32::INFINITY));
+                if field.changed() {
+                    problem = None;
+                }
+                field.request_focus();
+                ui.label(RichText::new(tr("Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.")).color(DIM).small());
+                if let Some(p) = &problem {
+                    ui.label(RichText::new(tr(p)).color(BAD));
+                }
+                ui.add_space(10.0);
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                ui.horizontal(|ui| {
+                    if primary(ui, "Add", !text.trim().is_empty()).clicked() || (enter && !text.trim().is_empty()) {
+                        answer = Some(true);
+                    }
+                    if ui.add(egui::Button::new(tr("Cancel")).min_size(egui::vec2(100.0, 36.0))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        answer = Some(false);
+                    }
+                });
+            });
+            self.adding_share = Some((name.clone(), text.clone(), problem));
+            match answer {
+                Some(false) => self.adding_share = None,
+                Some(true) => {
+                    // "192.168.0.2/Backups" is taken as an smb address.
+                    let typed = text.trim();
+                    let address = if typed.contains("://") { typed.to_string() } else { format!("smb://{}", typed.trim_start_matches('/')) };
+                    if !gbackup_core::share::valid(&address) {
+                        self.adding_share = Some((name, text, Some("That is not a share address. It looks like smb://192.168.0.2/Backups".into())));
+                    } else {
+                        self.change_share(&name, |plan| plan.add_share_address(&address));
+                        self.adding_share = None;
+                    }
+                }
                 None => {}
             }
         }
@@ -2408,6 +2465,28 @@ impl App {
                     ui.label(RichText::new(tr("A full copy of this backup, GBackup itself and the steps to follow, on a USB drive. It restores on any computer with no network.")).color(DIM).small());
                 });
                 ui.end_row();
+                let addresses = plan.share_addresses();
+                if !addresses.is_empty() || (cfg!(target_os = "macos") && plan.destination.starts_with("/Volumes/")) {
+                    ui.label(RichText::new(tr("Network addresses")).color(DIM));
+                    ui.vertical(|ui| {
+                        for address in &addresses {
+                            ui.horizontal(|ui| {
+                                // Shown without the user name.
+                                let shown = address.split_once("://").map(|(s, r)| format!("{s}://{}", r.rsplit('@').next().unwrap_or(r))).unwrap_or_else(|| address.clone());
+                                ui.label(RichText::new(shown).monospace());
+                                if ui.small_button(ic(icon::X, "Forget")).clicked() {
+                                    let address = address.clone();
+                                    self.change_share(&plan.name, |plan| plan.remove_share_address(&address));
+                                }
+                            });
+                        }
+                        if ui.small_button(ic(icon::PLUS, "Add address…")).clicked() {
+                            self.adding_share = Some((plan.name.clone(), String::new(), None));
+                        }
+                        ui.label(RichText::new(tr("When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.")).color(DIM).small());
+                    });
+                    ui.end_row();
+                }
                 ui.label(RichText::new(tr("Remove")).color(DIM));
                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::TRASH, "Remove this backup…")).small()).clicked() {
                     self.pending_remove = Some(plan.name.clone());
@@ -2939,6 +3018,7 @@ impl App {
                 excludes: form.excludes.clone(),
                 filters: form.filters.clone(),
                 share: None,
+                share_also: Vec::new(),
                 destination: form.destination.clone(),
                 destination_options: BTreeMap::new(),
                 fast_restore: form.fast.then(|| PathBuf::from(&form.fast_path)),

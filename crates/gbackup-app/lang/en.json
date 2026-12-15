@@ -386,5 +386,15 @@
 "Rename this backup": "Rename this backup",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Letters, numbers and dashes. Everything already backed up stays with it.",
 "Rename": "Rename",
-"Type a time, such as 1:30 PM or 13:30": "Type a time, such as 1:30 PM or 13:30"
+"Type a time, such as 1:30 PM or 13:30": "Type a time, such as 1:30 PM or 13:30",
+"Add a network address": "Add a network address",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "That is not a share address. It looks like smb://192.168.0.2/Backups",
+"Network addresses": "Network addresses",
+"Forget": "Forget",
+"Add address…": "Add address…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.",
+"The destination is not connected. Waiting for it to come back": "The destination is not connected. Waiting for it to come back",
+"The destination is back. Carrying on": "The destination is back. Carrying on",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "the backup destination is not connected. The backup will carry on by itself when it is back"
 }

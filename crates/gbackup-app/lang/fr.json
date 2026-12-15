@@ -386,5 +386,15 @@
 "Rename this backup": "Renommer cette sauvegarde",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Lettres, chiffres et tirets. Tout ce qui est déjà sauvegardé est conservé.",
 "Rename": "Renommer",
-"Type a time, such as 1:30 PM or 13:30": "Saisissez une heure, par exemple 1:30 PM ou 13:30"
+"Type a time, such as 1:30 PM or 13:30": "Saisissez une heure, par exemple 1:30 PM ou 13:30",
+"Add a network address": "Ajouter une adresse réseau",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Une autre adresse pour le même dossier partagé, par exemple celle qu'il a à la maison et celle qu'il a via un VPN. Connectez-vous-y une fois dans le Finder et enregistrez le mot de passe, pour que GBackup puisse se reconnecter sans rien demander.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "Ce n'est pas l'adresse d'un dossier partagé. Elle ressemble à ceci : smb://192.168.0.2/Backups",
+"Network addresses": "Adresses réseau",
+"Forget": "Oublier",
+"Add address…": "Ajouter une adresse…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "Si la connexion au dossier partagé est perdue, GBackup se reconnecte tout seul et la sauvegarde continue. Chaque adresse qui répond est essayée, celle du réseau de la maison en premier.",
+"The destination is not connected. Waiting for it to come back": "La destination n'est pas connectée. En attente de son retour",
+"The destination is back. Carrying on": "La destination est de retour. Reprise en cours",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "La destination de la sauvegarde n'est pas connectée. La sauvegarde reprendra toute seule à son retour"
 }

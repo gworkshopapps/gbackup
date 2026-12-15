@@ -386,5 +386,15 @@
 "Rename this backup": "Rinomina questo backup",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Lettere, numeri e trattini. Tutto ciò che è già nel backup resta con esso.",
 "Rename": "Rinomina",
-"Type a time, such as 1:30 PM or 13:30": "Scrivi un orario, per esempio 1:30 PM o 13:30"
+"Type a time, such as 1:30 PM or 13:30": "Scrivi un orario, per esempio 1:30 PM o 13:30",
+"Add a network address": "Aggiungi un indirizzo di rete",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Un altro indirizzo della stessa cartella condivisa, per esempio quello che ha a casa e quello che ha tramite una VPN. Collegati una volta dal Finder e salva la password, così GBackup può ricollegarsi senza chiederti nulla.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "Questo non è l'indirizzo di una cartella condivisa. Ha questo aspetto: smb://192.168.0.2/Backups",
+"Network addresses": "Indirizzi di rete",
+"Forget": "Dimentica",
+"Add address…": "Aggiungi indirizzo…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "Se la cartella condivisa si scollega, GBackup la ricollega da solo e il backup prosegue. Viene provato ogni indirizzo che risponde, prima quello della rete di casa.",
+"The destination is not connected. Waiting for it to come back": "La destinazione non è collegata. In attesa che torni",
+"The destination is back. Carrying on": "La destinazione è tornata. Si riprende",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "la destinazione del backup non è collegata. Il backup proseguirà da solo quando tornerà"
 }

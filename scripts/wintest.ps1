@@ -167,5 +167,18 @@ Check 'a renamed backup keeps backing up into the same history' ((& $G -q --json
 cmd /c "`"$G`" -q plan rename papers `"my papers`" >nul 2>nul"
 Check 'a name with spaces is refused' ($LASTEXITCODE -ne 0)
 
+# A destination that stays away is reported as not connected, and the backup runs again once it is back.
+Rename-Item "$T\histrepo" 'histrepo.gone'; $env:GBACKUP_WAIT_SECS = '3'
+cmd /c "`"$G`" -q backup papers >nul 2>nul"
+Check 'a destination that stays away is reported as not connected' ($LASTEXITCODE -ne 0 -and ((Get-Content "$env:GBACKUP_HOME\state\papers.json" -Raw) -match 'waiting_for_destination.*true'))
+Rename-Item "$T\histrepo.gone" 'histrepo'; Remove-Item Env:GBACKUP_WAIT_SECS
+& $G -q backup papers | Out-Null
+Check 'and the backup runs again once it is back' ($LASTEXITCODE -eq 0 -and -not ((Get-Content "$env:GBACKUP_HOME\state\papers.json" -Raw) -match 'waiting_for_destination.*true'))
+& $G -q plan share papers --add smb://100.79.0.1/Backups --add smb://u@192.168.0.2/Backups | Out-Null
+$sh = (& $G -q --json plan share papers | ConvertFrom-Json).addresses
+Check 'a share can have several addresses, the home network first' ($sh.Count -eq 2 -and $sh[0] -eq 'smb://u@192.168.0.2/Backups')
+cmd /c "`"$G`" -q plan share papers --add nonsense >nul 2>nul"
+Check 'a wrong address is refused' ($LASTEXITCODE -ne 0)
+
 Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { 'ALL PASSED' } else { "$fail FAILED"; exit 1 }

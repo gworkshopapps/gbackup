@@ -194,5 +194,16 @@ echo renamed > $T/src/after-rename.txt; $G -q backup papers >/dev/null
 check 'a renamed backup keeps backing up into the same history' '[ "$($G -q --json snapshots papers | j "len(d[\"snapshots\"])")" = $((POINTS+1)) ]'
 check 'a name with spaces is refused' '! $G -q plan rename papers "my papers" >/dev/null 2>&1 && $G plan list | grep -q "^papers "'
 check 'a name already in use is refused' '$G -q plan add other --source $T/src --to $T/other-repo >/dev/null 2>&1; ! $G -q plan rename papers other >/dev/null 2>&1 && $G plan list | grep -q "^papers "'
+# The destination goes away mid-way and comes back: the backup waits and carries on.
+BEFORE=$($G -q --json snapshots papers | j "len(d[\"snapshots\"])"); echo away > $T/src/while-away.txt
+mv $T/repo $T/repo-gone; (sleep 8; mv $T/repo-gone $T/repo) &
+$G -q backup papers >/dev/null 2>&1; check 'a backup waits for a destination that went away and carries on' '[ $? = 0 ] && [ "$($G -q --json snapshots papers | j "len(d[\"snapshots\"])")" = $((BEFORE+1)) ]'
+wait; mv $T/repo $T/repo-gone
+GBACKUP_WAIT_SECS=3 $G -q backup papers >/dev/null 2>&1; check 'a destination that stays away is reported as not connected' '[ $? != 0 ] && grep -q "waiting_for_destination.*true" $GBACKUP_HOME/state/papers.json'
+mv $T/repo-gone $T/repo; $G -q backup papers >/dev/null 2>&1; check 'and the backup runs again once it is back' '[ $? = 0 ] && ! grep -q "waiting_for_destination.*true" $GBACKUP_HOME/state/papers.json'
+$G -q plan share papers --add smb://100.79.0.1/Backups --add smb://u@192.168.0.2/Backups >/dev/null
+check 'a share can have several addresses, the home network first' '[ "$($G -q --json plan share papers | j "d[\"addresses\"][0]")" = smb://u@192.168.0.2/Backups ] && [ "$($G -q --json plan share papers | j "len(d[\"addresses\"])")" = 2 ]'
+check 'a wrong address is refused' '! $G -q plan share papers --add nonsense >/dev/null 2>&1'
+$G -q plan share papers --remove smb://192.168.0.2/backups >/dev/null; check 'an address can be forgotten' '[ "$($G -q --json plan share papers | j "len(d[\"addresses\"])")" = 1 ]'
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi

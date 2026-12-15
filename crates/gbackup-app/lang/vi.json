@@ -386,5 +386,15 @@
 "Rename this backup": "Đổi tên bản sao lưu này",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Chữ cái, chữ số và dấu gạch ngang. Mọi thứ đã sao lưu vẫn được giữ nguyên.",
 "Rename": "Đổi tên",
-"Type a time, such as 1:30 PM or 13:30": "Nhập giờ, ví dụ 1:30 PM hoặc 13:30"
+"Type a time, such as 1:30 PM or 13:30": "Nhập giờ, ví dụ 1:30 PM hoặc 13:30",
+"Add a network address": "Thêm địa chỉ mạng",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Một địa chỉ khác của cùng thư mục chia sẻ, chẳng hạn địa chỉ ở nhà và địa chỉ qua VPN. Hãy kết nối với nó một lần trong Finder và lưu mật khẩu, để GBackup có thể tự kết nối lại mà không hỏi.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "Đây không phải địa chỉ thư mục chia sẻ. Địa chỉ trông như thế này: smb://192.168.0.2/Backups",
+"Network addresses": "Địa chỉ mạng",
+"Forget": "Quên",
+"Add address…": "Thêm địa chỉ…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "Khi kết nối với thư mục chia sẻ bị mất, GBackup tự kết nối lại và việc sao lưu tiếp tục. Mọi địa chỉ có phản hồi đều được thử, mạng ở nhà được thử trước.",
+"The destination is not connected. Waiting for it to come back": "Nơi lưu chưa được kết nối. Đang chờ nó quay lại",
+"The destination is back. Carrying on": "Nơi lưu đã quay lại. Tiếp tục",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "nơi lưu bản sao lưu chưa được kết nối. Việc sao lưu sẽ tự tiếp tục khi nó quay lại"
 }

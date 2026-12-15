@@ -386,5 +386,15 @@
 "Rename this backup": "이 백업 이름 바꾸기",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "문자, 숫자, 하이픈을 쓸 수 있어요. 이미 백업된 내용은 그대로 유지돼요.",
 "Rename": "이름 바꾸기",
-"Type a time, such as 1:30 PM or 13:30": "시간을 입력하세요. 예: 1:30 PM 또는 13:30"
+"Type a time, such as 1:30 PM or 13:30": "시간을 입력하세요. 예: 1:30 PM 또는 13:30",
+"Add a network address": "네트워크 주소 더하기",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "같은 공유 폴더의 다른 주소예요. 예를 들어 집에서 쓰는 주소와 VPN으로 쓰는 주소가 있어요. Finder에서 한 번 연결하고 비밀번호를 저장해 두면, GBackup이 묻지 않고 다시 연결할 수 있어요.",
+"That is not a share address. It looks like smb://192.168.0.2/Backups": "공유 폴더 주소가 아니에요. smb://192.168.0.2/Backups 같은 모양이어야 해요",
+"Network addresses": "네트워크 주소",
+"Forget": "잊기",
+"Add address…": "주소 더하기…",
+"When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.": "공유 폴더 연결이 끊기면 GBackup이 알아서 다시 연결하고 백업을 이어 가요. 응답하는 주소를 차례로 시도하고, 집 네트워크를 먼저 시도해요.",
+"The destination is not connected. Waiting for it to come back": "저장 위치가 연결되어 있지 않아요. 다시 연결되기를 기다리는 중이에요",
+"The destination is back. Carrying on": "저장 위치가 다시 연결됐어요. 이어서 진행해요",
+"the backup destination is not connected. The backup will carry on by itself when it is back": "백업 저장 위치가 연결되어 있지 않아요. 다시 연결되면 백업이 알아서 이어져요"
 }
