@@ -23,6 +23,7 @@ gbackup logs                           # what happened, and what went wrong
 gbackup plan add documents --source ~/Documents --to /Volumes/Backups/GBackup/documents --schedule daily@02:00
 gbackup plan schedule documents every:6h
 gbackup plan list
+gbackup plan rename documents papers   # a new name; its backups and password stay with it
 gbackup plan remove documents          # removes the plan, never the backed-up data
 ```
 

@@ -278,6 +278,18 @@ struct App {
     setting_up: Option<NewPlan>,
     /// A history rule the person picked that would remove old points in time, waiting for their yes.
     pending_keep: Option<(String, Retention)>,
+    /// The backup the user asked to remove, waiting for "are you sure".
+    pending_remove: Option<String>,
+    /// The backup being renamed: (its name, the text typed so far, what went wrong).
+    renaming: Option<(String, String, Option<String>)>,
+    /// A newer version, once the check at opening has found one.
+    update: Arc<Mutex<Option<String>>>,
+    update_checking: Arc<std::sync::atomic::AtomicBool>,
+    update_asked: bool,
+    /// Ticked in that dialog: also delete the backed-up files.
+    remove_files: bool,
+    /// Looked up once when that dialog opens: (backup, folder can be deleted, fast-restore copy).
+    remove_probe: Option<(String, bool, Option<PathBuf>)>,
     /// The last failure each backup told the person about, so the same one is said once.
     told: BTreeMap<String, String>,
     /// Whether GBackup starts at login, read when Settings opens (asking the system each frame is slow).
@@ -688,6 +700,13 @@ impl App {
             connect: None,
             setting_up: None,
             pending_keep: None,
+            pending_remove: None,
+            renaming: None,
+            update: Arc::new(Mutex::new(None)),
+            update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            update_asked: false,
+            remove_files: false,
+            remove_probe: None,
             told: BTreeMap::new(),
             at_login: gbackup_core::autostart::enabled(),
             toast: None,
@@ -832,6 +851,23 @@ impl App {
                     r.outcome = Some(outcome);
                 }
             }
+            ctx.request_repaint();
+        });
+    }
+
+    /// Ask, off the interface thread, whether a newer version is out.
+    fn check_for_update(&self, ctx: &egui::Context) {
+        use std::sync::atomic::Ordering;
+        if self.update_checking.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let (slot, flag, ctx) = (self.update.clone(), self.update_checking.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let found = gbackup_core::update::newer_version();
+            if let Ok(mut s) = slot.lock() {
+                *s = found;
+            }
+            flag.store(false, Ordering::Relaxed);
             ctx.request_repaint();
         });
     }
@@ -1261,7 +1297,9 @@ impl App {
             self.auto.clear();
             for plan in &self.config.plans {
                 let status = schedule::auto_status(&self.config, plan, now);
-                if status == Auto::Due && start.is_none() {
+                // Due, and nobody else (another window, the command line) is on it
+                // already: in that case it is simply being done, so wait quietly.
+                if status == Auto::Due && start.is_none() && engine::plan_lock(&self.config, &plan.name).is_ok() {
                     start = Some(plan.clone());
                 }
                 self.auto.insert(plan.name.clone(), status);
@@ -1291,6 +1329,13 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Once, when the app opens: is there a newer version?
+        if !self.update_asked {
+            self.update_asked = true;
+            if self.config.settings.check_updates {
+                self.check_for_update(ctx);
+            }
+        }
         self.background(ctx);
     }
 
@@ -1408,6 +1453,173 @@ impl eframe::App for App {
             }
         }
 
+        // Rename a backup.
+        if let Some((old, mut text, mut problem)) = self.renaming.clone() {
+            let mut answer: Option<bool> = None;
+            // A modal: nothing behind it can be pressed until it is answered.
+            egui::Modal::new(egui::Id::new("rename-backup")).show(&ctx, |ui| {
+                    ui.set_width(420.0);
+                    ui.label(RichText::new(tr("Rename this backup")).size(18.0).strong());
+                    ui.add_space(4.0);
+                    let field = ui.add(egui::TextEdit::singleline(&mut text).desired_width(f32::INFINITY));
+                    if field.changed() {
+                        // Names are letters, numbers, dashes and underscores: a space becomes a dash.
+                        text = text.chars().map(|c| if c == ' ' { '-' } else { c }).filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
+                        problem = None;
+                    }
+                    field.request_focus();
+                    ui.label(RichText::new(tr("Letters, numbers and dashes. Everything already backed up stays with it.")).color(DIM).small());
+                    if let Some(p) = &problem {
+                        ui.label(RichText::new(tr(p)).color(BAD));
+                    }
+                    ui.add_space(10.0);
+                    let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.horizontal(|ui| {
+                        if primary(ui, "Rename", !text.is_empty() && text != old).clicked() || (enter && !text.is_empty() && text != old) {
+                            answer = Some(true);
+                        }
+                        if ui.add(egui::Button::new(tr("Cancel")).min_size(egui::vec2(100.0, 36.0))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                            answer = Some(false);
+                        }
+                    });
+                });
+            self.renaming = Some((old.clone(), text.clone(), problem));
+            match answer {
+                Some(false) => self.renaming = None,
+                Some(true) => match Config::load().map_err(|e| e.to_string()).and_then(|mut fresh| engine::rename_plan(&mut fresh, &old, &text).map(|()| fresh).map_err(|e| e.to_string())) {
+                    Ok(fresh) => {
+                        self.config = fresh;
+                        if self.selected.as_deref() == Some(old.as_str()) {
+                            self.selected = Some(text.clone());
+                        }
+                        if let Ok(mut info) = self.info.lock() {
+                            if let Some(i) = info.remove(&old) {
+                                info.insert(text.clone(), i);
+                            }
+                        }
+                        self.renaming = None;
+                    }
+                    Err(e) => self.renaming = Some((old, text, Some(e))),
+                },
+                None => {}
+            }
+        }
+
+        // "Are you sure?" before a backup is taken off the list.
+        if let Some(name) = self.pending_remove.clone() {
+            let mut answer: Option<bool> = None;
+            let working = self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.plan == name && r.outcome.is_none())).unwrap_or(false);
+            let plan = self.config.plans.iter().find(|p| p.name == name).cloned();
+            // Only a folder on a drive or share can be deleted from here, and only
+            // when it holds a backup and nothing else.
+            let folder = plan.as_ref().map(|p| PathBuf::from(&p.destination)).filter(|p| p.is_absolute());
+            if self.remove_probe.as_ref().is_none_or(|(n, _, _)| n != &name) {
+                self.remove_probe = Some((
+                    name.clone(),
+                    folder.as_ref().is_some_and(|f| engine::holds_only_a_backup(f)),
+                    plan.as_ref().and_then(|p| p.fast_restore.clone()).filter(|f| engine::holds_only_a_backup(f)),
+                ));
+            }
+            let (deletable, fast) = self.remove_probe.as_ref().map(|(_, d, f)| (*d, f.clone())).unwrap_or((false, None));
+            let points = self.info.lock().ok().and_then(|m| m.get(&name).and_then(|i| i.snapshots.as_ref().ok().map(|s| s.len())));
+            let mut delete = self.remove_files && deletable;
+            egui::Modal::new(egui::Id::new("remove-backup")).show(&ctx, |ui| {
+                    ui.set_width(520.0);
+                    ui.label(RichText::new(tr("Are you sure?")).size(18.0).strong());
+                    // An empty tick box must still be seen against the dark panel.
+                    ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, DIM);
+                    ui.visuals_mut().widgets.inactive.bg_fill = Color32::from_rgb(38, 43, 54);
+                    ui.add_space(4.0);
+                    ui.label(tf("Remove \"{}\" from GBackup?", &[&name]));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(tr("It will no longer run. Your own files on this computer are never touched.")).color(DIM));
+                    ui.add_space(8.0);
+                    match (&folder, deletable) {
+                        (Some(f), true) => {
+                            ui.checkbox(&mut delete, tr("Also delete the backed-up files"));
+                            if delete {
+                                ui.add_space(4.0);
+                                ui.label(RichText::new(tr("This will be deleted for good:")).color(BAD).strong());
+                                ui.label(RichText::new(f.display().to_string()).monospace());
+                                if let Some(n) = points {
+                                    ui.label(RichText::new(tf("{} points in time, every version of every file in this backup.", &[&n.to_string()])).color(BAD));
+                                }
+                                if let Some(fr) = &fast {
+                                    ui.label(RichText::new(tr("And its fast-restore copy:")).color(BAD));
+                                    ui.label(RichText::new(fr.display().to_string()).monospace());
+                                }
+                                ui.label(RichText::new(tr("This cannot be undone. Nothing can be restored from this backup afterwards.")).color(BAD));
+                            } else {
+                                ui.label(RichText::new(tr("Left unticked, the backed-up files stay where they are and you can bring the backup back later with \"I already have a backup\".")).color(DIM).small());
+                            }
+                        }
+                        (Some(f), false) => {
+                            ui.label(RichText::new(tr("The backed-up files stay where they are:")).color(DIM));
+                            ui.label(RichText::new(f.display().to_string()).monospace());
+                            ui.label(RichText::new(tr("That folder cannot be reached right now or holds other files too, so GBackup will not delete it.")).color(DIM).small());
+                        }
+                        (None, _) => {
+                            ui.label(RichText::new(tr("The backed-up files stay at the destination. Delete them there if you no longer want them.")).color(DIM));
+                        }
+                    }
+                    if working {
+                        ui.add_space(4.0);
+                        ui.label(RichText::new(tr("This backup is working right now. Wait for it to finish first.")).color(WARN));
+                    }
+                    ui.add_space(12.0);
+                    ui.horizontal(|ui| {
+                        let yes = if delete {
+                            egui::Button::new(RichText::new(ic(icon::TRASH, "Remove it and delete the backed-up files")).color(Color32::WHITE)).fill(Color32::from_rgb(170, 44, 44))
+                        } else {
+                            egui::Button::new(ic(icon::TRASH, "Yes, remove it"))
+                        };
+                        if ui.add_enabled(!working, yes.min_size(egui::vec2(140.0, 36.0))).clicked() {
+                            answer = Some(true);
+                        }
+                        if ui.add(egui::Button::new(tr("No, keep it")).min_size(egui::vec2(140.0, 36.0))).clicked() {
+                            answer = Some(false);
+                        }
+                    });
+                });
+            self.remove_files = delete;
+            if let Some(yes) = answer {
+                self.pending_remove = None;
+                self.remove_files = false;
+                self.remove_probe = None;
+                if yes {
+                    // Nothing else may be working on it while it goes.
+                    let lock = engine::plan_lock(&self.config, &name);
+                    if let (Ok(_lock), Ok(mut fresh)) = (&lock, Config::load()) {
+                        if fresh.remove_plan(&name).is_ok() && fresh.save().is_ok() {
+                            if self.selected.as_deref() == Some(name.as_str()) {
+                                self.selected = fresh.plans.first().map(|p| p.name.clone());
+                                self.browser = None;
+                                self.filter_edit = None;
+                                self.revealed = None;
+                            }
+                            self.config = fresh;
+                            if delete {
+                                let _ = secrets::delete_password(&name);
+                                let targets: Vec<PathBuf> = folder.iter().chain(fast.iter()).cloned().collect();
+                                std::thread::spawn(move || {
+                                    for t in targets {
+                                        // Checked again at the moment of deleting.
+                                        if engine::holds_only_a_backup(&t) {
+                                            if let Err(e) = std::fs::remove_dir_all(&t) {
+                                                gbackup_core::logfile::write(&format!("could not delete {}: {e}", t.display()));
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    } else {
+                        self.notify(&tr("GBackup"), &tr("This backup is working right now. Wait for it to finish first."));
+                    }
+                }
+            }
+        }
+
         egui::Panel::left("plans")
             .exact_size(230.0)
             .resizable(false)
@@ -1459,29 +1671,78 @@ impl App {
         ui.add_space(4.0);
         let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none()).map(|r| (r.plan.clone(), r.fraction())));
         let mut pick = None;
+        let mut ask_remove = None;
+        let mut ask_rename: Option<String> = None;
         for plan in &self.config.plans {
             let (_, color) = health(&self.config, plan);
             let selected = self.form.is_none() && self.selected.as_deref() == Some(plan.name.as_str());
             let fill = if selected { Color32::from_rgb(38, 43, 54) } else { Color32::TRANSPARENT };
+            let (mut trash_at, mut pencil_at): (Option<egui::Rect>, Option<egui::Rect>) = (None, None);
             let resp = egui::Frame::new().fill(fill).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                     ui.painter().circle_filled(rect.center(), 4.5, color);
-                    ui.label(&plan.name);
-                    if let Some((name, frac)) = &running {
-                        if name == &plan.name {
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                let t = frac.map(|f| format!("{:.0}%", f * 100.0)).unwrap_or_else(|| "…".into());
-                                ui.label(RichText::new(tr(t)).color(ACCENT).small());
-                            });
+                    let working = running.as_ref().filter(|(name, _)| name == &plan.name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
+                        if let Some((_, frac)) = working {
+                            let t = frac.map(|f| format!("{:.0}%", f * 100.0)).unwrap_or_else(|| "…".into());
+                            ui.label(RichText::new(tr(t)).color(ACCENT).small());
+                        } else {
+                            // Rename and remove, on every backup in the list.
+                            // Drawn here; the click is read from the row below, which
+                            // covers them, by where the pointer was.
+                            let pointer = ui.ctx().pointer_hover_pos();
+                            let over = |r: egui::Rect| pointer.is_some_and(|p| r.expand(3.0).contains(p));
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, icon::TRASH, egui::FontId::proportional(15.0), if over(r) { BAD } else { DIM });
+                            trash_at = Some(r.expand(3.0));
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+                            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, icon::PENCIL_SIMPLE, egui::FontId::proportional(15.0), if over(r) { Color32::WHITE } else { DIM });
+                            pencil_at = Some(r.expand(3.0));
                         }
-                    }
+                        // The name takes what is left and is cut short rather than pushed off the edge.
+                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                            ui.add(egui::Label::new(&plan.name).truncate());
+                        });
+                    });
                 });
             });
-            if resp.response.interact(egui::Sense::click()).clicked() {
-                pick = Some(plan.name.clone());
+            let mut hit = resp.response.interact(egui::Sense::click());
+            let at = hit.hover_pos();
+            let on = |r: Option<egui::Rect>| r.zip(at).is_some_and(|(r, p)| r.contains(p));
+            if on(trash_at) {
+                hit = hit.on_hover_text(tr("Remove this backup…"));
+            } else if on(pencil_at) {
+                hit = hit.on_hover_text(tr("Rename this backup…"));
             }
+            if hit.clicked() {
+                if on(trash_at) {
+                    ask_remove = Some(plan.name.clone());
+                } else if on(pencil_at) {
+                    ask_rename = Some(plan.name.clone());
+                } else {
+                    pick = Some(plan.name.clone());
+                }
+            }
+            hit.context_menu(|ui| {
+                if ui.button(ic(icon::PENCIL_SIMPLE, "Rename this backup…")).clicked() {
+                    ask_rename = Some(plan.name.clone());
+                    ui.close();
+                }
+                if ui.button(ic(icon::TRASH, "Remove this backup…")).clicked() {
+                    ask_remove = Some(plan.name.clone());
+                    ui.close();
+                }
+            });
+        }
+        if let Some(name) = ask_rename {
+            self.renaming = Some((name.clone(), name, None));
+        }
+        if ask_remove.is_some() {
+            self.pending_remove = ask_remove;
+            self.remove_files = false;
         }
         if let Some(name) = pick {
             self.form = None;
@@ -1527,6 +1788,12 @@ impl App {
                 self.report_bug(ctx);
             }
             let selected = self.settings_open;
+            if let Some(v) = self.update.lock().ok().and_then(|u| u.clone()) {
+                let label = ic(icon::ARROW_CIRCLE_UP, &tf("Update to version {}", &[&v]));
+                if ui.add(egui::Button::new(RichText::new(label).color(Color32::BLACK)).fill(ACCENT).corner_radius(8).min_size(egui::vec2(ui.available_width(), 34.0))).clicked() {
+                    ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::update::DOWNLOAD_URL));
+                }
+            }
             if side_button(ui, icon::GEAR, "Settings", selected).clicked() {
                 self.settings_open = !selected;
                 self.at_login = gbackup_core::autostart::enabled();
@@ -1618,6 +1885,37 @@ impl App {
             if ui.button(ic(icon::SHIELD_CHECK, "Privacy policy")).clicked() {
                 ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::report::PRIVACY_URL));
             }
+        });
+        ui.add_space(6.0);
+        card(ui, |ui| {
+            section(ui, &ic(icon::ARROW_CIRCLE_UP, "Updates"));
+            option(
+                ui,
+                &mut self.config.settings.check_updates,
+                "Look for a new version when GBackup opens",
+                "GBackup asks GitHub for the number of the latest version. Nothing about you, this computer or your backups is sent. You choose when to install.",
+            );
+            ui.add_space(4.0);
+            let found = self.update.lock().ok().and_then(|u| u.clone());
+            ui.horizontal(|ui| {
+                let checking = self.update_checking.load(std::sync::atomic::Ordering::Relaxed);
+                if ui.add_enabled(!checking, egui::Button::new(ic(icon::ARROWS_CLOCKWISE, "Check now"))).clicked() {
+                    self.check_for_update(ctx);
+                }
+                match &found {
+                    Some(v) => {
+                        if ui.button(ic(icon::ARROW_CIRCLE_UP, &tf("Get version {}", &[v]))).clicked() {
+                            ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::update::DOWNLOAD_URL));
+                        }
+                    }
+                    None if checking => {
+                        ui.label(RichText::new(tr("Checking…")).color(DIM));
+                    }
+                    None => {
+                        ui.label(RichText::new(tf("This is version {}.", &[env!("CARGO_PKG_VERSION")])).color(DIM));
+                    }
+                }
+            });
         });
         ui.add_space(6.0);
         card(ui, |ui| {
@@ -2081,6 +2379,12 @@ impl App {
                     ui.label(RichText::new(tr("A full copy of this backup, GBackup itself and the steps to follow, on a USB drive. It restores on any computer with no network.")).color(DIM).small());
                 });
                 ui.end_row();
+                ui.label(RichText::new(tr("Remove")).color(DIM));
+                if ui.add_enabled(!busy, egui::Button::new(ic(icon::TRASH, "Remove this backup…")).small()).clicked() {
+                    self.pending_remove = Some(plan.name.clone());
+                    self.remove_files = false;
+                }
+                ui.end_row();
                 if let Some(e) = &state.last_error {
                     row(ui, "Last error", RichText::new(tr(e)).color(BAD));
                 }
@@ -2104,8 +2408,12 @@ impl App {
                     ui.label(RichText::new(tr("None yet. Run the first backup.")).color(DIM));
                 }
                 Ok(snaps) => {
-                    egui::Grid::new("snaps").num_columns(6).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
+                    // One row per point in time: details on the left, the two buttons
+                    // against the right edge, so a row never runs past the card.
+                    {
                         for s in snaps.iter().rev().take(50) {
+                            ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 18.0;
                             ui.label(date_text(s.time_unix));
                             ui.label(RichText::new(tr(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default())).color(DIM));
                             ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
@@ -2114,16 +2422,8 @@ impl App {
                             } else {
                                 ui.label(RichText::new(tr("download")).color(DIM).small());
                             }
-                            if ui.button(ic(icon::FOLDER_OPEN, "Browse files")).clicked() {
-                                self.browser = Some(Browser {
-                                    plan: plan.clone(),
-                                    snapshot: s.id.clone(),
-                                    time_unix: s.time_unix,
-                                    query: String::new(),
-                                    data: Arc::new(Mutex::new(BrowseData::default())),
-                                });
-                                self.browse_load(ctx, None);
-                            }
+                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
                             if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
                                 if let Some(target) = rfd::FileDialog::new().set_title(tr("Restore into this folder")).pick_folder().map(safe_restore_target) {
                                     let (p, id) = (plan.clone(), s.id.clone());
@@ -2145,9 +2445,20 @@ impl App {
                                     });
                                 }
                             }
-                            ui.end_row();
+                            if ui.button(ic(icon::FOLDER_OPEN, "Browse files")).clicked() {
+                                self.browser = Some(Browser {
+                                    plan: plan.clone(),
+                                    snapshot: s.id.clone(),
+                                    time_unix: s.time_unix,
+                                    query: String::new(),
+                                    data: Arc::new(Mutex::new(BrowseData::default())),
+                                });
+                                self.browse_load(ctx, None);
+                            }
+                            });
+                            });
                         }
-                    });
+                    }
                 }
                 Err(_) => {}
             }
@@ -2597,6 +2908,7 @@ impl App {
         }
         if create {
             let plan = Plan {
+                snapshot_tag: None,
                 name: form.name.clone(),
                 sources: form.sources.clone(),
                 excludes: form.excludes.clone(),

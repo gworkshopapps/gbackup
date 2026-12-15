@@ -164,6 +164,8 @@ enum PlanCmd {
         #[arg(long)]
         forget_password: bool,
     },
+    /// Give a backup another name. Everything it has backed up stays with it.
+    Rename { name: String, new_name: String },
     /// Store the password for an existing backup in the system keychain.
     Password { name: String },
     /// Show a backup's recovery password, so you can write it down.
@@ -432,6 +434,7 @@ fn run(cli: &Cli) -> Result<()> {
                 .map(|s| std::fs::canonicalize(s).with_context(|| format!("folder not found: {}", s.display())))
                 .collect::<Result<Vec<_>>>()?;
             let plan = Plan {
+                snapshot_tag: None,
                 name: a.name.clone(),
                 sources,
                 excludes: a.excludes.iter().filter_map(|e| gbackup_core::filters::normalize(e)).collect(),
@@ -548,6 +551,14 @@ fn run(cli: &Cli) -> Result<()> {
                 out(serde_json::json!({ "ok": true, "plan": plan, "state": config.state(name) }));
             } else {
                 print_plan(&config, plan);
+            }
+        }
+        Command::Plan(PlanCmd::Rename { name, new_name }) => {
+            engine::rename_plan(&mut config, name, new_name)?;
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "renamed": name, "to": new_name }));
+            } else {
+                println!("\"{name}\" is now called \"{new_name}\". Its backups and its recovery password stay with it.");
             }
         }
         Command::Plan(PlanCmd::Remove { name, forget_password }) => {

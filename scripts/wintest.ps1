@@ -157,5 +157,15 @@ cmd /c "`"$G`" -q connect `"$T\usb`" >nul 2>nul"
 Check 'a wrong password does not connect' ($LASTEXITCODE -ne 0)
 $env:GBACKUP_PASSWORD = $pw; $env:GBACKUP_HOME = $home1
 
+# Renaming: the points in time and the next backup follow the new name.
+$before = (& $G -q --json snapshots hist | ConvertFrom-Json).snapshots.Count
+& $G -q plan rename hist papers | Out-Null
+Check 'rename a backup' ($LASTEXITCODE -eq 0 -and ((& $G plan list) -match '^papers ') -and -not ((& $G plan list) -match '^hist '))
+Check 'a renamed backup keeps its points in time' ((& $G -q --json snapshots papers | ConvertFrom-Json).snapshots.Count -eq $before)
+& $G -q backup papers | Out-Null
+Check 'a renamed backup keeps backing up into the same history' ((& $G -q --json snapshots papers | ConvertFrom-Json).snapshots.Count -eq ($before + 1))
+cmd /c "`"$G`" -q plan rename papers `"my papers`" >nul 2>nul"
+Check 'a name with spaces is refused' ($LASTEXITCODE -ne 0)
+
 Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { 'ALL PASSED' } else { "$fail FAILED"; exit 1 }

@@ -186,5 +186,13 @@ check 'the drive verifies byte for byte' 'GBACKUP_HOME=$T/home2 $G -q check docs
 check 'a wrong password does not connect' '! GBACKUP_HOME=$T/home3 GBACKUP_PASSWORD=not-it $G -q connect $T/usb >/dev/null 2>&1 && ! GBACKUP_HOME=$T/home3 $G plan list 2>/dev/null | grep -q docs'
 check 'a folder with no backup is refused' '! GBACKUP_HOME=$T/home3 $G -q connect $T/src >/dev/null 2>&1'
 
+# Renaming: the points in time, the record of past runs and the next backup all follow the new name.
+POINTS=$($G -q --json snapshots docs | j 'len(d["snapshots"])')
+$G -q plan rename docs papers >/dev/null; check 'rename a backup' '[ $? = 0 ] && $G plan list | grep -q "^papers " && ! $G plan list | grep -q "^docs "'
+check 'a renamed backup keeps its points in time' '[ "$($G -q --json snapshots papers | j "len(d[\"snapshots\"])")" = $POINTS ]'
+echo renamed > $T/src/after-rename.txt; $G -q backup papers >/dev/null
+check 'a renamed backup keeps backing up into the same history' '[ "$($G -q --json snapshots papers | j "len(d[\"snapshots\"])")" = $((POINTS+1)) ]'
+check 'a name with spaces is refused' '! $G -q plan rename papers "my papers" >/dev/null 2>&1 && $G plan list | grep -q "^papers "'
+check 'a name already in use is refused' '$G -q plan add other --source $T/src --to $T/other-repo >/dev/null 2>&1; ! $G -q plan rename papers other >/dev/null 2>&1 && $G plan list | grep -q "^papers "'
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi

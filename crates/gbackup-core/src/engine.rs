@@ -19,6 +19,35 @@ use crate::error::{Error, Result};
 use crate::progress::{Bars, Event, EventSink};
 use crate::{secrets, space};
 
+/// Give a backup another name. Nothing at the destination changes: the
+/// points in time stay filed under the first name, which the plan remembers.
+/// The recovery password moves to the new name in the keychain.
+pub fn rename_plan(config: &mut Config, old: &str, new: &str) -> Result<()> {
+    if old == new {
+        return Ok(());
+    }
+    let _lock = plan_lock(config, old)?;
+    // Copy the password first: a rename must never leave a backup without one.
+    let moved = match secrets::keychain_password(old) {
+        Ok(p) => {
+            secrets::set_password(new, &p)?;
+            true
+        }
+        Err(_) => false,
+    };
+    if let Err(e) = config.rename_plan(old, new).and_then(|()| config.save()) {
+        if moved {
+            let _ = secrets::delete_password(new);
+        }
+        return Err(e);
+    }
+    if moved {
+        let _ = secrets::delete_password(old);
+    }
+    let _ = std::fs::remove_file(config.dir().join("state").join(format!("{old}.lock")));
+    Ok(())
+}
+
 /// Tag put on every snapshot so a plan only ever sees its own backups.
 fn plan_tag(plan: &str) -> String {
     format!("gbackup:{plan}")
@@ -301,7 +330,7 @@ fn backup_once(
     }
 
     let mut snap_opts = SnapshotOptions::default()
-        .add_tags(&format!("{},{run_tag}", plan_tag(&plan.name)))
+        .add_tags(&format!("{},{run_tag}", plan_tag(plan.tag_name())))
         .map_err(engine_err)?;
     // Test hook: record the backup as made at another moment, so keep rules
     // can be exercised without waiting months. Not a user-facing setting.
@@ -608,7 +637,7 @@ fn snapshots_in(
     password: &str,
     sink: &Arc<dyn EventSink>,
 ) -> Result<Vec<SnapshotFile>> {
-    let tag = plan_tag(&plan.name);
+    let tag = plan_tag(plan.tag_name());
     let repo = open(config_dir, location, options, password, sink)?;
     let mut snaps: Vec<SnapshotFile> = repo
         .get_all_snapshots()
@@ -752,7 +781,7 @@ fn restore_inner(
     sink: Arc<dyn EventSink>,
 ) -> Result<RestoreReport> {
     let password = secrets::get_password(&plan.name)?;
-    let tag = plan_tag(&plan.name);
+    let tag = plan_tag(plan.tag_name());
 
     if let Some(local) = plan.fast_restore.as_ref().filter(|p| p.exists()) {
         let local_snap = fast_equivalent(config, plan, &password, snapshot, &sink);
@@ -995,7 +1024,7 @@ fn cleanup_one(
     let Some(keep) = keep_options(plan.retention) else {
         return Ok(CleanupReport { preview, ..Default::default() });
     };
-    let tag = plan_tag(&plan.name);
+    let tag = plan_tag(plan.tag_name());
     let repo = open(config_dir, location, options, password, sink)?;
     // Only this plan's own points in time are ever considered.
     let snaps: Vec<SnapshotFile> = repo
@@ -1159,7 +1188,7 @@ fn open_for_reading(
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Repository<rustic_core::IndexedFullStatus>, SnapshotFile)> {
     let password = secrets::get_password(&plan.name)?;
-    let tag = plan_tag(&plan.name);
+    let tag = plan_tag(plan.tag_name());
     let (snap_id, _) = snapshot.split_once(':').unwrap_or((snapshot, ""));
     let (location, options, local) = reading_place(plan)?;
     if local {
@@ -1272,7 +1301,7 @@ pub struct FileVersion {
 /// first. Consecutive backups where the file did not change are folded into one.
 pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
     let password = secrets::get_password(&plan.name)?;
-    let tag = plan_tag(&plan.name);
+    let tag = plan_tag(plan.tag_name());
     let (location, options, _) = reading_place(plan)?;
     let repo = open(config.dir(), &location, &options, &password, &sink)?
         .to_indexed()
@@ -1383,7 +1412,7 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
             init_one(config.dir(), &copy_location, &BTreeMap::new(), &password)?;
 
             sink.emit(Event::Info { message: "Reading the backup".into() });
-            let tag = plan_tag(&plan.name);
+            let tag = plan_tag(plan.tag_name());
             let source = open(config.dir(), &location, &options, &password, &sink)?.to_indexed().map_err(engine_err)?;
             let snaps: Vec<SnapshotFile> = source.get_all_snapshots().map_err(engine_err)?.into_iter().filter(|s| s.tags.contains(&tag)).collect();
             if snaps.is_empty() {
@@ -1565,6 +1594,7 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
             return Err(Error::PlanExists(name));
         }
         let plan = Plan {
+            snapshot_tag: None,
             name: name.clone(),
             sources: snap.paths.iter().map(PathBuf::from).collect(),
             excludes: Vec::new(),

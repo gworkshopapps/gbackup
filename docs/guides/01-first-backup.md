@@ -41,3 +41,19 @@ If the connection drops or the computer sleeps, nothing is lost. The next run co
 When it finishes, press **Verify**. This reads the backup back and confirms every stored byte. A backup you have never tested is a hope, not a backup.
 
 For full confidence, also restore one file: see [Getting files back](05-restore.md).
+
+## Renaming or removing a backup later
+
+Each backup in the list on the left has two small buttons next to its name. A right-click on the backup offers the same two.
+
+- **The pencil renames it.** Names use letters, numbers and dashes. Everything already backed up stays with it, and so does its recovery password.
+
+- **The bin removes it.** GBackup asks "Are you sure?" first. The backup stops running and leaves the list. Your own files on the computer are never touched.
+
+In that same dialog you can tick **Also delete the backed-up files**. GBackup then shows, in red, the exact folder it will delete and how many points in time it holds. This cannot be undone: nothing can be restored from that backup afterwards.
+
+Leave the box unticked and the backed-up files stay where they are. You can bring the backup back at any time with **I already have a backup**.
+
+## Updates
+
+GBackup looks for a new version each time it opens. When there is one, an **Update to version…** button appears above Settings and opens the download page. The check asks GitHub for the latest version number and sends nothing about you, your computer or your backups. To switch it off: **Settings**, then **Updates**.

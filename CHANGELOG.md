@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.1
+
+Managing your backups in the app:
+- Rename a backup whenever you like: the pencil next to its name, or a right-click. Everything it has backed up stays with it, and so does its recovery password. On the command line: `gbackup plan rename <name> <new-name>`.
+- Remove a backup from the app: the bin next to its name, a right-click, or the button on its page. GBackup asks "Are you sure?" first.
+- When removing, you can also choose to delete the backed-up files. The dialog shows the exact folder that will be deleted and how many points in time it holds, in red, and the button says what it will do. Left unticked, the files stay and the backup can be connected again later. Your own files are never touched.
+- GBackup looks for a new version when it opens and shows an "Update to version…" button when there is one. It asks GitHub for the latest version number and sends nothing about you or your backups. Switch it off in Settings, under Updates.
+
+Fixes:
+- The list of points in time no longer runs past the right edge of its card.
+- When a backup is already being run by another GBackup window or the command line, the app waits quietly instead of trying again every 20 seconds and filling the log with failures.
+
 ## 0.7.0
 
 A safety release, from a full review of the code by three independent reviewers.

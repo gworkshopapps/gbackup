@@ -331,6 +331,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 None => Retention::Smart,
             };
             let mut plan = gbackup_core::Plan {
+                snapshot_tag: None,
                 name: name.clone(),
                 sources,
                 excludes: strings("skip").iter().filter_map(|x| gbackup_core::filters::normalize(x)).collect(),

@@ -47,6 +47,18 @@ pub struct Plan {
     /// How many times to retry when the connection drops mid-backup.
     #[serde(default = "default_retries")]
     pub retries: u32,
+    /// The name this backup's points in time are filed under at the
+    /// destination. Set when the backup is renamed, so the renamed backup
+    /// still finds everything it made under its first name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snapshot_tag: Option<String>,
+}
+
+impl Plan {
+    /// The name its points in time are filed under: the first name it had.
+    pub fn tag_name(&self) -> &str {
+        self.snapshot_tag.as_deref().unwrap_or(&self.name)
+    }
 }
 
 fn default_true() -> bool {
@@ -190,6 +202,9 @@ pub struct Settings {
     /// Send a short report to the team when something goes wrong.
     #[serde(default = "default_true")]
     pub problem_reports: bool,
+    /// Look for a newer GBackup when the app opens.
+    #[serde(default = "default_true")]
+    pub check_updates: bool,
     /// The person has been told about problem reports. Nothing is sent before.
     #[serde(default)]
     pub reports_notice_seen: bool,
@@ -197,7 +212,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, reports_notice_seen: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, check_updates: true, reports_notice_seen: false }
     }
 }
 
@@ -273,6 +288,28 @@ impl Config {
             return Err(Error::Invalid("a plan needs at least one folder to back up".into()));
         }
         self.plans.push(plan);
+        Ok(())
+    }
+
+    /// Give a backup another name. Its settings, its record of past runs and
+    /// its points in time all stay with it. The password is moved by the caller.
+    pub fn rename_plan(&mut self, old: &str, new: &str) -> Result<()> {
+        validate_name(new)?;
+        if old == new {
+            return Ok(());
+        }
+        if self.plans.iter().any(|p| p.name == new) {
+            return Err(Error::PlanExists(new.to_string()));
+        }
+        let (from, to) = (self.state_file(old), self.state_file(new));
+        let plan = self.plan_mut(old)?;
+        if plan.snapshot_tag.is_none() {
+            plan.snapshot_tag = Some(old.to_string());
+        }
+        plan.name = new.to_string();
+        if from.exists() {
+            std::fs::rename(from, to)?;
+        }
         Ok(())
     }
 
