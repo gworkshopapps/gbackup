@@ -210,6 +210,31 @@ pub fn keep_sightings(config: &mut Config, seen: &[(String, String)]) -> Result<
     Ok(changed)
 }
 
+/// How a plan's backup sits on its destination. `protected_now` is the size
+/// of the folders as a backup running now has counted it, when there is one.
+/// Looks at the destination, which is slow on a network share. Storage that
+/// is not a folder (cloud), or a folder that is not connected, gives no
+/// sizes, only what is expected.
+pub fn destination_space(config: &Config, plan: &Plan, protected_now: Option<u64>) -> crate::space::DestinationSpace {
+    let (used, free) = match local_parent(&plan.destination) {
+        Some(folder) if destination_available(plan) => crate::space::measure_folder(folder),
+        _ => (None, None),
+    };
+    plan_space(&config.state(&plan.name), used, free, protected_now)
+}
+
+/// Free space on a plan's destination right now, when it is a folder. One
+/// quick question to the system, but a share that has gone can hold it.
+pub fn destination_free(plan: &Plan) -> Option<u64> {
+    local_parent(&plan.destination).and_then(|folder| crate::space::free_space(folder).ok())
+}
+
+/// `destination_space` for sizes already measured: no looking, so safe anywhere.
+pub fn plan_space(state: &crate::config::PlanState, used: Option<u64>, free: Option<u64>, protected_now: Option<u64>) -> crate::space::DestinationSpace {
+    let first = state.last_success_unix.is_none();
+    crate::space::destination_space(used, free, protected_now.or(state.last_bytes_processed), first, state.last_bytes_added)
+}
+
 /// Try to bring a dropped share back by any of its addresses. True when the
 /// destination is available afterwards.
 pub fn reconnect(plan: &Plan) -> bool {

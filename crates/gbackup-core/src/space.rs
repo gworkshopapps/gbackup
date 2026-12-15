@@ -65,6 +65,53 @@ pub fn free_space(path: &Path) -> Result<u64> {
     }
 }
 
+/// How a backup sits on its destination: what it takes there, what is
+/// still free, and whether what is still to come will fit. Every number is
+/// `None` when it cannot be known (cloud storage does not say how much is
+/// free; a size is only known once a backup has looked at the folders).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DestinationSpace {
+    /// What the backup takes on the destination now.
+    pub used_bytes: Option<u64>,
+    /// Free space on the destination now.
+    pub free_bytes: Option<u64>,
+    /// Size of the folders being protected. A backup is never bigger than
+    /// this on its first run, and usually smaller (it is compressed).
+    pub protected_bytes: Option<u64>,
+    /// What the next run is expected to add, at most.
+    pub expected_more_bytes: Option<u64>,
+    /// Free space expected once that has been added.
+    pub free_after_bytes: Option<u64>,
+    /// Whether what is still to come fits in the free space.
+    pub fits: Option<bool>,
+}
+
+/// The arithmetic behind `DestinationSpace`, apart from the looking.
+///
+/// `protected` is the size of the folders (from the last backup, or from the
+/// one running now). Before the first backup has finished, everything not
+/// yet on the destination is still to come; after it, a run adds about what
+/// the last one did (`usual_growth`).
+pub fn destination_space(used: Option<u64>, free: Option<u64>, protected: Option<u64>, first_backup: bool, usual_growth: Option<u64>) -> DestinationSpace {
+    let expected_more = if first_backup { protected.map(|p| p.saturating_sub(used.unwrap_or(0))) } else { usual_growth };
+    let free_after = match (free, expected_more) {
+        (Some(f), Some(m)) => Some(f.saturating_sub(m)),
+        _ => None,
+    };
+    let fits = match (free, expected_more) {
+        (Some(f), Some(m)) => Some(f >= m),
+        _ => None,
+    };
+    DestinationSpace { used_bytes: used, free_bytes: free, protected_bytes: protected, expected_more_bytes: expected_more, free_after_bytes: free_after, fits }
+}
+
+/// What a backup folder takes and what is free beside it. Slow on a network
+/// share (every file of the backup is asked its size): not for a window's
+/// own thread.
+pub fn measure_folder(folder: &Path) -> (Option<u64>, Option<u64>) {
+    (folder.is_dir().then(|| dir_size(folder)), free_space(folder).ok())
+}
+
 /// A place a backup could go: an attached drive or connected network share.
 #[derive(Debug, Clone, Serialize)]
 pub struct Place {
@@ -172,4 +219,55 @@ pub fn fast_restore_preview(sources: &[PathBuf], path: &Path) -> Result<FastRest
         free_after_bytes: fits.then(|| free_bytes - still_needed),
         fits,
     })
+}
+
+#[cfg(test)]
+mod space_tests {
+    use super::*;
+
+    const GB: u64 = 1 << 30;
+
+    #[test]
+    fn a_first_backup_still_needs_what_is_not_there_yet() {
+        let s = destination_space(Some(100 * GB), Some(500 * GB), Some(300 * GB), true, None);
+        assert_eq!(s.expected_more_bytes, Some(200 * GB));
+        assert_eq!(s.free_after_bytes, Some(300 * GB));
+        assert_eq!(s.fits, Some(true));
+    }
+
+    #[test]
+    fn a_first_backup_that_will_not_fit_says_so() {
+        let s = destination_space(None, Some(50 * GB), Some(300 * GB), true, None);
+        assert_eq!(s.expected_more_bytes, Some(300 * GB));
+        assert_eq!(s.free_after_bytes, Some(0));
+        assert_eq!(s.fits, Some(false));
+    }
+
+    #[test]
+    fn later_backups_add_about_what_the_last_one_did() {
+        let s = destination_space(Some(280 * GB), Some(500 * GB), Some(300 * GB), false, Some(2 * GB));
+        assert_eq!(s.expected_more_bytes, Some(2 * GB));
+        assert_eq!(s.free_after_bytes, Some(498 * GB));
+        assert_eq!(s.fits, Some(true));
+    }
+
+    #[test]
+    fn unknown_stays_unknown() {
+        let s = destination_space(None, None, None, true, None);
+        assert_eq!(s, DestinationSpace::default());
+        let cloud = destination_space(None, None, Some(GB), true, None);
+        assert_eq!((cloud.expected_more_bytes, cloud.free_after_bytes, cloud.fits), (Some(GB), None, None));
+    }
+
+    #[test]
+    fn a_folder_is_measured() {
+        let dir = std::env::temp_dir().join(format!("gbackup-space-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a"), vec![0u8; 1000]).unwrap();
+        let (used, free) = measure_folder(&dir);
+        assert_eq!(used, Some(1000));
+        assert!(free.is_some_and(|f| f > 0));
+        assert_eq!(measure_folder(&dir.join("missing")).0, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

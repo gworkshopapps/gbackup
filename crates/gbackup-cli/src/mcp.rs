@@ -205,6 +205,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                         "sources": p.sources,
                         "destination": p.destination,
                         "destination_connected": engine::destination_available(p),
+                        "destination_space": engine::destination_space(&config, p, None),
                         "schedule": p.schedule.describe(),
                         "automatic": automatic,
                         "fast_restore": p.fast_restore,

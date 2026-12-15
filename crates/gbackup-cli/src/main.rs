@@ -1172,6 +1172,7 @@ fn run(cli: &Cli) -> Result<()> {
                             "plan": p,
                             "state": config.state(&p.name),
                             "fast_restore_bytes": p.fast_restore.as_ref().map(|l| space::dir_size(l)),
+                            "destination_space": engine::destination_space(&config, p, None),
                         })
                     })
                     .collect();
@@ -1292,6 +1293,16 @@ fn print_plan(config: &Config, p: &Plan) {
     println!("  last backup:   {}", when(s.last_success_unix));
     if let (Some(b), Some(a)) = (s.last_bytes_processed, s.last_bytes_added) {
         println!("  last run:      {} checked, {} new", human(b), human(a));
+    }
+    let room = engine::destination_space(config, p, None);
+    if let (Some(used), Some(free)) = (room.used_bytes, room.free_bytes) {
+        println!("  room there:    backup takes {}, {} free", human(used), human(free));
+    }
+    match (room.expected_more_bytes, room.fits, s.last_success_unix) {
+        (Some(more), Some(false), _) => println!("  NOT ENOUGH ROOM: up to {} still to come", human(more)),
+        (Some(more), _, None) => println!("  still to come: up to {}", human(more)),
+        (Some(more), _, Some(_)) => println!("  usually adds:  about {} a backup", human(more)),
+        _ => {}
     }
     println!("  last verified: {}", when(s.last_verified_unix));
     println!("  history kept:  {}", p.retention.describe());

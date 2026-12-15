@@ -182,6 +182,21 @@ impl App {
                 let folders = plan.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
                 row(ui, if plan.sources.len() == 1 { "Folder" } else { "Folders" }, folders);
                 row(ui, "Goes to", plan.destination.clone());
+                {
+                    // A backup running now knows how big the folders are and how far it is.
+                    let live = self.run.lock().ok().and_then(|r| {
+                        r.as_ref().filter(|r| r.plan == plan.name && r.kind == "Backing up" && r.bytes && r.outcome.is_none()).and_then(|r| r.total.map(|t| t.saturating_sub(r.done)))
+                    });
+                    let (room, still_coming) = match live {
+                        Some(left) => (space::destination_space(info.dest_used, info.dest_free, None, false, Some(left)), true),
+                        None => (engine::plan_space(&state, info.dest_used, info.dest_free, None), state.last_success_unix.is_none()),
+                    };
+                    if !room_lines(&room, still_coming).is_empty() {
+                        ui.label(RichText::new(tr("Room there")).color(DIM));
+                        room_ui(ui, &room, still_coming);
+                        ui.end_row();
+                    }
+                }
                 if let Some(t) = state.last_success_unix {
                     let mut s = date_text(t);
                     if let (Some(b), Some(a)) = (state.last_bytes_processed, state.last_bytes_added) {

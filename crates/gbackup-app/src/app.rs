@@ -7,11 +7,14 @@ pub(crate) struct Info {
     pub(crate) snapshots: Result<Vec<SnapshotInfo>, String>,
     pub(crate) fast_bytes: Option<u64>,
     pub(crate) fast_free: Option<u64>,
+    /// What the backup takes on its destination and what is free there, when it is a folder that is connected.
+    pub(crate) dest_used: Option<u64>,
+    pub(crate) dest_free: Option<u64>,
 }
 
 impl Default for Info {
     fn default() -> Self {
-        Self { loading: false, snapshots: Ok(Vec::new()), fast_bytes: None, fast_free: None }
+        Self { loading: false, snapshots: Ok(Vec::new()), fast_bytes: None, fast_free: None, dest_used: None, dest_free: None }
     }
 }
 
@@ -63,6 +66,8 @@ pub(crate) struct NewPlan {
     pub(crate) name_touched: bool,
     /// The destination last looked at, and whether it already holds a backup.
     pub(crate) checked_destination: (String, bool),
+    /// How much the chosen folders hold and how much room the destination has.
+    pub(crate) room: RoomCheck,
 }
 
 /// Connecting this computer to a backup that already exists.
@@ -283,6 +288,11 @@ impl App {
         app
     }
 
+    /// The plan a job is running for right now.
+    pub(crate) fn running_plan(&self) -> Option<String> {
+        self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none()).map(|r| r.plan.clone()))
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_none())).unwrap_or(false)
     }
@@ -299,8 +309,9 @@ impl App {
             });
             let fast_bytes = plan.fast_restore.as_ref().map(|p| space::dir_size(p));
             let fast_free = plan.fast_restore.as_ref().and_then(|p| space::free_space(p).ok());
+            let room = Config::load().map(|config| engine::destination_space(&config, &plan, None)).unwrap_or_default();
             if let Ok(mut map) = info.lock() {
-                map.insert(plan.name.clone(), Info { loading: false, snapshots: result, fast_bytes, fast_free });
+                map.insert(plan.name.clone(), Info { loading: false, snapshots: result, fast_bytes, fast_free, dest_used: room.used_bytes, dest_free: room.free_bytes });
             }
             ctx.request_repaint();
         });

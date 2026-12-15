@@ -245,6 +245,19 @@ impl App {
                         ui.label(RichText::new(tr("The backup will go to")).color(DIM).small());
                         ui.add(egui::TextEdit::singleline(&mut form.destination).desired_width(520.0));
                     }
+                    if !form.destination.is_empty() {
+                        match form.room.get(&ctx, &form.sources, &form.destination) {
+                            Some(room) => {
+                                if let Some(holds) = room.protected_bytes.filter(|h| *h > 0) {
+                                    ui.label(RichText::new(tf("Your folders hold {} before anything is left out. The backup is usually smaller.", &[&human::bytes(holds)])).color(DIM));
+                                }
+                                room_ui(ui, &room, true);
+                            }
+                            None => {
+                                ui.label(RichText::new(tr("Adding up your folders…")).color(DIM));
+                            }
+                        }
+                    }
                     // Looked up when the folder changes, not on every frame: a
                     // network folder can be slow to answer.
                     if form.checked_destination.0 != form.destination {

@@ -54,6 +54,10 @@ In that same dialog you can tick **Also delete the backed-up files**. GBackup th
 
 Leave the box unticked and the backed-up files stay where they are. You can bring the backup back at any time with **I already have a backup**.
 
+## Will it fit?
+
+When you choose where the backup goes, GBackup adds up your folders and shows how much is free there. On the backup's page, **Room there** keeps saying how much the backup takes on its destination, how much is free, and how much is still to come. It turns red if what is still to come will not fit.
+
 ## Updates
 
 GBackup keeps itself up to date: it looks for a new version each time it opens, installs it in the background, and shows **Restart to update** above Settings. See [Keeping GBackup up to date](15-updates.md).

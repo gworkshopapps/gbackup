@@ -2,6 +2,7 @@
 
 ## Next
 
+- **Room on the destination.** Each backup's page now says how much the backup takes on its destination, how much is free there, and what is still to come: for a first backup or one running now, how much is left to send and how much will be free afterwards; later, how much a backup usually adds. It turns red when what is still to come will not fit. The walkthrough shows the same when you choose where the backup goes: how much your folders hold and how much is free there. Also in `gbackup status` (and `--json`) and for AI assistants. Cloud storage does not say how much is free, so only the sizes are shown there.
 - **The window opens at once.** GBackup used to look at the backup's network drive before drawing its window, so away from home, or with a slow storage box, the window took seconds to appear and stalled briefly every 20 seconds. That look now happens in the background (measured with a drive that does not answer: 3.3 seconds before, 0.15 after). The log notes how long the window took to open.
 
 ## 0.7.8

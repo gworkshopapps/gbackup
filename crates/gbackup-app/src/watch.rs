@@ -17,6 +17,8 @@ pub(crate) struct Found {
     pub(crate) auto: BTreeMap<String, Auto>,
     /// The first plan that is due and that nobody else is working on.
     pub(crate) due: Option<String>,
+    /// Free space on the destination of the backup running now: (plan, bytes).
+    pub(crate) free: Option<(String, u64)>,
 }
 
 #[derive(Default)]
@@ -26,7 +28,8 @@ pub(crate) struct Watch {
 }
 
 /// Look over every plan. Slow when a share is: never call it from the window's thread.
-pub(crate) fn look(busy: bool) -> Option<Found> {
+pub(crate) fn look(running: Option<String>) -> Option<Found> {
+    let busy = running.is_some();
     let mut config = Config::load().ok()?;
     if !busy {
         // The slow looking first, then read, change and write the file in one
@@ -38,7 +41,8 @@ pub(crate) fn look(busy: bool) -> Option<Found> {
         }
     }
     let now = chrono::Utc::now().timestamp();
-    let mut found = Found { auto: BTreeMap::new(), due: None };
+    let free = running.and_then(|name| config.plan(&name).ok().and_then(engine::destination_free).map(|f| (name, f)));
+    let mut found = Found { auto: BTreeMap::new(), due: None, free };
     for plan in &config.plans {
         let status = schedule::auto_status(&config, plan, now);
         // Due, and nobody else (another window, the command line) is on it
@@ -57,9 +61,9 @@ impl App {
         let due = self.last_tick.is_none_or(|t| t.elapsed().as_secs() >= EVERY);
         if due && !self.watch.looking.swap(true, Ordering::SeqCst) {
             self.last_tick = Some(Instant::now());
-            let (found, looking, ctx, busy) = (self.watch.found.clone(), self.watch.looking.clone(), ctx.clone(), self.busy());
+            let (found, looking, ctx, running) = (self.watch.found.clone(), self.watch.looking.clone(), ctx.clone(), self.running_plan());
             std::thread::spawn(move || {
-                let result = look(busy);
+                let result = look(running);
                 if let Ok(mut slot) = found.lock() {
                     *slot = result;
                 }
@@ -74,6 +78,9 @@ impl App {
             }
         }
         self.auto = found.auto;
+        if let (Some((plan, free)), Ok(mut info)) = (found.free, self.info.lock()) {
+            info.entry(plan).or_default().dest_free = Some(free);
+        }
         if let (Some(plan), false) = (found.due.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
             self.start_backup(ctx, plan, true);
         }
