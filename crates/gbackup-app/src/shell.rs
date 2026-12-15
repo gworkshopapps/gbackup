@@ -10,6 +10,7 @@ impl eframe::App for App {
             }
         }
         self.background(ctx);
+        self.log_opening(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {

@@ -180,12 +180,28 @@ pub fn share_of(plan: &Plan) -> Option<String> {
 /// over a VPN the next) has that address added, so either road reconnects it
 /// later. Returns true when anything was learned.
 pub fn note_shares(config: &mut Config) -> Result<bool> {
+    let seen = share_sightings(config);
+    keep_sightings(config, &seen)
+}
+
+/// The share each connected plan sits on right now, as (plan, address).
+/// This is the slow half of `note_shares`: a tired network can hold each
+/// look for seconds, so a window does it away from its own thread.
+pub fn share_sightings(config: &Config) -> Vec<(String, String)> {
+    config
+        .plans
+        .iter()
+        .filter(|plan| local_parent(&plan.destination).is_some() && destination_available(plan))
+        .filter_map(|plan| share_of(plan).map(|address| (plan.name.clone(), address)))
+        .collect()
+}
+
+/// The quick half of `note_shares`: write down the sightings that are new.
+pub fn keep_sightings(config: &mut Config, seen: &[(String, String)]) -> Result<bool> {
     let mut changed = false;
-    for plan in config.plans.iter_mut() {
-        if local_parent(&plan.destination).is_some() && destination_available(plan) {
-            if let Some(address) = share_of(plan) {
-                changed |= plan.add_share_address(&address);
-            }
+    for (name, address) in seen {
+        if let Ok(plan) = config.plan_mut(name) {
+            changed |= plan.add_share_address(address);
         }
     }
     if changed {

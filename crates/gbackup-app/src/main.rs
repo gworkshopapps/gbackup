@@ -13,6 +13,7 @@ mod system;
 mod theme;
 mod tray;
 mod updater;
+mod watch;
 mod widgets;
 
 pub(crate) use std::collections::{BTreeMap, VecDeque};
@@ -34,10 +35,12 @@ pub(crate) use system::*;
 pub(crate) use theme::*;
 pub(crate) use tray::*;
 pub(crate) use updater::*;
+pub(crate) use watch::*;
 pub(crate) use widgets::*;
 pub(crate) use pages::*;
 
 fn main() -> eframe::Result {
+    watch::mark_start();
     // A crash is written to the log, and reported if the person allows reports.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

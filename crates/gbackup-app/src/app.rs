@@ -136,6 +136,10 @@ pub(crate) struct App {
     /// What each plan's automatic schedule is doing, refreshed by the scheduler tick.
     pub(crate) auto: BTreeMap<String, Auto>,
     pub(crate) last_tick: Option<Instant>,
+    /// The scheduler's look at the plans, done away from the window.
+    pub(crate) watch: Watch,
+    /// Whether the time the window took to open has been written to the log.
+    pub(crate) open_logged: bool,
     pub(crate) quitting: bool,
     pub(crate) tray_open_id: Option<tray_icon::menu::MenuId>,
     pub(crate) tray_quit_id: Option<tray_icon::menu::MenuId>,
@@ -220,6 +224,8 @@ impl App {
             dock_badge: String::new(),
             auto: BTreeMap::new(),
             last_tick: None,
+            watch: Watch::default(),
+            open_logged: false,
             quitting: false,
             tray_open_id: None,
             tray_quit_id: None,
@@ -478,47 +484,7 @@ impl App {
             self.look_for_updates(ctx);
         }
 
-        // Scheduler: look every 20 seconds.
-        let tick_due = self.last_tick.is_none_or(|t| t.elapsed().as_secs() >= 20);
-        if tick_due {
-            self.last_tick = Some(Instant::now());
-            if !self.busy() {
-                if let Ok(mut fresh) = Config::load() {
-                    let _ = engine::note_shares(&mut fresh);
-                    self.config = fresh;
-                }
-            }
-            let now = chrono::Utc::now().timestamp();
-            let mut start = None;
-            self.auto.clear();
-            for plan in &self.config.plans {
-                let status = schedule::auto_status(&self.config, plan, now);
-                // Due, and nobody else (another window, the command line) is on it
-                // already: in that case it is simply being done, so wait quietly.
-                if status == Auto::Due && start.is_none() && engine::plan_lock(&self.config, &plan.name).is_ok() {
-                    start = Some(plan.clone());
-                }
-                self.auto.insert(plan.name.clone(), status);
-            }
-            if let (Some(plan), false) = (start, self.busy()) {
-                self.start_backup(ctx, plan, true);
-            }
-            // Say so, once a day at most, when a scheduled backup has not succeeded for days.
-            let overdue: Vec<String> = self
-                .config
-                .plans
-                .iter()
-                .filter(|p| p.schedule != Schedule::Off)
-                .filter(|p| self.config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400))
-                .map(|p| p.name.clone())
-                .collect();
-            for name in overdue {
-                if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
-                    self.overdue_notified.insert(name.clone(), Instant::now());
-                    self.notify(&tr("Backup is overdue"), &tf("\"{}\" has not been backed up for more than 3 days.", &[&name]));
-                }
-            }
-        }
+        self.watch_schedule(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
     }
 }

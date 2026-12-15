@@ -1,5 +1,9 @@
 # Changelog
 
+## Next
+
+- **The window opens at once.** GBackup used to look at the backup's network drive before drawing its window, so away from home, or with a slow storage box, the window took seconds to appear and stalled briefly every 20 seconds. That look now happens in the background (measured with a drive that does not answer: 3.3 seconds before, 0.15 after). The log notes how long the window took to open.
+
 ## 0.7.8
 
 - **GBackup updates itself.** When a newer version is out, GBackup downloads it, checks it against the release's list of checksums (and on macOS that it is signed by the same developer), and puts it in place in the background. The button in the side column then reads "Restart to update"; otherwise the new version is simply used the next time GBackup opens. It looks when it opens and every six hours while it stays open. Settings > Updates has the switch "Install updates by themselves"; with it off, one press on "Update to version…" does the same. A copy installed from the .deb is left to the system's installer and gets the download page. From the command line: `gbackup update`, or `gbackup update --check`.
