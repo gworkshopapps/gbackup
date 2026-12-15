@@ -385,5 +385,6 @@
 "Rename this backup…": "Cambiar el nombre de esta copia de seguridad…",
 "Rename this backup": "Cambiar el nombre de la copia de seguridad",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Letras, números y guiones. Todo lo que ya está guardado se conserva.",
-"Rename": "Cambiar nombre"
+"Rename": "Cambiar nombre",
+"Type a time, such as 1:30 PM or 13:30": "Escribe una hora, por ejemplo 1:30 PM o 13:30"
 }

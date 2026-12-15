@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- The time of a daily backup can be typed: "1:30 PM", "13:30", "9" and similar all work. The list beside it offers every half hour. Before, only whole hours could be chosen.
+
 ## 0.7.1
 
 Managing your backups in the app:

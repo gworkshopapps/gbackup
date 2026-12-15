@@ -8,7 +8,7 @@ Select the backup, and in its details set **Automatic** to one of:
 
 - Every hour
 - Every 6 or 12 hours
-- Every day, at an hour you choose
+- Every day, at a time you choose. Type it in the box beside the list ("1:30 PM" or "13:30"), or pick a half hour from the arrow next to it
 
 New backups made in the app start as "every day at 12:00 PM".
 

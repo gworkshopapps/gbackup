@@ -385,5 +385,6 @@
 "Rename this backup…": "Diese Sicherung umbenennen…",
 "Rename this backup": "Sicherung umbenennen",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Buchstaben, Zahlen und Bindestriche. Alles, was schon gesichert ist, bleibt erhalten.",
-"Rename": "Umbenennen"
+"Rename": "Umbenennen",
+"Type a time, such as 1:30 PM or 13:30": "Gib eine Uhrzeit ein, zum Beispiel 1:30 PM oder 13:30"
 }

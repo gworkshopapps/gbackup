@@ -1188,6 +1188,41 @@ fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
         .inner
 }
 
+/// A time of day that can be typed ("1:30 PM", "13:30", "9") or picked from
+/// the list beside it. Returns the new time once it is a real one: on Enter,
+/// on leaving the field, or on a pick.
+fn time_field(ui: &mut egui::Ui, id: egui::Id, hour: u8, minute: u8) -> Option<(u8, u8)> {
+    let shown = schedule::clock(hour, minute);
+    // What is being typed lives here until it is accepted or abandoned.
+    let mut text: String = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.clone());
+    let unreadable = schedule::parse_clock(&text).is_none();
+    let field = ui.add(
+        egui::TextEdit::singleline(&mut text).desired_width(92.0).text_color(if unreadable { BAD } else { Color32::WHITE }),
+    ).on_hover_text(tr("Type a time, such as 1:30 PM or 13:30"));
+    let mut result = None;
+    if field.lost_focus() {
+        // Enter or clicking away: take it if it is a time, otherwise put the old one back.
+        result = schedule::parse_clock(&text).filter(|t| *t != (hour, minute));
+        ui.data_mut(|d| d.remove::<String>(id));
+    } else if field.has_focus() {
+        ui.data_mut(|d| d.insert_temp(id, text));
+    } else {
+        ui.data_mut(|d| d.remove::<String>(id));
+    }
+    let mut picked = (hour, minute);
+    egui::ComboBox::from_id_salt(id.with("list")).width(18.0).selected_text("").show_ui(ui, |ui| {
+        for h in 0..24u8 {
+            for m in [0u8, 30] {
+                ui.selectable_value(&mut picked, (h, m), tr(schedule::clock(h, m)));
+            }
+        }
+    });
+    if picked != (hour, minute) {
+        result = Some(picked);
+    }
+    result
+}
+
 /// The one button used down the left column: full width, icon then label,
 /// lit when it is the page being shown.
 fn side_button(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> egui::Response {
@@ -2220,14 +2255,8 @@ impl App {
                         }
                     });
                     if let Schedule::Daily { hour, minute } = chosen {
-                        let mut h = hour;
-                        egui::ComboBox::from_id_salt("schedule-hour").width(96.0).selected_text(tr(schedule::clock(h, minute))).show_ui(ui, |ui| {
-                            for candidate in 0..24u8 {
-                                ui.selectable_value(&mut h, candidate, tr(schedule::clock(candidate, 0)));
-                            }
-                        });
-                        if h != hour {
-                            chosen = Schedule::Daily { hour: h, minute: 0 };
+                        if let Some((h, m)) = time_field(ui, egui::Id::new(("schedule-time", &plan.name)), hour, minute) {
+                            chosen = Schedule::Daily { hour: h, minute: m };
                         }
                     }
                     if chosen != plan.schedule {
@@ -2771,13 +2800,9 @@ impl App {
                             }
                         });
                         if let Schedule::Daily { hour, minute } = form.schedule {
-                            let mut h = hour;
-                            egui::ComboBox::from_id_salt("wiz-hour").width(96.0).selected_text(tr(schedule::clock(h, minute))).show_ui(ui, |ui| {
-                                for candidate in 0..24u8 {
-                                    ui.selectable_value(&mut h, candidate, tr(schedule::clock(candidate, 0)));
-                                }
-                            });
-                            form.schedule = Schedule::Daily { hour: h, minute: 0 };
+                            if let Some((h, m)) = time_field(ui, egui::Id::new("wiz-time"), hour, minute) {
+                                form.schedule = Schedule::Daily { hour: h, minute: m };
+                            }
                         }
                     });
                 });

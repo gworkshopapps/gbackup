@@ -385,5 +385,6 @@
 "Rename this backup…": "重命名此备份…",
 "Rename this backup": "重命名此备份",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "可使用字母、数字和短横线。已备份的所有内容都会保留。",
-"Rename": "重命名"
+"Rename": "重命名",
+"Type a time, such as 1:30 PM or 13:30": "请输入时间，例如 1:30 PM 或 13:30"
 }

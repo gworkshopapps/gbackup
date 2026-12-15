@@ -385,5 +385,6 @@
 "Rename this backup…": "Renommer cette sauvegarde…",
 "Rename this backup": "Renommer cette sauvegarde",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "Lettres, chiffres et tirets. Tout ce qui est déjà sauvegardé est conservé.",
-"Rename": "Renommer"
+"Rename": "Renommer",
+"Type a time, such as 1:30 PM or 13:30": "Saisissez une heure, par exemple 1:30 PM ou 13:30"
 }

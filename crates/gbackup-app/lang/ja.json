@@ -385,5 +385,6 @@
 "Rename this backup…": "このバックアップの名前を変更…",
 "Rename this backup": "このバックアップの名前を変更",
 "Letters, numbers and dashes. Everything already backed up stays with it.": "英字、数字、ハイフンが使えます。バックアップ済みの内容はそのまま引き継がれます。",
-"Rename": "名前を変更"
+"Rename": "名前を変更",
+"Type a time, such as 1:30 PM or 13:30": "時刻を入力してください（例：1:30 PM または 13:30）"
 }

@@ -60,6 +60,41 @@ pub fn clock(hour: u8, minute: u8) -> String {
     format!("{h12}:{minute:02} {ampm}")
 }
 
+/// A time of day as a person types it: "1:30 PM", "1:30pm", "13:30", "1330",
+/// "9", "9 am", "7.45p". `None` when it is not a time.
+pub fn parse_clock(text: &str) -> Option<(u8, u8)> {
+    let t = text.trim().to_ascii_lowercase();
+    let (body, half) = if let Some(b) = t.strip_suffix("am").or_else(|| t.strip_suffix("a.m.")).or_else(|| t.strip_suffix('a')) {
+        (b, Some(false))
+    } else if let Some(b) = t.strip_suffix("pm").or_else(|| t.strip_suffix("p.m.")).or_else(|| t.strip_suffix('p')) {
+        (b, Some(true))
+    } else {
+        (t.as_str(), None)
+    };
+    let body = body.trim();
+    if body.is_empty() || !body.chars().all(|c| c.is_ascii_digit() || matches!(c, ':' | '.' | ' ' | 'h')) {
+        return None;
+    }
+    let parts: Vec<&str> = body.split([':', '.', ' ', 'h']).filter(|p| !p.is_empty()).collect();
+    let (h, m): (u32, u32) = match parts.as_slice() {
+        [one] if one.len() <= 2 => (one.parse().ok()?, 0),
+        // "130" or "1330": the last two digits are the minutes.
+        [one] if one.len() <= 4 => (one[..one.len() - 2].parse().ok()?, one[one.len() - 2..].parse().ok()?),
+        [h, m] if m.len() == 2 => (h.parse().ok()?, m.parse().ok()?),
+        _ => return None,
+    };
+    if m > 59 {
+        return None;
+    }
+    let h = match half {
+        None if h <= 23 => h,
+        Some(false) if (1..=12).contains(&h) => h % 12,
+        Some(true) if (1..=12).contains(&h) => h % 12 + 12,
+        _ => return None,
+    };
+    Some((h as u8, m as u8))
+}
+
 /// After a failed attempt, wait this long before trying again by itself.
 const RETRY_AFTER_FAILURE_SECS: i64 = 15 * 60;
 
@@ -191,6 +226,18 @@ pub fn auto_status(config: &Config, plan: &Plan, now: i64) -> Auto {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_typed_time() {
+        for (text, want) in [
+            ("1:30 PM", Some((13, 30))), ("1:30pm", Some((13, 30))), ("13:30", Some((13, 30))), ("1330", Some((13, 30))),
+            ("9", Some((9, 0))), ("9 am", Some((9, 0))), ("12 am", Some((0, 0))), ("12:05 pm", Some((12, 5))), ("7.45p", Some((19, 45))),
+            ("0:00", Some((0, 0))), ("23:59", Some((23, 59))), ("130", Some((1, 30))), (" 6:15 a.m. ", Some((6, 15))),
+            ("24:00", None), ("13 pm", None), ("9:60", None), ("soon", None), ("", None), ("1:3", None), ("-1", None),
+        ] {
+            assert_eq!(parse_clock(text), want, "{text:?}");
+        }
+    }
 
     fn state(last_success: Option<i64>) -> PlanState {
         PlanState { last_success_unix: last_success, ..Default::default() }
