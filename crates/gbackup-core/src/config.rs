@@ -252,6 +252,9 @@ pub struct Settings {
     /// Look for a newer GBackup when the app opens.
     #[serde(default = "default_true")]
     pub check_updates: bool,
+    /// Fetch and install a newer version in the background.
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
     /// The person has been told about problem reports. Nothing is sent before.
     #[serde(default)]
     pub reports_notice_seen: bool,
@@ -259,7 +262,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, check_updates: true, reports_notice_seen: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, check_updates: true, auto_update: true, reports_notice_seen: false }
     }
 }
 

@@ -29,22 +29,67 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
     }
 }
 
-/// The version of the newest release, when it is later than this program.
+/// One file of a release.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Asset {
+    pub name: String,
+    pub url: String,
+    pub size: Option<u64>,
+}
+
+/// A release that is later than this program, with the files it offers.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Release {
+    pub version: String,
+    pub assets: Vec<Asset>,
+}
+
+/// What GitHub says about a release, as far as it is needed here.
+fn read_release(body: &serde_json::Value) -> Option<Release> {
+    let version = body.get("tag_name")?.as_str()?.trim_start_matches('v').to_string();
+    let assets = body
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .map(|list| {
+            list.iter()
+                .filter_map(|a| {
+                    Some(Asset { name: a.get("name")?.as_str()?.to_string(), url: a.get("browser_download_url")?.as_str()?.to_string(), size: a.get("size").and_then(|s| s.as_u64()) })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(Release { version, assets })
+}
+
+/// The newest release, when it is later than this program.
 /// `None` when this one is current, the check is off, or the network is not there.
-pub fn newer_version() -> Option<String> {
+pub fn newer_release() -> Option<Release> {
     if std::env::var_os(OFF_ENV).is_some() {
         return None;
     }
     let url = std::env::var(URL_ENV).unwrap_or_else(|_| LATEST.to_string());
     let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).user_agent("GBackup").build().ok()?;
     let body: serde_json::Value = client.get(url).header("Accept", "application/vnd.github+json").send().ok()?.error_for_status().ok()?.json().ok()?;
-    let tag = body.get("tag_name")?.as_str()?.trim_start_matches('v').to_string();
-    is_newer(&tag, env!("CARGO_PKG_VERSION")).then_some(tag)
+    read_release(&body).filter(|r| is_newer(&r.version, env!("CARGO_PKG_VERSION")))
+}
+
+/// The version of the newest release, when it is later than this program.
+pub fn newer_version() -> Option<String> {
+    newer_release().map(|r| r.version)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_release_and_its_files() {
+        let body = serde_json::json!({"tag_name": "v1.2.3", "assets": [{"name": "a.dmg", "browser_download_url": "https://example.com/a.dmg", "size": 5}, {"name": "broken"}]});
+        let release = read_release(&body).unwrap();
+        assert_eq!(release.version, "1.2.3");
+        assert_eq!(release.assets, vec![Asset { name: "a.dmg".into(), url: "https://example.com/a.dmg".into(), size: Some(5) }]);
+        assert!(read_release(&serde_json::json!({"name": "no tag"})).is_none());
+    }
 
     #[test]
     fn compares_versions_as_numbers() {

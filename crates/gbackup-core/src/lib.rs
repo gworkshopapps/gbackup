@@ -12,6 +12,7 @@ pub mod engine;
 pub mod error;
 pub mod filters;
 pub mod human;
+pub mod install;
 pub mod logfile;
 pub mod progress;
 pub mod report;

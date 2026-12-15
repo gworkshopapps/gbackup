@@ -245,3 +245,31 @@ pub(crate) fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
         }
     }
 }
+
+/// Something asking for attention (Donate, an update is out): solid colour,
+/// dark bold text. The same component as in the other GWorkshop apps.
+pub(crate) fn callout(text: impl Into<String>, fill: Color32) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text.into()).strong().size(11.5).color(Color32::from_gray(16))).fill(fill)
+}
+
+/// A callout that can be put away: one solid button with a small x at its
+/// right end (two halves drawn flush). Gives back the callout's response and
+/// whether the x was pressed. `tip` and `close_tip` are their hover words.
+pub(crate) fn callout_closable(ui: &mut egui::Ui, text: impl Into<String>, fill: Color32, tip: &str, close_tip: &str) -> (egui::Response, bool) {
+    let round = 6;
+    let left = egui::CornerRadius { nw: round, sw: round, ne: 0, se: 0 };
+    let right = egui::CornerRadius { nw: 0, sw: 0, ne: round, se: round };
+    let text = text.into();
+    let gap = ui.spacing().item_spacing.x;
+    ui.spacing_mut().item_spacing.x = 0.0;
+    let main = ui.add(callout(text, fill).corner_radius(left)).on_hover_text(tip);
+    let pad = ui.spacing().button_padding;
+    ui.spacing_mut().button_padding.x = 4.0;
+    let closed = ui
+        .add(egui::Button::new(RichText::new(icon::X).size(11.0).color(Color32::from_gray(16))).fill(fill).corner_radius(right).min_size(egui::vec2(0.0, main.rect.height())))
+        .on_hover_text(close_tip)
+        .clicked();
+    ui.spacing_mut().button_padding = pad;
+    ui.spacing_mut().item_spacing.x = gap;
+    (main, closed)
+}

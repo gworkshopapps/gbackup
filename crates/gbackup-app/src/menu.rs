@@ -92,7 +92,7 @@ impl Cmd {
         }
     }
 
-    fn id(self) -> String {
+    pub(crate) fn id(self) -> String {
         format!("gbackup-menu-{self:?}")
     }
 
@@ -217,11 +217,12 @@ impl App {
         self.filter_edit = None;
     }
 
-    /// Quit, unless a job is running: then the window comes forward instead.
-    /// A job that was told to stop does not hold the app open.
+    /// Quit. With a job running the person is asked once more, because the
+    /// job ends with the app; it picks up where it was the next time.
     pub(crate) fn quit(&mut self, ctx: &egui::Context) {
         if self.busy() && !control::stopping() {
             self.show_window(ctx);
+            self.confirm_quit = true;
         } else {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

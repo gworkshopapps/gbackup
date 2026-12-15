@@ -109,49 +109,46 @@ impl App {
             self.run_cmd(ctx, Cmd::NewBackup);
         }
 
-        // Footer: three buttons of the same kind as the rest of the column.
-        // (Laid out bottom-up, so the last one added sits highest.)
+        // Footer, laid out bottom-up (the last one added sits highest):
+        // Settings at the very bottom, then Report a bug and Donate side by
+        // side and smaller, then news of an update.
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
             ui.add_space(6.0);
-            if self.config.settings.show_donate {
-                let heart = side_button(ui, icon::HEART, "Donate", false).on_hover_text(tr("GBackup is free. A donation helps keep it that way. Right-click to hide this."));
-                if heart.clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
-                }
-                let mut hide = false;
-                heart.context_menu(|ui| {
-                    if ui.button(tr("Hide the Donate button")).clicked() {
-                        hide = true;
-                        ui.close();
-                    }
-                });
-                if hide {
-                    self.config.settings.show_donate = false;
-                    self.save_settings();
-                }
-            }
-            if side_button(ui, icon::BUG, "Report a bug", false)
-                .on_hover_text(tr("Copies the version, your system and the recent log, then opens the support page so you can paste them in."))
-                .clicked()
-            {
-                self.report_bug(ctx);
-            }
             let selected = self.settings_open;
-            if let Some(v) = self.update.lock().ok().and_then(|u| u.clone()) {
-                let label = ic(icon::ARROW_CIRCLE_UP, &tf("Update to version {}", &[&v]));
-                if ui.add(egui::Button::new(RichText::new(label).color(Color32::BLACK)).fill(ACCENT).corner_radius(8).min_size(egui::vec2(ui.available_width(), 34.0))).clicked() {
-                    ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::update::DOWNLOAD_URL));
-                }
-            }
             if side_button(ui, icon::GEAR, "Settings", selected).clicked() {
-                self.settings_open = !selected;
-                self.at_login = gbackup_core::autostart::enabled();
-                if self.settings_open {
-                    self.form = None;
-                    self.browser = None;
-                    self.filter_edit = None;
+                if selected {
+                    self.settings_open = false;
+                } else {
+                    self.run_cmd(ctx, Cmd::Settings);
                 }
             }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().button_padding = egui::vec2(5.0, 3.0);
+                let bug = ui
+                    .add(egui::Button::new(RichText::new(ic(icon::BUG, "Report a bug")).size(11.5)).corner_radius(6))
+                    .on_hover_text(tr("Copies the version, your system and the recent log, then opens the support page so you can paste them in."));
+                if bug.clicked() {
+                    self.report_bug(ctx);
+                }
+                if self.config.settings.show_donate {
+                    let (donate, closed) = callout_closable(
+                        ui,
+                        ic(icon::HEART, "Donate"),
+                        DONATE,
+                        &tr("GBackup is free. A donation helps keep it that way."),
+                        &tr("Hide the Donate button. Donating stays in the Help menu."),
+                    );
+                    if donate.clicked() {
+                        ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL));
+                    }
+                    if closed {
+                        self.config.settings.show_donate = false;
+                        self.save_settings();
+                    }
+                }
+            });
+            self.update_button(ui, ctx);
             if let Some((text, at)) = &self.toast {
                 if at.elapsed().as_secs() < 8 {
                     ui.label(RichText::new(tr(text)).size(12.0).color(GOOD));

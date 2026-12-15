@@ -126,6 +126,36 @@ impl eframe::App for App {
             }
         }
 
+        // Quit in the middle of a job: asked once, then done.
+        if self.confirm_quit {
+            let mut answer: Option<bool> = None;
+            egui::Modal::new(egui::Id::new("quit-while-busy")).show(&ctx, |ui| {
+                ui.set_width(440.0);
+                ui.label(RichText::new(tr("A backup is running")).size(18.0).strong());
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr("Quit anyway? Nothing already sent is lost, and the backup carries on the next time GBackup opens.")).color(DIM));
+                ui.add_space(10.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, "Quit GBackup", true).clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.add(egui::Button::new(tr("Keep running")).min_size(egui::vec2(120.0, 36.0))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        answer = Some(false);
+                    }
+                });
+            });
+            match answer {
+                Some(true) => {
+                    self.confirm_quit = false;
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Some(false) => self.confirm_quit = false,
+                None if !self.busy() => self.confirm_quit = false,
+                None => {}
+            }
+        }
+
         // Rename a backup.
         if let Some((old, mut text, mut problem)) = self.renaming.clone() {
             let mut answer: Option<bool> = None;

@@ -32,18 +32,34 @@ pub(crate) enum Tray {
 pub(crate) const TRAY_OPEN: &str = "gbackup-open";
 pub(crate) const TRAY_QUIT: &str = "gbackup-quit";
 
-#[cfg(target_os = "linux")]
-pub(crate) enum TrayMsg {
-    Show { rgba: Vec<u8>, size: u32, open: String, quit: String, done: std::sync::mpsc::Sender<bool> },
-    Hide,
-    Title(Option<String>),
+/// One line of the icon's menu, as plain data any thread may hold.
+#[derive(Clone, PartialEq)]
+pub(crate) enum TrayLine {
+    /// Something to read: what is running and how far along it is.
+    Info(String),
+    /// Something to press, known by its id.
+    Item(String, String),
+    Sep,
 }
 
-pub(crate) fn tray_menu(open: &str, quit: &str) -> tray_icon::menu::Menu {
-    use tray_icon::menu::{Menu, MenuItem};
+#[cfg(target_os = "linux")]
+pub(crate) enum TrayMsg {
+    Show { rgba: Vec<u8>, size: u32, lines: Vec<TrayLine>, done: std::sync::mpsc::Sender<bool> },
+    Hide,
+    Title(Option<String>),
+    Menu(Vec<TrayLine>),
+}
+
+pub(crate) fn tray_menu(lines: &[TrayLine]) -> tray_icon::menu::Menu {
+    use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem};
     let menu = Menu::new();
-    let _ = menu.append(&MenuItem::with_id(TRAY_OPEN, open, true, None));
-    let _ = menu.append(&MenuItem::with_id(TRAY_QUIT, quit, true, None));
+    for line in lines {
+        let _ = match line {
+            TrayLine::Info(text) => menu.append(&MenuItem::new(text, false, None)),
+            TrayLine::Item(id, text) => menu.append(&MenuItem::with_id(id.as_str(), text, true, None)),
+            TrayLine::Sep => menu.append(&PredefinedMenuItem::separator()),
+        };
+    }
     menu
 }
 
@@ -66,18 +82,18 @@ fn small_menu_bar_text(tray: &tray_icon::TrayIcon) {
 
 impl Tray {
     #[cfg(not(target_os = "linux"))]
-    pub(crate) fn show(rgba: Vec<u8>, size: u32, open: String, quit: String) -> Result<Self, String> {
+    pub(crate) fn show(rgba: Vec<u8>, size: u32, lines: Vec<TrayLine>) -> Result<Self, String> {
         let icon = tray_icon::Icon::from_rgba(rgba, size, size).map_err(|e| e.to_string())?;
         let builder = tray_icon::TrayIconBuilder::new();
         #[cfg(target_os = "macos")]
         let builder = builder.with_icon_templated(icon);
         #[cfg(not(target_os = "macos"))]
         let builder = builder.with_icon(icon);
-        builder.with_tooltip("GBackup").with_menu(Box::new(tray_menu(&open, &quit))).build().map(Tray::Native).map_err(|e| e.to_string())
+        builder.with_tooltip("GBackup").with_menu(Box::new(tray_menu(&lines))).build().map(Tray::Native).map_err(|e| e.to_string())
     }
 
     #[cfg(target_os = "linux")]
-    pub(crate) fn show(rgba: Vec<u8>, size: u32, open: String, quit: String) -> Result<Self, String> {
+    pub(crate) fn show(rgba: Vec<u8>, size: u32, lines: Vec<TrayLine>) -> Result<Self, String> {
         use std::sync::mpsc::{channel, Sender};
         use std::sync::{Mutex, OnceLock};
         static THREAD: OnceLock<Mutex<Option<Sender<TrayMsg>>>> = OnceLock::new();
@@ -112,8 +128,8 @@ impl Tray {
                 gtk::glib::timeout_add_local(std::time::Duration::from_millis(250), move || {
                     while let Ok(msg) = rx.try_recv() {
                         match msg {
-                            TrayMsg::Show { rgba, size, open, quit, done } => {
-                                let menu = tray_menu(&open, &quit);
+                            TrayMsg::Show { rgba, size, lines, done } => {
+                                let menu = tray_menu(&lines);
                                 match &tray {
                                     Some(t) => {
                                         t.set_menu(Some(Box::new(menu)));
@@ -137,6 +153,11 @@ impl Tray {
                                     t.set_title(title.as_deref());
                                 }
                             }
+                            TrayMsg::Menu(lines) => {
+                                if let Some(t) = &tray {
+                                    t.set_menu(Some(Box::new(tray_menu(&lines))));
+                                }
+                            }
                         }
                     }
                     gtk::glib::ControlFlow::Continue
@@ -150,11 +171,23 @@ impl Tray {
         // Wait to hear whether the icon really appeared: an app that believes
         // it has a tray when it has none would hide itself with no way back.
         let (done, shown) = channel::<bool>();
-        tx.send(TrayMsg::Show { rgba, size, open, quit, done }).map_err(|e| e.to_string())?;
+        tx.send(TrayMsg::Show { rgba, size, lines, done }).map_err(|e| e.to_string())?;
         if shown.recv_timeout(std::time::Duration::from_secs(3)).unwrap_or(false) {
             Ok(Tray::Gtk(tx))
         } else {
             Err("the system tray did not accept GBackup's icon; GBackup runs without one".into())
+        }
+    }
+
+    /// Rewrite the menu under the icon.
+    pub(crate) fn set_menu(&self, lines: &[TrayLine]) {
+        match self {
+            #[cfg(not(target_os = "linux"))]
+            Tray::Native(t) => t.set_menu(Some(Box::new(tray_menu(lines)))),
+            #[cfg(target_os = "linux")]
+            Tray::Gtk(tx) => {
+                let _ = tx.send(TrayMsg::Menu(lines.to_vec()));
+            }
         }
     }
 
@@ -195,6 +228,56 @@ impl Drop for Tray {
 }
 
 impl App {
+    /// What the icon's menu says right now: the job that is running with how
+    /// far along it is and its Pause and Stop, or when each backup last ran.
+    fn tray_lines(&self) -> Vec<TrayLine> {
+        let mut lines = Vec::new();
+        let running = self.run.lock().ok().and_then(|r| {
+            r.as_ref().filter(|r| r.outcome.is_none()).map(|r| (r.plan.clone(), r.phase.clone(), r.fraction(), r.bytes, r.done, r.total, r.speed))
+        });
+        if let Some((plan, phase, fraction, bytes, done, total, speed)) = running {
+            let percent = fraction.map(|f| format!("  {:.0}%", f * 100.0)).unwrap_or_default();
+            lines.push(TrayLine::Info(format!("{plan}{percent}")));
+            let job = self.job_state(&plan);
+            lines.push(TrayLine::Info(match job {
+                JobState::Paused { .. } => tr("Paused"),
+                JobState::Stopping => tr("Stopped"),
+                _ => tr(&phase),
+            }));
+            if let (true, Some(total)) = (bytes, total) {
+                let moving = matches!(job, JobState::Running { .. });
+                let rate = if moving { format!("  ·  {}/s", human::bytes(speed as u64)) } else { String::new() };
+                lines.push(TrayLine::Info(format!("{} / {}{rate}", human::bytes(done), human::bytes(total))));
+                if moving && speed > 1.0 && total > done {
+                    lines.push(TrayLine::Info(tf("Time left: {}", &[&tr(format!("about {}", human::duration(((total - done) as f64 / speed) as u64)))])));
+                }
+            }
+            let acts: Vec<TrayLine> = job
+                .actions()
+                .into_iter()
+                .filter_map(|act| match act {
+                    JobAct::Pause | JobAct::Resume => Some(TrayLine::Item(Cmd::PauseResume.id(), tr(act.label()))),
+                    JobAct::Stop => Some(TrayLine::Item(Cmd::Stop.id(), tr(act.label()))),
+                    JobAct::Start => None,
+                })
+                .collect();
+            if !acts.is_empty() {
+                lines.push(TrayLine::Sep);
+                lines.extend(acts);
+            }
+            lines.push(TrayLine::Sep);
+        } else if !self.config.plans.is_empty() {
+            for plan in self.config.plans.iter().take(5) {
+                let last = human::ago(self.config.state(&plan.name).last_success_unix);
+                lines.push(TrayLine::Info(format!("{}  {}", plan.name, tr(format!("·  last backup {last}")))));
+            }
+            lines.push(TrayLine::Sep);
+        }
+        lines.push(TrayLine::Item(TRAY_OPEN.into(), tr("Open GBackup")));
+        lines.push(TrayLine::Item(TRAY_QUIT.into(), tr("Quit GBackup")));
+        lines
+    }
+
     pub(crate) fn update_tray(&mut self) {
         let title = match self.run.lock().ok().as_deref() {
             Some(Some(run)) if run.outcome.is_none() => match run.fraction() {
@@ -224,8 +307,13 @@ impl App {
             let rgba = if cfg!(target_os = "macos") { logo::render_template(size) } else { logo::render(size) };
             self.tray_open_id = Some(tray_icon::menu::MenuId::new(TRAY_OPEN));
             self.tray_quit_id = Some(tray_icon::menu::MenuId::new(TRAY_QUIT));
-            match Tray::show(rgba, size, tr("Open GBackup"), tr("Quit GBackup")) {
-                Ok(t) => self.tray = Some(t),
+            let lines = self.tray_lines();
+            match Tray::show(rgba, size, lines.clone()) {
+                Ok(t) => {
+                    self.tray = Some(t);
+                    self.tray_lines = lines;
+                    self.tray_menu_at = Some(Instant::now());
+                }
                 Err(e) => {
                     if !self.tray_failed {
                         gbackup_core::logfile::write(&format!("tray: {e}"));
@@ -240,6 +328,18 @@ impl App {
                 tray.set_tooltip(if title.is_empty() { "GBackup".to_string() } else { tr(format!("GBackup: backing up, {title}")) });
             }
             self.tray_title = title;
+        }
+        // The menu under the icon, rewritten when what it says has changed,
+        // and no more often than every few seconds so an open menu stays steady.
+        if self.tray.is_some() && self.tray_menu_at.is_none_or(|t| t.elapsed().as_secs() >= 3) {
+            let lines = self.tray_lines();
+            if lines != self.tray_lines {
+                if let Some(tray) = &self.tray {
+                    tray.set_menu(&lines);
+                }
+                self.tray_lines = lines;
+            }
+            self.tray_menu_at = Some(Instant::now());
         }
     }
 }

@@ -2332,7 +2332,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2346,7 +2346,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup-app"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "arboard",
  "chrono",
@@ -2369,7 +2369,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup-core"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "chrono",
  "directories",
@@ -2382,6 +2382,7 @@ dependencies = [
  "rustic_core",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "starship-battery",
  "thiserror 2.0.21",
  "toml 0.8.23",

@@ -140,6 +140,12 @@ enum Command {
     /// Run every scheduled plan that is due (for cron, Task Scheduler, or an agent).
     /// Plans whose destination is not connected are skipped quietly.
     RunDue,
+    /// Look for a newer GBackup and install it over this one.
+    Update {
+        /// Only say whether a newer version is out.
+        #[arg(long)]
+        check: bool,
+    },
     /// Serve the Model Context Protocol on standard input/output, for AI assistants.
     Mcp,
     /// Local copy for restores without downloading.
@@ -979,6 +985,37 @@ fn run(cli: &Cli) -> Result<()> {
             }
             if !r.ok {
                 std::process::exit(2);
+            }
+        }
+        Command::Update { check } => {
+            let Some(release) = gbackup_core::update::newer_release() else {
+                if cli.json {
+                    println!("{}", serde_json::json!({ "ok": true, "current": env!("CARGO_PKG_VERSION"), "newer": null }));
+                } else {
+                    println!("GBackup {} is the newest version (or the check could not reach the release page).", env!("CARGO_PKG_VERSION"));
+                }
+                return Ok(());
+            };
+            if *check {
+                if cli.json {
+                    println!("{}", serde_json::json!({ "ok": true, "current": env!("CARGO_PKG_VERSION"), "newer": release.version }));
+                } else {
+                    println!("Version {} is out (this is {}). Install it with: gbackup update", release.version, env!("CARGO_PKG_VERSION"));
+                }
+                return Ok(());
+            }
+            let exe = gbackup_core::install::target().context("could not tell where GBackup is installed")?;
+            let quiet = cli.quiet || cli.json;
+            let place = gbackup_core::install::install(&release, &exe, &|words| {
+                if !quiet {
+                    eprintln!("{words}");
+                }
+            })
+            .map_err(|e| anyhow::anyhow!("{e}. Download page: {}", gbackup_core::update::DOWNLOAD_URL))?;
+            if cli.json {
+                println!("{}", serde_json::json!({ "ok": true, "installed": release.version, "at": place.display().to_string() }));
+            } else {
+                println!("Version {} is installed at {}. An open GBackup window uses it after a restart.", release.version, place.display());
             }
         }
         Command::Mcp => {}

@@ -9,6 +9,8 @@ pub(crate) const DIM: Color32 = Color32::from_rgb(138, 146, 162);
 pub(crate) const ACCENT: Color32 = Color32::from_rgb(64, 186, 255);
 pub(crate) const GOOD: Color32 = Color32::from_rgb(52, 199, 148);
 pub(crate) const WARN: Color32 = Color32::from_rgb(240, 180, 70);
+/// The Donate button: the same orange as the other GWorkshop apps.
+pub(crate) const DONATE: Color32 = Color32::from_rgb(0xff, 0x9a, 0x2e);
 pub(crate) const BAD: Color32 = Color32::from_rgb(240, 98, 98);
 
 /// Name of the heavier font family, used for headings.

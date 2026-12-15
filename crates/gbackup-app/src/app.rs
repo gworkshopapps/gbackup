@@ -88,7 +88,9 @@ pub(crate) struct App {
     /// Adding a network address to a backup: (backup, typed text, problem).
     pub(crate) adding_share: Option<(String, String, Option<String>)>,
     /// A newer version, once the check at opening has found one.
-    pub(crate) update: Arc<Mutex<Option<String>>>,
+    pub(crate) update: Arc<Mutex<Option<Update>>>,
+    /// When a newer version was last looked for.
+    pub(crate) update_looked: Option<Instant>,
     pub(crate) update_checking: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) update_asked: bool,
     /// Ticked in that dialog: also delete the backed-up files.
@@ -125,6 +127,11 @@ pub(crate) struct App {
     pub(crate) hide_frames: u8,
     pub(crate) tray_title: String,
     pub(crate) tray_failed: bool,
+    /// What the icon's menu says, and when it was last looked over.
+    pub(crate) tray_lines: Vec<TrayLine>,
+    pub(crate) tray_menu_at: Option<Instant>,
+    /// Asked to quit while a job runs: the person is asked once more.
+    pub(crate) confirm_quit: bool,
     pub(crate) dock_badge: String,
     /// What each plan's automatic schedule is doing, refreshed by the scheduler tick.
     pub(crate) auto: BTreeMap<String, Auto>,
@@ -189,6 +196,7 @@ impl App {
             renaming: None,
             adding_share: None,
             update: Arc::new(Mutex::new(None)),
+            update_looked: None,
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             update_asked: false,
             remove_files: false,
@@ -204,6 +212,9 @@ impl App {
             tray: None,
             tray_title: String::new(),
             tray_failed: false,
+            tray_lines: Vec::new(),
+            tray_menu_at: None,
+            confirm_quit: false,
             started_hidden: std::env::args().any(|a| a == "--hidden"),
             hide_frames: 4,
             dock_badge: String::new(),
@@ -357,22 +368,6 @@ impl App {
         }
     }
 
-    pub(crate) fn check_for_update(&self, ctx: &egui::Context) {
-        use std::sync::atomic::Ordering;
-        if self.update_checking.swap(true, Ordering::Relaxed) {
-            return;
-        }
-        let (slot, flag, ctx) = (self.update.clone(), self.update_checking.clone(), ctx.clone());
-        std::thread::spawn(move || {
-            let found = gbackup_core::update::newer_version();
-            if let Ok(mut s) = slot.lock() {
-                *s = found;
-            }
-            flag.store(false, Ordering::Relaxed);
-            ctx.request_repaint();
-        });
-    }
-
     pub(crate) fn notify(&self, title: &str, body: &str) {
         if !self.config.settings.notify_on_problems {
             return;
@@ -476,6 +471,11 @@ impl App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
             }
+        }
+
+        // A GBackup left open for days still hears of new versions.
+        if self.update_asked {
+            self.look_for_updates(ctx);
         }
 
         // Scheduler: look every 20 seconds.

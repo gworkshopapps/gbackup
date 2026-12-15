@@ -1,0 +1,139 @@
+//! A newer version: finding it, installing it, and the one button that
+//! shows where that stands, used in the side column and in Settings.
+
+use crate::*;
+use gbackup_core::install;
+use gbackup_core::update::Release;
+
+/// How far along an update is.
+#[derive(Clone)]
+pub(crate) enum UpdateStep {
+    /// Out, and not fetched yet.
+    Found,
+    /// Being fetched or installed; the words say which.
+    Working(String),
+    /// In place: opening what is at this path runs the new version.
+    Ready(PathBuf),
+    /// Could not be installed by GBackup itself; the download page still works.
+    Failed(String),
+}
+
+#[derive(Clone)]
+pub(crate) struct Update {
+    pub(crate) release: Release,
+    pub(crate) step: UpdateStep,
+}
+
+/// How often a GBackup that stays open looks again.
+const LOOK_EVERY_SECS: u64 = 6 * 3600;
+
+impl App {
+    /// Ask, off the interface thread, whether a newer version is out. With
+    /// "install updates by themselves" on, it is fetched and put in place too.
+    pub(crate) fn check_for_update(&mut self, ctx: &egui::Context) {
+        use std::sync::atomic::Ordering;
+        self.update_looked = Some(Instant::now());
+        if self.update_checking.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let (slot, flag, ctx) = (self.update.clone(), self.update_checking.clone(), ctx.clone());
+        let by_itself = self.config.settings.auto_update;
+        std::thread::spawn(move || {
+            let found = gbackup_core::update::newer_release();
+            let mut start = false;
+            if let (Some(release), Ok(mut s)) = (found, slot.lock()) {
+                // Something already under way, or done, for this version is left as it is.
+                let same = s.as_ref().is_some_and(|u| u.release.version == release.version && !matches!(u.step, UpdateStep::Found));
+                if !same {
+                    *s = Some(Update { release, step: UpdateStep::Found });
+                    start = by_itself;
+                }
+            }
+            flag.store(false, Ordering::Relaxed);
+            ctx.request_repaint();
+            if start {
+                install_found(&slot, &ctx);
+            }
+        });
+    }
+
+    /// Look again now and then while GBackup stays open.
+    pub(crate) fn look_for_updates(&mut self, ctx: &egui::Context) {
+        if self.config.settings.check_updates && self.update_looked.is_none_or(|t| t.elapsed().as_secs() >= LOOK_EVERY_SECS) {
+            self.check_for_update(ctx);
+        }
+    }
+
+    /// The update button, as wide as the room it is given. Nothing is drawn
+    /// when this is the newest version.
+    pub(crate) fn update_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let Some(update) = self.update.lock().ok().and_then(|u| u.clone()) else { return };
+        let version = update.release.version.clone();
+        // Exactly as wide as its room; wording too long for it is cut short, never spilled.
+        let wide = egui::vec2(ui.available_width(), 34.0);
+        let button = |text: String| egui::Button::new(RichText::new(text).size(12.5).strong().color(Color32::BLACK)).fill(ACCENT).corner_radius(8).min_size(wide).wrap_mode(egui::TextWrapMode::Truncate);
+        match update.step {
+            UpdateStep::Found | UpdateStep::Failed(_) => {
+                if let UpdateStep::Failed(why) = &update.step {
+                    ui.label(RichText::new(tf("The update could not be installed: {}", &[&tr(why)])).size(11.0).color(WARN));
+                }
+                if ui.add(button(ic(icon::ARROW_CIRCLE_UP, &tf("Update to version {}", &[&version])))).clicked() {
+                    let here = install::target().filter(|exe| install::can_install(exe));
+                    if here.is_some() && matches!(update.step, UpdateStep::Found) {
+                        let (slot, ctx) = (self.update.clone(), ctx.clone());
+                        std::thread::spawn(move || install_found(&slot, &ctx));
+                    } else {
+                        // Looked after by the system's installer, or our own try failed.
+                        ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::update::DOWNLOAD_URL));
+                    }
+                }
+            }
+            UpdateStep::Working(words) => {
+                ui.add_enabled(false, button(tr(&words)));
+            }
+            UpdateStep::Ready(place) => {
+                if ui.add(button(ic(icon::ARROW_CLOCKWISE, "Restart to update"))).on_hover_text(tf("Version {} is in place and is used the next time GBackup opens.", &[&version])).clicked() {
+                    // Never out from under a running job.
+                    if self.busy() && !gbackup_core::control::stopping() {
+                        self.toast = Some(("A backup is running. Restart when it has finished, or stop it first.".into(), Instant::now()));
+                    } else {
+                        install::relaunch(&place);
+                        self.quitting = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Fetch and install the release in `slot`, keeping its step up to date.
+fn install_found(slot: &Arc<Mutex<Option<Update>>>, ctx: &egui::Context) {
+    let set = |step: UpdateStep| {
+        if let Ok(mut s) = slot.lock() {
+            if let Some(u) = s.as_mut() {
+                u.step = step;
+            }
+        }
+        ctx.request_repaint();
+    };
+    let release = {
+        let Ok(mut s) = slot.lock() else { return };
+        let Some(u) = s.as_mut() else { return };
+        // One at a time.
+        if !matches!(u.step, UpdateStep::Found) {
+            return;
+        }
+        u.step = UpdateStep::Working("Checking the download".into());
+        u.release.clone()
+    };
+    let Some(exe) = install::target().filter(|exe| install::can_install(exe)) else {
+        // Not ours to replace: the button leads to the download page.
+        set(UpdateStep::Found);
+        return;
+    };
+    match install::install(&release, &exe, &|words| set(UpdateStep::Working(words))) {
+        Ok(place) => set(UpdateStep::Ready(place)),
+        Err(why) => set(UpdateStep::Failed(why)),
+    }
+}

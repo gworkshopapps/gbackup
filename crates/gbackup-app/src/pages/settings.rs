@@ -82,28 +82,32 @@ impl App {
             option(
                 ui,
                 &mut self.config.settings.check_updates,
-                "Look for a new version when GBackup opens",
-                "GBackup asks GitHub for the number of the latest version. Nothing about you, this computer or your backups is sent. You choose when to install.",
+                "Look for new versions",
+                "GBackup asks GitHub for the number of the latest version. Nothing about you, this computer or your backups is sent.",
             );
             ui.add_space(4.0);
-            let found = self.update.lock().ok().and_then(|u| u.clone());
+            option(
+                ui,
+                &mut self.config.settings.auto_update,
+                "Install updates by themselves",
+                "A newer version is downloaded, checked and put in place in the background. It is used the next time GBackup opens. Off: you press the button when you want it.",
+            );
+            ui.add_space(4.0);
+            let found = self.update.lock().ok().is_some_and(|u| u.is_some());
             ui.horizontal(|ui| {
                 let checking = self.update_checking.load(std::sync::atomic::Ordering::Relaxed);
                 if ui.add_enabled(!checking, egui::Button::new(ic(icon::ARROWS_CLOCKWISE, "Check now"))).clicked() {
                     self.check_for_update(ctx);
                 }
-                match &found {
-                    Some(v) => {
-                        if ui.button(ic(icon::ARROW_CIRCLE_UP, &tf("Get version {}", &[v]))).clicked() {
-                            ctx.open_url(egui::OpenUrl::new_tab(gbackup_core::update::DOWNLOAD_URL));
-                        }
-                    }
-                    None if checking => {
-                        ui.label(RichText::new(tr("Checking…")).color(DIM));
-                    }
-                    None => {
-                        ui.label(RichText::new(tf("This is version {}.", &[env!("CARGO_PKG_VERSION")])).color(DIM));
-                    }
+                if found {
+                    ui.scope(|ui| {
+                        ui.set_max_width(300.0);
+                        self.update_button(ui, ctx);
+                    });
+                } else if checking {
+                    ui.label(RichText::new(tr("Checking…")).color(DIM));
+                } else {
+                    ui.label(RichText::new(tf("This is version {}.", &[env!("CARGO_PKG_VERSION")])).color(DIM));
                 }
             });
         });

@@ -12,6 +12,7 @@ mod shell;
 mod system;
 mod theme;
 mod tray;
+mod updater;
 mod widgets;
 
 pub(crate) use std::collections::{BTreeMap, VecDeque};
@@ -32,6 +33,7 @@ pub(crate) use run::*;
 pub(crate) use system::*;
 pub(crate) use theme::*;
 pub(crate) use tray::*;
+pub(crate) use updater::*;
 pub(crate) use widgets::*;
 pub(crate) use pages::*;
 

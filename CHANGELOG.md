@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.8
+
+- **GBackup updates itself.** When a newer version is out, GBackup downloads it, checks it against the release's list of checksums (and on macOS that it is signed by the same developer), and puts it in place in the background. The button in the side column then reads "Restart to finish updating"; otherwise the new version is simply used the next time GBackup opens. It looks when it opens and every six hours while it stays open. Settings > Updates has the switch "Install updates by themselves"; with it off, one press on "Update to version…" does the same. A copy installed from the .deb is left to the system's installer and gets the download page. From the command line: `gbackup update`, or `gbackup update --check`.
+- **Quitting during a backup works.** GBackup asks once, then quits. Nothing already sent is lost, and the backup carries on the next time GBackup opens.
+- **The icon's menu shows what is going on.** While a backup runs, the menu under the menu bar or tray icon shows which backup, how far along it is, how much is done, the speed and the time left, with Pause, Resume and Stop right there. When nothing runs it shows when each backup last succeeded.
+- **A tidier side column.** Settings sits at the very bottom. Report a bug and Donate are smaller and side by side above it, Donate in the same orange as the other GWorkshop apps, with an x to put it away (it stays in the Help menu).
+
 ## 0.7.7
 
 - **A menu bar: File, Edit, View and Help.** New backup, open an existing backup, Back Up Now, Pause or resume, Stop, Settings, the log, the guides and the rest are now in the menus, with the usual keys on macOS (Command-N, Command-O, Command-B, Command-comma). On Windows and Linux the bar sits at the top of the window.

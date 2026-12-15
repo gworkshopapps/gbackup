@@ -1,0 +1,358 @@
+// "Be renewed in the spirit of your mind" Ephesians 4:23 (KJV)
+//! Puts a newer GBackup in the place of this one.
+//!
+//! The download comes from the project's own release page, is checked
+//! against the release's list of checksums, and on macOS must also be signed
+//! by the same developer as the copy that is running. Only then is anything
+//! replaced, and the old copy comes back if the new one cannot be put in.
+//! The method is the one the other GWorkshop apps update themselves with.
+
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+
+use crate::update::Release;
+
+/// The file of a release that is the right one for this computer.
+pub fn asset_name(version: &str) -> Option<String> {
+    let arch = std::env::consts::ARCH;
+    match (std::env::consts::OS, arch) {
+        ("macos", "aarch64") => Some(format!("GBackup-{version}-macOS.dmg")),
+        ("windows", "x86_64") => Some(format!("GBackup-{version}-Windows-x64.zip")),
+        ("linux", "x86_64" | "aarch64") => Some(format!("GBackup-{version}-Linux-{arch}.tar.gz")),
+        _ => None,
+    }
+}
+
+/// The program this one would replace: itself, unless a test aims elsewhere.
+pub fn target() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("GBACKUP_UPDATE_TARGET") {
+        return Some(PathBuf::from(path));
+    }
+    std::env::current_exe().ok().and_then(|p| p.canonicalize().ok())
+}
+
+/// The .app a program sits inside, on macOS.
+fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app") && p.join("Contents").is_dir()).map(Path::to_path_buf)
+}
+
+/// What gets replaced: the whole app on macOS, the folder's programs elsewhere.
+fn install_place(exe: &Path) -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        bundle_of(exe)
+    } else {
+        exe.parent().map(Path::to_path_buf)
+    }
+}
+
+fn writable(dir: &Path) -> bool {
+    let probe = dir.join(format!(".gbackup-write-test-{}", std::process::id()));
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(&probe);
+    ok
+}
+
+/// Whether this copy can be replaced from inside the program. A copy put in
+/// place by the system's package manager (a .deb) or sitting somewhere this
+/// person may not write is left to that tool, and the download page is shown.
+pub fn can_install(exe: &Path) -> bool {
+    let Some(place) = install_place(exe) else { return false };
+    let folder = if cfg!(target_os = "macos") { place.parent().map(Path::to_path_buf) } else { Some(place.clone()) };
+    let managed = cfg!(target_os = "linux") && (place.starts_with("/usr") || place.starts_with("/opt") || place.starts_with("/bin"));
+    !managed && folder.is_some_and(|f| writable(&f))
+}
+
+fn command(program: &str) -> Command {
+    #[allow(unused_mut)]
+    let mut c = Command::new(program);
+    #[cfg(windows)]
+    {
+        // No console window flashing up behind the app.
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000);
+    }
+    c
+}
+
+fn client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder().connect_timeout(Duration::from_secs(15)).timeout(Duration::from_secs(60 * 60)).user_agent("GBackup").build().map_err(|e| e.to_string())
+}
+
+/// The checksum a release lists for one of its files.
+fn listed_sum(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let (sum, file) = (parts.next()?, parts.next()?);
+        (file.trim_start_matches('*') == name && sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit())).then(|| sum.to_lowercase())
+    })
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{:.0} MB", bytes as f64 / 1_048_576.0)
+}
+
+/// Download to `to`, saying how far along it is, and give back its checksum.
+fn fetch(url: &str, to: &Path, size: Option<u64>, say: &dyn Fn(String)) -> Result<String, String> {
+    let mut response = client()?.get(url).send().and_then(|r| r.error_for_status()).map_err(|e| format!("the download did not start: {e}"))?;
+    let total = size.or(response.content_length());
+    let mut file = std::fs::File::create(to).map_err(|e| e.to_string())?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    let (mut got, mut said) = (0u64, std::time::Instant::now());
+    loop {
+        let n = response.read(&mut buffer).map_err(|e| format!("the download broke off: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        file.write_all(&buffer[..n]).map_err(|e| e.to_string())?;
+        hasher.update(&buffer[..n]);
+        got += n as u64;
+        if said.elapsed() > Duration::from_millis(300) {
+            said = std::time::Instant::now();
+            say(match total {
+                Some(t) => format!("Downloading {} of {}", megabytes(got), megabytes(t)),
+                None => format!("Downloading {}", megabytes(got)),
+            });
+        }
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// The developer team an app is signed by (None: unsigned, or signed without a certificate).
+fn signing_team(app: &Path) -> Option<String> {
+    let out = command("codesign").arg("-dv").arg(app).output().ok()?;
+    team_in(&String::from_utf8_lossy(&out.stderr))
+}
+
+fn team_in(codesign_words: &str) -> Option<String> {
+    let team = codesign_words.lines().find_map(|l| l.strip_prefix("TeamIdentifier="))?.trim();
+    (!team.is_empty() && team != "not set").then(|| team.to_string())
+}
+
+/// macOS: the download must be signed, unbroken, and from the same developer
+/// team as the app it replaces, or it is not installed. An app with no team
+/// (built on this Mac without a certificate) has nothing to compare.
+fn same_signer(running: &Path, new_app: &Path) -> Result<(), String> {
+    let Some(ours) = signing_team(running) else { return Ok(()) };
+    let checked = command("codesign").args(["--verify", "--deep", "--strict"]).arg(new_app).output().map_err(|e| format!("codesign: {e}"))?;
+    if !checked.status.success() {
+        return Err("the download's signature is broken, so it was not installed".into());
+    }
+    match signing_team(new_app) {
+        Some(theirs) if theirs == ours => Ok(()),
+        _ => Err("the download is not signed by GBackup's developer, so it was not installed".into()),
+    }
+}
+
+/// Put `new_app` at `dest`. The app there moves aside first and comes back if the copy fails.
+fn replace_app(dest: &Path, new_app: &Path) -> Result<(), String> {
+    let old = dest.with_extension("old.app");
+    let _ = std::fs::remove_dir_all(&old);
+    let had = dest.exists();
+    if had {
+        std::fs::rename(dest, &old).map_err(|e| format!("could not replace {}: {e}", dest.display()))?;
+    }
+    let copied = command("ditto").arg(new_app).arg(dest).output().map_err(|e| e.to_string())?;
+    if !copied.status.success() {
+        let _ = std::fs::remove_dir_all(dest);
+        if had {
+            let _ = std::fs::rename(&old, dest);
+        }
+        return Err(format!("the new version could not be put in place: {}", String::from_utf8_lossy(&copied.stderr).trim()));
+    }
+    let _ = command("xattr").args(["-dr", "com.apple.quarantine"]).arg(dest).output();
+    let _ = std::fs::remove_dir_all(&old);
+    Ok(())
+}
+
+/// Put the file `new` at `dest`. A program that is running cannot be written
+/// over but can be renamed, so the one there steps aside to "<name>.old" (the
+/// next update clears it) and comes back if the copy fails.
+fn replace_file(dest: &Path, new: &Path) -> Result<(), String> {
+    let mut old = dest.as_os_str().to_owned();
+    old.push(".old");
+    let old = PathBuf::from(old);
+    let _ = std::fs::remove_file(&old);
+    let had = dest.exists();
+    if had {
+        std::fs::rename(dest, &old).map_err(|e| format!("could not replace {}: {e}", dest.display()))?;
+    }
+    if let Err(e) = std::fs::copy(new, dest) {
+        let _ = std::fs::remove_file(dest);
+        if had {
+            let _ = std::fs::rename(&old, dest);
+        }
+        return Err(format!("the new version could not be put in place: {e}"));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755));
+    }
+    // Gone at once where the system allows it; otherwise at the next update.
+    let _ = std::fs::remove_file(&old);
+    Ok(())
+}
+
+/// The first file called `name` under `dir`.
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    for entry in std::fs::read_dir(dir).ok()?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_file(&path, name) {
+                return Some(found);
+            }
+        } else if path.file_name().is_some_and(|n| n == name) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn install_mac(dmg: &Path, work: &Path, exe: &Path) -> Result<PathBuf, String> {
+    let running = bundle_of(exe).ok_or("this copy of GBackup is not an app that can be replaced")?;
+    let mount = work.join("image");
+    std::fs::create_dir_all(&mount).map_err(|e| e.to_string())?;
+    let attached = command("hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mount).arg(dmg).output().map_err(|e| format!("hdiutil: {e}"))?;
+    if !attached.status.success() {
+        return Err(format!("the download could not be opened: {}", String::from_utf8_lossy(&attached.stderr).trim()));
+    }
+    let result = (|| {
+        let new_app = mount.join("GBackup.app");
+        if !new_app.join("Contents/MacOS/GBackup").exists() {
+            return Err("the download has no GBackup in it".to_string());
+        }
+        same_signer(&running, &new_app)?;
+        replace_app(&running, &new_app)
+    })();
+    let _ = command("hdiutil").args(["detach", "-quiet"]).arg(&mount).output();
+    result.map(|()| running)
+}
+
+fn install_folder(archive: &Path, work: &Path, exe: &Path) -> Result<PathBuf, String> {
+    let unpacked = work.join("unpacked");
+    std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
+    // Windows' own tar reads zips; the Linux package is a .tar.gz.
+    let flag = if cfg!(windows) { "-xf" } else { "-xzf" };
+    let out = command("tar").arg(flag).arg(archive).arg("-C").arg(&unpacked).output().map_err(|e| format!("unpack: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("the download could not be unpacked: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let folder = exe.parent().ok_or("no folder to install into")?;
+    let (app, cli) = if cfg!(windows) { ("GBackup-App.exe", "gbackup.exe") } else { ("gbackup-app", "gbackup") };
+    let new_app = find_file(&unpacked, app).ok_or("the download has no GBackup in it")?;
+    // The app goes where the running one is, whatever it was renamed to.
+    let app_dest = if exe.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(cli)) { folder.join(app) } else { exe.to_path_buf() };
+    replace_file(&app_dest, &new_app)?;
+    if let Some(new_cli) = find_file(&unpacked, cli) {
+        // The command line beside it, when this copy has one there.
+        if folder.join(cli).exists() {
+            replace_file(&folder.join(cli), &new_cli)?;
+        }
+    }
+    Ok(app_dest)
+}
+
+/// Download `release`, check it, and put it in the place of the program at
+/// `exe`. Gives back what to open to run the new version.
+pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<PathBuf, String> {
+    if !can_install(exe) {
+        return Err("this copy of GBackup is looked after by the system's installer. Get the new version from the download page".into());
+    }
+    let name = asset_name(&release.version).ok_or("there is no download for this kind of computer")?;
+    let asset = release.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("the release has no {name}"))?;
+    let sums = release.assets.iter().find(|a| a.name == "SHA256SUMS.txt").ok_or("the release has no list of checksums, so it was not installed")?;
+
+    let work = std::env::temp_dir().join(format!("gbackup-update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    let result = (|| {
+        say("Checking the download".into());
+        let listed = client()?.get(&sums.url).send().and_then(|r| r.error_for_status()).and_then(|r| r.text()).map_err(|e| format!("the list of checksums could not be read: {e}"))?;
+        let expected = listed_sum(&listed, &name).ok_or_else(|| format!("the list of checksums does not name {name}, so it was not installed"))?;
+        let file = work.join(&name);
+        let got = fetch(&asset.url, &file, asset.size, say)?;
+        if got != expected {
+            return Err("the download does not match its checksum, so it was not installed".to_string());
+        }
+        say("Installing".into());
+        if cfg!(target_os = "macos") {
+            install_mac(&file, &work, exe)
+        } else {
+            install_folder(&file, &work, exe)
+        }
+    })();
+    let _ = std::fs::remove_dir_all(&work);
+    match &result {
+        Ok(place) => crate::logfile::write(&format!("update: version {} installed at {}", release.version, place.display())),
+        Err(e) => crate::logfile::write(&format!("update: version {} not installed: {e}", release.version)),
+    }
+    result
+}
+
+/// Start the newly installed program a moment from now, so this one can close first.
+pub fn relaunch(place: &Path) {
+    let path = place.to_string_lossy().to_string();
+    if cfg!(windows) {
+        // ping is cmd's portable "wait a moment".
+        let _ = command("cmd").args(["/C", &format!("ping -n 3 127.0.0.1 >nul & start \"\" \"{path}\"")]).spawn();
+    } else if cfg!(target_os = "macos") {
+        // The path goes in as an argument, never into the command's words.
+        let _ = command("sh").args(["-c", "sleep 1.5; open \"$0\""]).arg(place).spawn();
+    } else {
+        let _ = command("sh").args(["-c", "sleep 1.5; exec \"$0\" >/dev/null 2>&1"]).arg(place).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_a_files_checksum_in_the_list() {
+        let a = "a".repeat(64);
+        let sums = format!("{a}  GBackup-1.2.3-macOS.dmg\n{}  *GBackup-1.2.3-Windows-x64.zip\nshort  other\n", "B".repeat(64));
+        assert_eq!(listed_sum(&sums, "GBackup-1.2.3-macOS.dmg"), Some(a));
+        assert_eq!(listed_sum(&sums, "GBackup-1.2.3-Windows-x64.zip"), Some("b".repeat(64)));
+        assert_eq!(listed_sum(&sums, "other"), None);
+        assert_eq!(listed_sum(&sums, "missing"), None);
+    }
+
+    #[test]
+    fn reads_the_signing_team() {
+        assert_eq!(team_in("Identifier=io.gworkshop.gbackup\nTeamIdentifier=ABCDE12345\n"), Some("ABCDE12345".into()));
+        assert_eq!(team_in("TeamIdentifier=not set\n"), None);
+        assert_eq!(team_in("Identifier=x\n"), None);
+    }
+
+    #[test]
+    fn a_replaced_file_comes_back_when_the_new_one_is_missing() {
+        let dir = std::env::temp_dir().join(format!("gbackup-install-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (dest, new) = (dir.join("program"), dir.join("new"));
+        std::fs::write(&dest, b"old").unwrap();
+        assert!(replace_file(&dest, &dir.join("not-there")).is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"old");
+        std::fs::write(&new, b"new").unwrap();
+        replace_file(&dest, &new).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn names_the_download_for_this_computer() {
+        let name = asset_name("1.2.3");
+        if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+            assert_eq!(name.as_deref(), Some("GBackup-1.2.3-macOS.dmg"));
+        }
+        if cfg!(target_os = "linux") {
+            assert!(name.is_some_and(|n| n.starts_with("GBackup-1.2.3-Linux-") && n.ends_with(".tar.gz")));
+        }
+    }
+}
