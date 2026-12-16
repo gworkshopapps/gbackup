@@ -129,18 +129,32 @@ pub(crate) fn gauge(ui: &mut egui::Ui, fraction: Option<f32>, size: f32) {
     // radius, measured from the same centre line. Stroked lines are not used
     // here: a stroke can sit to one side of its path, which left the progress
     // line off-centre in the track.
+    // A hand-built mesh gets no smoothing from the painter, so each band
+    // fades out over one screen pixel at its inner and outer edge.
+    let feather = 1.0 / ui.ctx().pixels_per_point();
     let band = |from: f32, to: f32, width: f32, color: Color32| {
-        let n = (((to - from).abs() * 60.0) as usize).max(2);
+        let n = (((to - from).abs() * r / 1.5) as usize).max(4);
+        let half = width / 2.0;
+        let rings = [
+            (r - half - feather / 2.0, Color32::TRANSPARENT),
+            (r - half + feather / 2.0, color),
+            (r + half - feather / 2.0, color),
+            (r + half + feather / 2.0, Color32::TRANSPARENT),
+        ];
         let mut mesh = egui::Mesh::default();
         for i in 0..=n {
             let a = from + (to - from) * i as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
             let dir = egui::vec2(a.cos(), a.sin());
-            mesh.colored_vertex(c + dir * (r - width / 2.0), color);
-            mesh.colored_vertex(c + dir * (r + width / 2.0), color);
+            for (radius, shade) in rings {
+                mesh.colored_vertex(c + dir * radius, shade);
+            }
             if i > 0 {
-                let k = (i as u32) * 2;
-                mesh.add_triangle(k - 2, k - 1, k);
-                mesh.add_triangle(k - 1, k, k + 1);
+                let k = (i as u32) * 4;
+                for ring in 0..3 {
+                    let (a0, a1, b0, b1) = (k - 4 + ring, k - 3 + ring, k + ring, k + 1 + ring);
+                    mesh.add_triangle(a0, a1, b0);
+                    mesh.add_triangle(a1, b0, b1);
+                }
             }
         }
         painter.add(egui::Shape::mesh(mesh));

@@ -2,6 +2,9 @@
 
 ## Next
 
+- **Whole path on rollover.** File lines during a backup show the start of the path and the file's name; rest the pointer on one to see the whole path.
+- **Smoother progress ring.** The ring's edges are no longer jagged.
+
 - **A slow destination no longer looks stuck.** While a backup runs, GBackup shows how much is being sent to the destination right now, for how long, and how much has arrived in this run.
 
 - **The wait counts down.** When a connection problem makes GBackup wait before trying again, the seconds now count down on screen, and the line shows in your language.

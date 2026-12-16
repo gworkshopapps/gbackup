@@ -232,7 +232,7 @@ pub(crate) fn files_now(ui: &mut egui::Ui, run: &Run) {
         };
         ui.horizontal(|ui| {
             ui.label(RichText::new(ic(mark, verb)).color(colour).strong());
-            ui.add(egui::Label::new(RichText::new(tail_of(path, 78)).monospace().size(12.5)).truncate());
+            path_label(ui, path, 78, 12.5, None);
         });
         if !run.recent.is_empty() {
             ui.add_space(4.0);
@@ -240,7 +240,7 @@ pub(crate) fn files_now(ui: &mut egui::Ui, run: &Run) {
             for (path, state) in &run.recent {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(tr(if *state == FileState::New { "new" } else { "changed" })).color(DIM).small());
-                    ui.add(egui::Label::new(RichText::new(tail_of(path, 86)).monospace().size(11.5).color(DIM)).truncate());
+                    path_label(ui, path, 86, 11.5, Some(DIM));
                 });
             }
         }
@@ -249,12 +249,57 @@ pub(crate) fn files_now(ui: &mut egui::Ui, run: &Run) {
     });
 }
 
-/// The end of a long path, which is the part that tells files apart.
-pub(crate) fn tail_of(path: &str, width: usize) -> String {
+// "Thy word is a lamp unto my feet, and a light unto my path." Psalm 119:105 (KJV)
+/// A path in one line: where it starts and the file's name, with the whole
+/// path shown when the pointer rests on it.
+pub(crate) fn path_label(ui: &mut egui::Ui, path: &str, width: usize, size: f32, colour: Option<egui::Color32>) {
+    let mut shown = RichText::new(middle_of(path, width)).monospace().size(size);
+    if let Some(colour) = colour {
+        shown = shown.color(colour);
+    }
+    ui.add(egui::Label::new(shown).truncate().sense(egui::Sense::hover())).on_hover_ui(|ui| {
+        ui.set_max_width(520.0);
+        ui.add(egui::Label::new(RichText::new(path).monospace().size(12.0)).wrap());
+    });
+}
+
+/// A long path with its middle left out: the start of the path, then the
+/// file's name. A name too long to fit keeps its beginning.
+pub(crate) fn middle_of(path: &str, width: usize) -> String {
     let count = path.chars().count();
-    if count <= width {
+    if count <= width || width < 16 {
         return path.to_string();
     }
-    let tail: String = path.chars().skip(count - (width - 1)).collect();
-    format!("…{tail}")
+    let cut = path.rfind(['/', '\\']).map_or(0, |i| i + 1);
+    let (folder, name) = path.split_at(cut);
+    let room = width * 2 / 3;
+    let name: String = if name.chars().count() > room {
+        name.chars().take(room - 1).chain(['…']).collect()
+    } else {
+        name.to_string()
+    };
+    let keep = width.saturating_sub(name.chars().count() + 2).max(6);
+    if folder.chars().count() <= keep + 2 {
+        return format!("{folder}{name}");
+    }
+    let head: String = folder.chars().take(keep).collect();
+    let slash = folder.chars().last().unwrap_or('/');
+    format!("{head}…{slash}{name}")
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::middle_of;
+
+    #[test]
+    fn keeps_the_start_and_the_name() {
+        assert_eq!(middle_of("/a/b.txt", 40), "/a/b.txt");
+        let long = "/Users/someone/Documents/Projects/2026/clients/acme/reports/final/summary.pdf";
+        let shown = middle_of(long, 40);
+        assert!(shown.starts_with("/Users/someone/") && shown.ends_with("…/summary.pdf"), "{shown}");
+        assert!(shown.chars().count() <= 40);
+        let name = format!("/x/{}", "n".repeat(200));
+        let shown = middle_of(&name, 40);
+        assert!(shown.starts_with("/x/nnn") && shown.ends_with('…') && shown.chars().count() <= 40, "{shown}");
+    }
 }
