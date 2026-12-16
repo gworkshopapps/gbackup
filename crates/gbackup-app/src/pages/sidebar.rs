@@ -18,11 +18,13 @@ impl App {
         for plan in &self.config.plans {
             let (_, color) = health(&self.config, plan);
             let selected = self.form.is_none() && self.selected.as_deref() == Some(plan.name.as_str());
-            let fill = if selected { Color32::from_rgb(38, 43, 54) } else { Color32::TRANSPARENT };
+            // Painted once the pointer's place is known: a row looks pressable,
+            // lights up under the pointer, and the open one is marked.
+            let backdrop = ui.painter().add(egui::Shape::Noop);
             let (mut trash_at, mut pencil_at): (Option<egui::Rect>, Option<egui::Rect>) = (None, None);
             let job = self.job_state(&plan.name);
             let mut job_at: Vec<(JobAct, egui::Rect)> = Vec::new();
-            let resp = egui::Frame::new().fill(fill).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 8)).show(ui, |ui| {
+            let resp = egui::Frame::new().corner_radius(8).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
@@ -46,12 +48,15 @@ impl App {
                         }
                         // The name takes what is left and is cut short rather than pushed off the edge.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(&plan.name).truncate());
+                            let name = RichText::new(&plan.name);
+                            ui.add(egui::Label::new(if selected { name.strong().color(Color32::WHITE) } else { name }).truncate().selectable(false));
                         });
                     });
                 });
             });
-            let mut hit = resp.response.interact(egui::Sense::click());
+            let mut hit = resp.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            row_backdrop(ui, backdrop, hit.rect, selected, hit.hovered());
+            ui.add_space(2.0);
             let at = hit.hover_pos();
             let on = |r: Option<egui::Rect>| r.zip(at).is_some_and(|(r, p)| r.contains(p));
             let job_hit = job_at.iter().find(|(_, r)| on(Some(*r))).map(|(act, _)| *act);

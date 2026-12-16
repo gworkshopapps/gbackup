@@ -156,24 +156,37 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     ui.label(RichText::new(tr(format!("{}/s", human::bytes(run.speed as u64)))).size(30.0).strong().color(ACCENT));
                     ui.label(RichText::new(tr("current speed")).color(DIM));
                 } else {
+                    // Same line height as the speed figure, so the graph below stays put.
+                    ui.set_min_height(ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(30.0))));
                     ui.label(RichText::new(tr(&run.step)).size(22.0).strong());
                 }
             });
             sparkline(ui, &run.speed_history, 48.0);
+            // The three figures hold their places from the first moment; one
+            // that is not known yet shows a dash, so nothing pops in later.
             ui.horizontal(|ui| {
-                if let (true, Some(total)) = (run.bytes, run.total) {
-                    stat(ui, "DONE", &format!("{} of {}", human::bytes(run.done), human::bytes(total)));
-                    let left = if gbackup_core::control::paused() {
-                        "Paused".to_string()
-                    } else if run.speed > 1.0 && total > run.done {
-                        format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
-                    } else {
-                        "working it out".into()
-                    };
+                let (done, left) = match (run.bytes, run.total) {
+                    (true, Some(total)) => {
+                        let left = if gbackup_core::control::paused() {
+                            "Paused".to_string()
+                        } else if run.speed > 1.0 && total > run.done {
+                            format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
+                        } else {
+                            "working it out".into()
+                        };
+                        (format!("{} of {}", human::bytes(run.done), human::bytes(total)), left)
+                    }
+                    (_, Some(total)) => (format!("{} of {}", run.done, total), "–".to_string()),
+                    _ => ("–".to_string(), "–".to_string()),
+                };
+                ui.scope(|ui| {
+                    ui.set_min_width(150.0);
+                    stat(ui, "DONE", &done);
+                });
+                ui.scope(|ui| {
+                    ui.set_min_width(120.0);
                     stat(ui, "TIME LEFT", &left);
-                } else if let Some(total) = run.total {
-                    stat(ui, "DONE", &format!("{} of {}", run.done, total));
-                }
+                });
                 stat(ui, "RUNNING FOR", &human::duration(run.started.elapsed().as_secs()));
             });
         });
@@ -204,12 +217,14 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
 /// destination never looks like a stopped backup.
 fn sending_ui(ui: &mut egui::Ui) {
     let s = gbackup_core::upload::now();
+    ui.add_space(4.0);
+    // Both rows keep their places from the start and between pieces, so
+    // nothing below them jumps.
+    let row = ui.text_style_height(&egui::TextStyle::Body);
     if s.going == 0 && s.arrived == 0 {
+        ui.add_space(2.0 * (row + ui.spacing().item_spacing.y));
         return;
     }
-    ui.add_space(4.0);
-    // The row keeps its place between pieces, so nothing below it jumps.
-    let row = ui.text_style_height(&egui::TextStyle::Body);
     if s.going == 0 || gbackup_core::control::paused() {
         ui.add_space(row + ui.spacing().item_spacing.y);
     } else {
@@ -226,6 +241,8 @@ fn sending_ui(ui: &mut egui::Ui) {
     if s.arrived > 0 {
         let line = tf("{} has reached the destination in this run.", &[&human::bytes(s.arrived)]);
         ui.label(RichText::new(line).color(DIM));
+    } else {
+        ui.add_space(row + ui.spacing().item_spacing.y);
     }
     ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
 }
