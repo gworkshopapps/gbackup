@@ -26,12 +26,17 @@ pub fn reset() {
 
 /// Hold the job where it is. Does nothing once a stop was asked for.
 pub fn pause() {
-    let _ = STATE.compare_exchange(RUNNING, PAUSED, Ordering::SeqCst, Ordering::SeqCst);
+    // On record, so a quiet backup can be told from a stuck one afterwards.
+    if STATE.compare_exchange(RUNNING, PAUSED, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        crate::logfile::write("paused by the person");
+    }
 }
 
 /// Carry on after a pause.
 pub fn resume() {
-    let _ = STATE.compare_exchange(PAUSED, RUNNING, Ordering::SeqCst, Ordering::SeqCst);
+    if STATE.compare_exchange(PAUSED, RUNNING, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        crate::logfile::write("carried on after the pause");
+    }
 }
 
 /// End the job. A paused job is stopped too.
