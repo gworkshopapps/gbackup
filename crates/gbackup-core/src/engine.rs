@@ -619,6 +619,14 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         }
     }
 
+    // Any question macOS has about reading these folders is asked now, at
+    // the start, so the backup never sits waiting on one half-way through.
+    let held_back = crate::access::ask_early(&plan.sources);
+    if !held_back.is_empty() {
+        let names: Vec<String> = held_back.iter().map(|p| p.display().to_string()).collect();
+        sink.emit(Event::Warning { message: format!("macOS does not let GBackup read: {}", names.join(", ")) });
+    }
+
     let run_tag = format!(
         "{RUN_PREFIX}{:x}",
         chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()

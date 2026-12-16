@@ -61,3 +61,24 @@ pub(crate) fn diagnostics() -> String {
     }
     text
 }
+
+/// Whether GBackup may read everything, looked up at most every few seconds
+/// (it is asked for on every frame the backup's page is drawn).
+pub(crate) fn full_access() -> Option<bool> {
+    static SEEN: Mutex<Option<(Instant, Option<bool>)>> = Mutex::new(None);
+    let mut seen = SEEN.lock().ok()?;
+    if let Some((when, answer)) = *seen {
+        if when.elapsed().as_secs() < 5 {
+            return answer;
+        }
+    }
+    let answer = gbackup_core::access::full_access();
+    *seen = Some((Instant::now(), answer));
+    answer
+}
+
+/// System Settings, at the list where Full Disk Access is switched on.
+pub(crate) fn open_full_access_settings() {
+    let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").spawn();
+}
+
