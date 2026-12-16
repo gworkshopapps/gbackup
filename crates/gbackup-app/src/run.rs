@@ -202,8 +202,13 @@ fn sending_ui(ui: &mut egui::Ui) {
         return;
     }
     ui.add_space(4.0);
-    if s.going > 0 && !gbackup_core::control::paused() {
+    // The row keeps its place between pieces, so nothing below it jumps.
+    let row = ui.text_style_height(&egui::TextStyle::Body);
+    if s.going == 0 || gbackup_core::control::paused() {
+        ui.add_space(row + ui.spacing().item_spacing.y);
+    } else {
         ui.horizontal(|ui| {
+            ui.set_min_height(row);
             ui.add(egui::Spinner::new().size(12.0));
             let line = tf(
                 "Sending {} to the destination ({}).",
