@@ -11,7 +11,8 @@ pub(crate) struct Run {
     pub(crate) bytes: bool,
     pub(crate) step_started: Instant,
     pub(crate) started: Instant,
-    pub(crate) retry: Option<String>,
+    /// A wait before the next try: when it ends, which try, of how many.
+    pub(crate) retry: Option<(Instant, u32, u32)>,
     pub(crate) log: Vec<String>,
     pub(crate) outcome: Option<Result<String, String>>,
     /// Started by the schedule rather than by the user.
@@ -90,11 +91,10 @@ impl EventSink for Sink {
                         }
                     }
                     Event::Retrying { attempt, max_attempts, wait_secs, reason } => {
-                        let msg = format!(
-                            "Connection problem. Trying again in {wait_secs}s (try {attempt} of {max_attempts})."
-                        );
-                        run.log.push(format!("{msg} {reason}"));
-                        run.retry = Some(msg);
+                        run.log.push(format!(
+                            "Connection problem. Trying again in {wait_secs}s (try {attempt} of {max_attempts}). {reason}"
+                        ));
+                        run.retry = Some((Instant::now() + std::time::Duration::from_secs(wait_secs), attempt, max_attempts));
                     }
                     Event::Warning { message } => run.log.push(format!("Warning: {message}")),
                     Event::Info { message } => {
@@ -178,8 +178,17 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
             });
         });
     });
-    if let Some(retry) = &run.retry {
-        ui.label(RichText::new(tr(retry)).color(WARN));
+    if let Some((until, attempt, max_attempts)) = run.retry {
+        // Counts down to the next try; gone once the try has begun.
+        let left = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
+        if left > 0 {
+            let line = tf(
+                "Connection problem. Trying again in {}s (try {} of {}).",
+                &[&left.to_string(), &attempt.to_string(), &max_attempts.to_string()],
+            );
+            ui.label(RichText::new(line).color(WARN));
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+        }
     }
     files_now(ui, run);
 }
