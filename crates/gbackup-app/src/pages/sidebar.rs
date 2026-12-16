@@ -17,7 +17,8 @@ impl App {
         let mut ask_rename: Option<String> = None;
         for plan in &self.config.plans {
             let (_, color) = health(&self.config, plan);
-            let selected = self.form.is_none() && self.selected.as_deref() == Some(plan.name.as_str());
+            // Marked only while its own page (or its file browser) is what the right side shows.
+            let selected = self.form.is_none() && self.connect.is_none() && !self.settings_open && self.selected.as_deref() == Some(plan.name.as_str());
             // Painted once the pointer's place is known: a row looks pressable,
             // lights up under the pointer, and the open one is marked.
             let backdrop = ui.painter().add(egui::Shape::Noop);
