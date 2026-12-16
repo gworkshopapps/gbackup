@@ -287,3 +287,16 @@ pub(crate) fn callout_closable(ui: &mut egui::Ui, text: impl Into<String>, fill:
     ui.spacing_mut().item_spacing.x = gap;
     (main, closed)
 }
+
+/// Room between a dialog's edge and what is in it.
+pub(crate) const DIALOG_PAD: i8 = 24;
+
+/// The frame every dialog and pop-up window shares: the same padding, corners and edge.
+pub(crate) fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
+    egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(DIALOG_PAD)).corner_radius(12)
+}
+
+/// A dialog over the window, asked and answered before anything else.
+pub(crate) fn dialog<R>(ctx: &egui::Context, id: &'static str, content: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Modal::new(egui::Id::new(id)).frame(dialog_frame(ctx)).show(ctx, content).inner
+}

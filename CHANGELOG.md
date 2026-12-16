@@ -2,6 +2,8 @@
 
 ## Next
 
+- **Roomier dialogs.** Every dialog (quit while a backup runs, rename, remove, add an address, problem reports) has more space around its text and buttons.
+
 - **Whole path on rollover.** File lines during a backup show the start of the path and the file's name; rest the pointer on one to see the whole path.
 - **Smoother progress ring.** The ring's edges are no longer jagged.
 

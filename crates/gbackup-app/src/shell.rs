@@ -98,6 +98,7 @@ impl eframe::App for App {
                 .collapsible(false)
                 .resizable(false)
                 .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                .frame(dialog_frame(&ctx))
                 .show(&ctx, |ui| {
                     ui.set_width(520.0);
                     ui.add_space(4.0);
@@ -130,7 +131,7 @@ impl eframe::App for App {
         // Quit in the middle of a job: asked once, then done.
         if self.confirm_quit {
             let mut answer: Option<bool> = None;
-            egui::Modal::new(egui::Id::new("quit-while-busy")).show(&ctx, |ui| {
+            dialog(&ctx, "quit-while-busy", |ui| {
                 ui.set_width(440.0);
                 ui.label(RichText::new(tr("A backup is running")).size(18.0).strong());
                 ui.add_space(4.0);
@@ -161,7 +162,7 @@ impl eframe::App for App {
         if let Some((old, mut text, mut problem)) = self.renaming.clone() {
             let mut answer: Option<bool> = None;
             // A modal: nothing behind it can be pressed until it is answered.
-            egui::Modal::new(egui::Id::new("rename-backup")).show(&ctx, |ui| {
+            dialog(&ctx, "rename-backup", |ui| {
                     ui.set_width(420.0);
                     ui.label(RichText::new(tr("Rename this backup")).size(18.0).strong());
                     ui.add_space(4.0);
@@ -216,7 +217,7 @@ impl eframe::App for App {
         // Another address for a backup's network share.
         if let Some((name, mut text, mut problem)) = self.adding_share.clone() {
             let mut answer: Option<bool> = None;
-            egui::Modal::new(egui::Id::new("add-share-address")).show(&ctx, |ui| {
+            dialog(&ctx, "add-share-address", |ui| {
                 ui.set_width(460.0);
                 ui.label(RichText::new(tr("Add a network address")).size(18.0).strong());
                 ui.add_space(4.0);
@@ -276,7 +277,7 @@ impl eframe::App for App {
             let (deletable, fast) = self.remove_probe.as_ref().map(|(_, d, f)| (*d, f.clone())).unwrap_or((false, None));
             let points = self.info.lock().ok().and_then(|m| m.get(&name).and_then(|i| i.snapshots.as_ref().ok().map(|s| s.len())));
             let mut delete = self.remove_files && deletable;
-            egui::Modal::new(egui::Id::new("remove-backup")).show(&ctx, |ui| {
+            dialog(&ctx, "remove-backup", |ui| {
                     ui.set_width(520.0);
                     ui.label(RichText::new(tr("Are you sure?")).size(18.0).strong());
                     // An empty tick box must still be seen against the dark panel.
