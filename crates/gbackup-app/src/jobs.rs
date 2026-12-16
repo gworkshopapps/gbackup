@@ -128,8 +128,15 @@ impl App {
     pub(crate) fn job_act(&mut self, ctx: &egui::Context, plan: &Plan, act: JobAct) {
         match act {
             JobAct::Start => self.start_backup(ctx, plan.clone(), false),
-            JobAct::Pause => control::pause(),
-            JobAct::Resume => control::resume(),
+            // On record, so a quiet backup can be told from a stuck one afterwards.
+            JobAct::Pause => {
+                control::pause();
+                gbackup_core::logfile::write(&format!("[{}] paused by the person", plan.name));
+            }
+            JobAct::Resume => {
+                control::resume();
+                gbackup_core::logfile::write(&format!("[{}] carried on after the pause", plan.name));
+            }
             JobAct::Stop => {
                 // The engine records that it was stopped by hand, so the
                 // schedule leaves it alone until the person starts it again.
