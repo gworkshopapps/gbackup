@@ -94,8 +94,13 @@ fn open_backends(
     opts.options = options.clone();
     let backends = opts.to_backends().map_err(engine_err)?;
     // Counted, so the front end can show what is going out and what has arrived.
-    let counted = |b: Arc<dyn rustic_core::WriteBackend>| Arc::new(crate::upload::Counted(b)) as Arc<dyn rustic_core::WriteBackend>;
-    Ok(rustic_core::RepositoryBackends::new(counted(backends.repository()), backends.repo_hot().map(counted)))
+    // A plain folder (a drive, a network share) is also written by GBackup
+    // itself, which is far faster on a share than the engine's own way.
+    let folder = (options.is_empty()).then(|| local_parent(location).map(Path::to_path_buf)).flatten();
+    let counted = |b: Arc<dyn rustic_core::WriteBackend>, folder: Option<std::path::PathBuf>| {
+        Arc::new(crate::upload::Counted { inner: b, folder }) as Arc<dyn rustic_core::WriteBackend>
+    };
+    Ok(rustic_core::RepositoryBackends::new(counted(backends.repository(), folder), backends.repo_hot().map(|b| counted(b, None))))
 }
 
 fn repo_options(config_dir: &Path) -> RepositoryOptions {
