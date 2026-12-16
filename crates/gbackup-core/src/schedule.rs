@@ -136,6 +136,10 @@ pub fn next_run(schedule: Schedule, state: &PlanState, now: i64) -> Option<i64> 
     // failure to cool off from: it carries on the moment it is back.
     let earliest = match (state.last_attempt_unix, &state.last_error) {
         (Some(_), Some(_)) if state.waiting_for_destination => i64::MIN,
+        // A run cut off part-way (GBackup closed, the computer shut down)
+        // did not fail: it carries on as soon as GBackup is back, with a
+        // minute between tries so a run that dies at once cannot spin.
+        (Some(attempt), _) if state.in_progress => attempt + 60,
         (Some(attempt), Some(_)) => attempt + RETRY_AFTER_FAILURE_SECS,
         _ => i64::MIN,
     };
@@ -322,4 +326,18 @@ mod tests {
         assert_eq!(Schedule::parse("daily@25:00"), None);
         assert_eq!(Schedule::parse("every:0h"), None);
     }
+    #[test]
+    fn a_run_cut_off_carries_on_within_a_minute_not_fifteen() {
+        let now = 1_800_000_000;
+        let state = PlanState {
+            last_attempt_unix: Some(now - 120),
+            last_error: Some("old trouble".into()),
+            in_progress: true,
+            ..PlanState::default()
+        };
+        assert!(next_run(Schedule::Every { hours: 24 }, &state, now).unwrap() <= now);
+        let failed = PlanState { in_progress: false, ..state };
+        assert!(next_run(Schedule::Every { hours: 24 }, &failed, now).unwrap() > now);
+    }
+
 }
