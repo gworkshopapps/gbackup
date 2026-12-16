@@ -11,6 +11,7 @@ mod room;
 mod run;
 mod shell;
 mod system;
+mod stall;
 mod theme;
 mod tray;
 mod updater;

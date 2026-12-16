@@ -251,6 +251,8 @@ impl App {
                 args.iter().position(|a| a == "--browse").and_then(|i| args.get(i + 1).cloned())
             },
         };
+        // A record of sleep and of quiet spells, for when a backup stops moving.
+        stall::keep_watch(app.run.clone());
         if let Some(name) = app.selected.clone() {
             app.load_info(&name, &cc.egui_ctx);
         }
