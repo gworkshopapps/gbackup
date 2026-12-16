@@ -2371,6 +2371,7 @@ dependencies = [
 name = "gbackup-core"
 version = "0.7.8"
 dependencies = [
+ "bytes",
  "chrono",
  "directories",
  "fs4",

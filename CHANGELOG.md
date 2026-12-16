@@ -2,6 +2,8 @@
 
 ## Next
 
+- **A slow destination no longer looks stuck.** While a backup runs, GBackup shows how much is being sent to the destination right now, for how long, and how much has arrived in this run.
+
 - **The wait counts down.** When a connection problem makes GBackup wait before trying again, the seconds now count down on screen, and the line shows in your language.
 
 - **Room on the destination.** Each backup's page now says how much the backup takes on its destination, how much is free there, and what is still to come: for a first backup or one running now, how much is left to send and how much will be free afterwards; later, how much a backup usually adds. It turns red when what is still to come will not fit. The walkthrough shows the same when you choose where the backup goes: how much your folders hold and how much is free there. Also in `gbackup status` (and `--json`) and for AI assistants. Cloud storage does not say how much is free, so only the sizes are shown there.

@@ -190,7 +190,33 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
     }
+    sending_ui(ui);
     files_now(ui, run);
+}
+
+/// What is going to the destination right now and what has arrived, so a slow
+/// destination never looks like a stopped backup.
+fn sending_ui(ui: &mut egui::Ui) {
+    let s = gbackup_core::upload::now();
+    if s.going == 0 && s.arrived == 0 {
+        return;
+    }
+    ui.add_space(4.0);
+    if s.going > 0 && !gbackup_core::control::paused() {
+        ui.horizontal(|ui| {
+            ui.add(egui::Spinner::new().size(12.0));
+            let line = tf(
+                "Sending {} to the destination ({}).",
+                &[&human::bytes(s.going), &human::duration(s.going_secs)],
+            );
+            ui.label(RichText::new(line).color(DIM));
+        });
+    }
+    if s.arrived > 0 {
+        let line = tf("{} has reached the destination in this run.", &[&human::bytes(s.arrived)]);
+        ui.label(RichText::new(line).color(DIM));
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
 }
 
 // "Gather up the fragments that remain, that nothing be lost." John 6:12 (KJV)

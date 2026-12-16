@@ -92,7 +92,10 @@ fn open_backends(
 ) -> Result<rustic_core::RepositoryBackends> {
     let mut opts = BackendOptions::default().repository(location);
     opts.options = options.clone();
-    opts.to_backends().map_err(engine_err)
+    let backends = opts.to_backends().map_err(engine_err)?;
+    // Counted, so the front end can show what is going out and what has arrived.
+    let counted = |b: Arc<dyn rustic_core::WriteBackend>| Arc::new(crate::upload::Counted(b)) as Arc<dyn rustic_core::WriteBackend>;
+    Ok(rustic_core::RepositoryBackends::new(counted(backends.repository()), backends.repo_hot().map(counted)))
 }
 
 fn repo_options(config_dir: &Path) -> RepositoryOptions {
@@ -391,6 +394,7 @@ fn backup_attempt(
     // So the front end can show which file is being handled.
     crate::activity::listen();
     crate::activity::clear();
+    crate::upload::clear();
 
     let sources: Vec<String> = plan
         .sources

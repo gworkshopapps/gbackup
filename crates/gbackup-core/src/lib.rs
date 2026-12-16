@@ -21,6 +21,7 @@ pub mod secrets;
 pub mod share;
 pub mod space;
 pub mod update;
+pub mod upload;
 
 pub use config::{Config, Plan, PlanState};
 pub use engine::{CleanupReport, Entry, FileVersion, Listing, BackupReport, CheckReport, CopyReport, RestoreReport, RestoreSource, SnapshotInfo};
