@@ -96,6 +96,8 @@ pub(crate) struct App {
     pub(crate) update: Arc<Mutex<Option<Update>>>,
     /// When a newer version was last looked for.
     pub(crate) update_looked: Option<Instant>,
+    /// The version whose arrival has been announced in this run, so it is said once.
+    pub(crate) update_told: Option<String>,
     pub(crate) update_checking: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) update_asked: bool,
     /// Ticked in that dialog: also delete the backed-up files.
@@ -206,6 +208,7 @@ impl App {
             adding_share: None,
             update: Arc::new(Mutex::new(None)),
             update_looked: None,
+            update_told: None,
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             update_asked: false,
             remove_files: false,

@@ -128,6 +128,8 @@ impl eframe::App for App {
             }
         }
 
+        self.update_notice(&ctx);
+
         // Quit in the middle of a job: asked once, then done.
         if self.confirm_quit {
             let mut answer: Option<bool> = None;

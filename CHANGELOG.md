@@ -2,6 +2,10 @@
 
 ## Next
 
+- **Updates are hard to miss.** When a newer version is out, GBackup says so by itself once each time it opens, with the update button right there. The button also stays in the side column until you update.
+- **Much faster to network shares.** Backups to a NAS or other share are written in large pieces: about 20 times faster on the share it was measured on.
+- **Carries on at once.** A backup cut off by closing GBackup resumes within a minute of opening it again, not after 15.
+
 - **Roomier dialogs.** Every dialog (quit while a backup runs, rename, remove, add an address, problem reports) has more space around its text and buttons.
 
 - **Whole path on rollover.** File lines during a backup show the start of the path and the file's name; rest the pointer on one to see the whole path.
