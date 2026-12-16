@@ -192,6 +192,12 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
     }
     sending_ui(ui);
     files_now(ui, run);
+    // Every detail of the run is in the log.
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        if ui.link(RichText::new(ic(icon::FILE_TEXT, "Open the log")).small()).on_hover_text(tr("Everything GBackup did and what went wrong, as a text file.")).clicked() {
+            open_log();
+        }
+    });
 }
 
 /// What is going to the destination right now and what has arrived, so a slow

@@ -110,6 +110,7 @@
 "Every day at {}": "Her gün saat {}",
 "Every hour": "Her saat",
 "Every {} hours": "Her {} saatte bir",
+"Everything GBackup did and what went wrong, as a text file.": "GBackup'ın yaptığı her şey ve ters giden şeyler, bir metin dosyasında.",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "Son 2 günün hepsi, sonra bir ay boyunca günlük, bir yıl boyunca haftalık, sonsuza kadar aylık.",
 "Fast restore": "Hızlı geri yükleme",
 "Fast restore (optional)": "Hızlı geri yükleme (isteğe bağlı)",

@@ -110,6 +110,7 @@
 "Every day at {}": "매일 {}",
 "Every hour": "매시간",
 "Every {} hours": "{}시간마다",
+"Everything GBackup did and what went wrong, as a text file.": "GBackup이 수행한 모든 작업과 문제를 텍스트 파일로 봅니다.",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "최근 2일은 모두, 그다음 한 달은 매일, 1년은 매주, 그 이후는 매월 보관해요.",
 "Fast restore": "빠른 복원",
 "Fast restore (optional)": "빠른 복원(선택)",

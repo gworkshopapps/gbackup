@@ -110,6 +110,7 @@
 "Every day at {}": "Every day at {}",
 "Every hour": "Every hour",
 "Every {} hours": "Every {} hours",
+"Everything GBackup did and what went wrong, as a text file.": "Everything GBackup did and what went wrong, as a text file.",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.",
 "Fast restore": "Fast restore",
 "Fast restore (optional)": "Fast restore (optional)",

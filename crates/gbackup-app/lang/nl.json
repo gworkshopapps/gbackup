@@ -110,6 +110,7 @@
 "Every day at {}": "Elke dag om {}",
 "Every hour": "Elk uur",
 "Every {} hours": "Elke {} uur",
+"Everything GBackup did and what went wrong, as a text file.": "Alles wat GBackup heeft gedaan en wat er misging, als tekstbestand.",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "Alles van de laatste 2 dagen, daarna dagelijks voor een maand, wekelijks voor een jaar, maandelijks voor altijd.",
 "Fast restore": "Snel herstel",
 "Fast restore (optional)": "Snel herstel (optioneel)",

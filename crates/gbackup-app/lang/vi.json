@@ -110,6 +110,7 @@
 "Every day at {}": "Mỗi ngày lúc {}",
 "Every hour": "Mỗi giờ",
 "Every {} hours": "Mỗi {} giờ",
+"Everything GBackup did and what went wrong, as a text file.": "Mọi việc GBackup đã làm và những gì bị lỗi, trong một tệp văn bản.",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "Giữ tất cả trong 2 ngày gần nhất, sau đó hằng ngày trong một tháng, hằng tuần trong một năm, hằng tháng mãi mãi.",
 "Fast restore": "Khôi phục nhanh",
 "Fast restore (optional)": "Khôi phục nhanh (tùy chọn)",

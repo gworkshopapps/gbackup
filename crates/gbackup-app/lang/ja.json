@@ -110,6 +110,7 @@
 "Every day at {}": "毎日{}",
 "Every hour": "1時間ごと",
 "Every {} hours": "{}時間ごと",
+"Everything GBackup did and what went wrong, as a text file.": "GBackup が行ったことと問題の内容をテキストファイルで確認できます。",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "直近2日間はすべて、その後は1か月間は毎日、1年間は毎週、それ以降は毎月残します。",
 "Fast restore": "高速復元",
 "Fast restore (optional)": "高速復元（任意）",

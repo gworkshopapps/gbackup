@@ -110,6 +110,7 @@
 "Every day at {}": "每天 {}",
 "Every hour": "每小时",
 "Every {} hours": "每 {} 小时",
+"Everything GBackup did and what went wrong, as a text file.": "GBackup 所做的一切以及出现的问题，保存为文本文件。",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "最近 2 天的全部内容，之后一个月内每天一份，一年内每周一份，再往后每月一份。",
 "Fast restore": "快速恢复",
 "Fast restore (optional)": "快速恢复（可选）",

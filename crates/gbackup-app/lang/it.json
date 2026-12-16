@@ -110,6 +110,7 @@
 "Every day at {}": "Ogni giorno alle {}",
 "Every hour": "Ogni ora",
 "Every {} hours": "Ogni {} ore",
+"Everything GBackup did and what went wrong, as a text file.": "Tutto ciò che GBackup ha fatto e ciò che è andato storto, in un file di testo.",
 "Everything from the last 2 days, then daily for a month, weekly for a year, monthly for ever.": "Tutto degli ultimi 2 giorni, poi un punto al giorno per un mese, uno a settimana per un anno, uno al mese per sempre.",
 "Fast restore": "Ripristino rapido",
 "Fast restore (optional)": "Ripristino rapido (facoltativo)",
