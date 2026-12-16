@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "Máquinas virtuais e imagens de disco",
 "Wait for power when the battery is low": "Esperar pela energia quando a bateria estiver fraca",
 "Waiting for the backup destination to be connected. It will start by itself.": "Aguardando a conexão do destino do backup. Ele começará sozinho.",
+"Waiting for the destination. Last file read:": "Aguardando o destino. Último arquivo lido:",
 "Warning: {}": "Aviso: {}",
 "Welcome to GBackup": "Boas-vindas ao GBackup",
 "What \"{}\" leaves out": "O que \"{}\" deixa de fora",

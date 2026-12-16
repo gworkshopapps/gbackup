@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "Máy ảo và ảnh đĩa",
 "Wait for power when the battery is low": "Chờ cắm điện khi pin yếu",
 "Waiting for the backup destination to be connected. It will start by itself.": "Đang chờ nơi lưu được kết nối. Sẽ tự bắt đầu.",
+"Waiting for the destination. Last file read:": "Đang chờ đích. Tệp đọc gần nhất:",
 "Warning: {}": "Cảnh báo: {}",
 "Welcome to GBackup": "Chào mừng đến với GBackup",
 "What \"{}\" leaves out": "\"{}\" loại trừ những gì",

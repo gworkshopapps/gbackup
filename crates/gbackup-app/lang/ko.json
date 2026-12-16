@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "가상 머신 및 디스크 이미지",
 "Wait for power when the battery is low": "배터리가 부족하면 전원 연결을 기다리기",
 "Waiting for the backup destination to be connected. It will start by itself.": "백업 저장 위치가 연결되기를 기다리는 중이에요. 연결되면 알아서 시작해요.",
+"Waiting for the destination. Last file read:": "대상 위치를 기다리는 중입니다. 마지막으로 읽은 파일:",
 "Warning: {}": "경고: {}",
 "Welcome to GBackup": "GBackup에 오신 것을 환영합니다",
 "What \"{}\" leaves out": "\"{}\"에서 제외하는 항목",

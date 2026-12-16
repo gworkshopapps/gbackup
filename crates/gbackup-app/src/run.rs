@@ -258,9 +258,17 @@ pub(crate) fn files_now(ui: &mut egui::Ui, run: &Run) {
             FileState::Unchanged => ("Checked", DIM, icon::MAGNIFYING_GLASS),
             _ => ("Sent", ACCENT, icon::ARROW_UP),
         };
+        // While a piece is on its way out, nothing new is read: the file
+        // named here is the last one read, not one it is stuck on. Say so.
+        let waiting = gbackup_core::upload::now().going_secs >= 4 && !gbackup_core::control::paused();
         ui.horizontal(|ui| {
-            ui.label(RichText::new(ic(mark, verb)).color(colour).strong());
-            path_label(ui, path, 78, 12.5, None);
+            if waiting {
+                ui.label(RichText::new(ic(icon::HOURGLASS, "Waiting for the destination. Last file read:")).color(DIM));
+                path_label(ui, path, 60, 12.5, Some(DIM));
+            } else {
+                ui.label(RichText::new(ic(mark, verb)).color(colour).strong());
+                path_label(ui, path, 78, 12.5, None);
+            }
         });
         if !run.recent.is_empty() {
             ui.add_space(4.0);

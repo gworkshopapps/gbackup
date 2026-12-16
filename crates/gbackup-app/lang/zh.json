@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "虚拟机和磁盘映像",
 "Wait for power when the battery is low": "电量低时等待接通电源",
 "Waiting for the backup destination to be connected. It will start by itself.": "正在等待备份目标位置连接。连接后会自动开始。",
+"Waiting for the destination. Last file read:": "正在等待目标位置。最后读取的文件：",
 "Warning: {}": "警告：{}",
 "Welcome to GBackup": "欢迎使用 GBackup",
 "What \"{}\" leaves out": "“{}”排除的内容",

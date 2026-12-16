@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "Virtuele machines en schijfkopieën",
 "Wait for power when the battery is low": "Wachten op stroom als de batterij bijna leeg is",
 "Waiting for the backup destination to be connected. It will start by itself.": "Wachten tot de bestemming van de back-up is aangesloten. Het start vanzelf.",
+"Waiting for the destination. Last file read:": "Wachten op de bestemming. Laatst gelezen bestand:",
 "Warning: {}": "Waarschuwing: {}",
 "Welcome to GBackup": "Welkom bij GBackup",
 "What \"{}\" leaves out": "Wat \"{}\" uitsluit",

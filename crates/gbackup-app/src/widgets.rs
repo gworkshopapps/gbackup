@@ -304,15 +304,13 @@ pub(crate) fn dialog<R>(ctx: &egui::Context, id: &'static str, content: impl FnO
 /// The backdrop of a row in the side list: a quiet card that lights up under
 /// the pointer, and carries an accent edge and bar when it is the open one.
 pub(crate) fn row_backdrop(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: egui::Rect, selected: bool, hovered: bool) {
-    let (fill, edge) = match (selected, hovered) {
-        (true, _) => (Color32::from_rgb(34, 44, 62), ACCENT.gamma_multiply(0.55)),
-        (false, true) => (Color32::from_rgb(38, 43, 54), Color32::from_rgb(62, 70, 88)),
-        (false, false) => (Color32::from_rgb(26, 30, 38), Color32::from_rgb(40, 45, 57)),
+    // The open one: a lit fill and an accent edge that follows the rounded
+    // corners. No separate bar: one sat square against the round corner.
+    let (fill, edge, width) = match (selected, hovered) {
+        (true, _) => (Color32::from_rgb(30, 46, 68), ACCENT, 1.5),
+        (false, true) => (Color32::from_rgb(38, 43, 54), Color32::from_rgb(62, 70, 88), 1.0),
+        (false, false) => (Color32::from_rgb(26, 30, 38), Color32::from_rgb(40, 45, 57), 1.0),
     };
-    let mut shapes = vec![egui::Shape::rect_filled(rect, 8.0, fill), egui::Shape::rect_stroke(rect, 8.0, egui::Stroke::new(1.0, edge), egui::StrokeKind::Inside)];
-    if selected {
-        let bar = egui::Rect::from_min_max(rect.left_top() + egui::vec2(0.0, 7.0), rect.left_bottom() + egui::vec2(3.0, -7.0));
-        shapes.push(egui::Shape::rect_filled(bar, 2.0, ACCENT));
-    }
+    let shapes = vec![egui::Shape::rect_filled(rect, 8.0, fill), egui::Shape::rect_stroke(rect, 8.0, egui::Stroke::new(width, edge), egui::StrokeKind::Inside)];
     ui.painter().set(slot, egui::Shape::Vec(shapes));
 }

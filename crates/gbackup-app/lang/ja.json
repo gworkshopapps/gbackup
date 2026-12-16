@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "仮想マシンとディスクイメージ",
 "Wait for power when the battery is low": "バッテリー残量が少ないときは電源を待つ",
 "Waiting for the backup destination to be connected. It will start by itself.": "バックアップの保存先が接続されるのを待っています。接続されると自動で開始します。",
+"Waiting for the destination. Last file read:": "保存先を待っています。最後に読み込んだファイル:",
 "Warning: {}": "警告：{}",
 "Welcome to GBackup": "GBackupへようこそ",
 "What \"{}\" leaves out": "「{}」で除外するもの",

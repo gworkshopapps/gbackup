@@ -379,6 +379,7 @@
 "Virtual machines and disk images": "Sanal makineler ve disk görüntüleri",
 "Wait for power when the battery is low": "Pil azken güce bağlanmayı bekle",
 "Waiting for the backup destination to be connected. It will start by itself.": "Yedekleme hedefinin bağlanması bekleniyor. Kendiliğinden başlayacak.",
+"Waiting for the destination. Last file read:": "Hedef bekleniyor. Son okunan dosya:",
 "Warning: {}": "Uyarı: {}",
 "Welcome to GBackup": "GBackup'a hoş geldiniz",
 "What \"{}\" leaves out": "\"{}\" nelerin dışında bırakır",
