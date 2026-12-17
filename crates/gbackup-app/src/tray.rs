@@ -15,6 +15,61 @@ pub(crate) fn set_dock_badge(label: Option<&str>) {
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn set_dock_badge(_label: Option<&str>) {}
 
+/// Set when the person clicks the Dock icon (or opens the app again) while GBackup is running.
+#[cfg(target_os = "macos")]
+static DOCK_CLICK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static DOCK_CLICK_WAKES: std::sync::OnceLock<egui::Context> = std::sync::OnceLock::new();
+
+/// True once after each click on the Dock icon.
+#[cfg(target_os = "macos")]
+pub(crate) fn dock_clicked() -> bool {
+    DOCK_CLICK.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn dock_clicked() -> bool {
+    false
+}
+
+/// macOS tells a running app "open again" when its Dock icon is clicked. The
+/// window library does not listen for that, so a window closed to the menu bar
+/// stayed away. This teaches the app's delegate to answer it.
+#[cfg(target_os = "macos")]
+pub(crate) fn watch_dock_clicks(ctx: &egui::Context) {
+    use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+    use objc2::{msg_send, sel, MainThreadMarker};
+    use objc2_app_kit::NSApplication;
+
+    unsafe extern "C-unwind" fn reopen(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject, _has_windows: Bool) -> Bool {
+        DOCK_CLICK.store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Some(ctx) = DOCK_CLICK_WAKES.get() {
+            ctx.request_repaint();
+        }
+        Bool::YES
+    }
+
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    if DOCK_CLICK_WAKES.set(ctx.clone()).is_err() {
+        return;
+    }
+    let app = NSApplication::sharedApplication(mtm);
+    unsafe {
+        let delegate: *mut AnyObject = msg_send![&*app, delegate];
+        if delegate.is_null() {
+            return;
+        }
+        let class = objc2::ffi::object_getClass(delegate.cast_const()) as *mut AnyClass;
+        // BOOL is a real bool on Apple chips and a signed char on Intel.
+        let types: &std::ffi::CStr = if cfg!(target_arch = "aarch64") { c"B@:@B" } else { c"c@:@c" };
+        let imp: Imp = std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, Bool) -> Bool, Imp>(reopen);
+        let _ = objc2::ffi::class_addMethod(class, sel!(applicationShouldHandleReopen:hasVisibleWindows:), imp, types.as_ptr());
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn watch_dock_clicks(_ctx: &egui::Context) {}
+
 /// The icon in the menu bar or system tray.
 ///
 /// macOS and Windows make it on the app's own thread. Linux trays are drawn by

@@ -189,6 +189,7 @@ impl App {
         let config = Config::load().unwrap_or_default();
         i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
         style(&cc.egui_ctx);
+        tray::watch_dock_clicks(&cc.egui_ctx);
         let selected = config.plans.first().map(|p| p.name.clone());
         let app = Self {
             config,
@@ -469,6 +470,11 @@ impl App {
             } else if let Some(cmd) = Cmd::from_id(&event.id.0) {
                 self.run_cmd(ctx, cmd);
             }
+        }
+
+        // The Dock icon was clicked while the window was closed to the menu bar.
+        if tray::dock_clicked() {
+            self.show_window(ctx);
         }
 
         // A second launch asked us to show the window.
