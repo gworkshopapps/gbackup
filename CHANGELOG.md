@@ -1,6 +1,9 @@
 # Changelog
 
-## Next
+## 0.7.9
+
+- **The Dock icon brings the window back.** On a Mac, closing the window keeps GBackup running in the menu bar. Clicking its Dock icon now opens the window again.
+- **Open the log.** A button on a running backup opens the full log as a text file. Pause, resume, the computer going to sleep and any stretch with no headway are written there.
 
 - **Permission questions come first.** On a Mac, GBackup now touches the folders macOS asks about (Desktop, Documents, Downloads, iCloud Drive and others) at the very start of a backup, so the questions appear at once, not hours in while nobody is looking. A backup's page also says when macOS is holding folders back, with a button to give GBackup full access.
 
