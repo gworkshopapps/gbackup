@@ -668,10 +668,13 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
 
     // 2. Destination, with retries.
     sink.emit(Event::Info { message: "Backing up to the destination".into() });
+    let skipped = crate::skipped::Collector::new(sink.clone());
+    let sink: Arc<dyn EventSink> = skipped.clone();
     let max_attempts = plan.retries.max(1);
     let mut attempt = 0;
     let destination = loop {
         attempt += 1;
+        skipped.clear();
         let result = (|| {
             if needs_recovery {
                 recover_interrupted(
@@ -769,6 +772,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         sink.emit(Event::Warning { message: format!("{} files or folders could not be read and are not in this backup", destination.unreadable) });
     }
     state.last_unreadable = destination.unreadable;
+    skipped.save(config, &plan.name);
     state.last_success_unix = Some(now_unix());
     state.last_error = None;
     state.in_progress = false;

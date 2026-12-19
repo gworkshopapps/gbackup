@@ -5,5 +5,7 @@ mod plan;
 mod settings;
 mod setup;
 mod sidebar;
+mod skipped;
 
 pub(crate) use filters::*;
+pub(crate) use skipped::*;

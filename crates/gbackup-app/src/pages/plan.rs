@@ -15,9 +15,6 @@ impl App {
                     ui.label(RichText::new(tr(label)).color(color).strong());
                     ui.label(RichText::new(tr(format!("·  last backup {}", human::ago(state.last_success_unix)))).color(DIM));
                 });
-                if state.last_unreadable > 0 {
-                    ui.label(RichText::new(tf("{} files or folders could not be read and are NOT in this backup. Open the log to see which.", &[&state.last_unreadable.to_string()])).color(WARN));
-                }
             });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Start, or Pause and Stop while it runs: always in the same place.
@@ -136,15 +133,20 @@ impl App {
         if !self.busy() || self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.plan != plan.name)).unwrap_or(false) {
             let snaps = info.snapshots.clone().unwrap_or_default();
             let fast = snaps.iter().filter(|s| s.fast_restore).count();
+            let mut show_skipped = false;
             card(ui, |ui| {
-                ui.columns(4, |cols| {
+                let skipped = state.last_unreadable > 0;
+                ui.columns(if skipped { 5 } else { 4 }, |cols| {
+                    if skipped {
+                        show_skipped = cell_button(&mut cols[4], "Skipped", &grouped(state.last_unreadable), "See why", WARN);
+                    }
                     cell(
                         &mut cols[0],
-                        "Last successful backup",
+                        "Last backup",
                         &human::ago(state.last_success_unix),
-                        &state.last_success_unix.map(date_text).unwrap_or_else(|| "Run the first backup".into()),
+                        &state.last_success_unix.map(short_date).unwrap_or_else(|| "Run the first backup".into()),
                         // Colour only when it means something.
-                        (color != GOOD).then_some(color),
+                        (color != GOOD && state.last_unreadable == 0).then_some(color),
                     );
                     cell(
                         &mut cols[1],
@@ -157,18 +159,21 @@ impl App {
                         &mut cols[2],
                         "Restore points",
                         &snaps.len().to_string(),
-                        &if fast > 0 { format!("{fast} with fast restore") } else { "moments to go back to".into() },
+                        &if fast > 0 { format!("{fast} with fast restore") } else { "to go back to".into() },
                         None,
                     );
                     cell(
                         &mut cols[3],
                         "Last verified",
                         &human::ago(state.last_verified_unix),
-                        &state.last_verified_unix.map(date_text).unwrap_or_else(|| "Press Verify to prove it".into()),
+                        &state.last_verified_unix.map(short_date).unwrap_or_else(|| "Press Verify".into()),
                         state.last_verified_unix.is_none().then_some(WARN),
                     );
                 });
             });
+            if show_skipped {
+                self.open_skipped(&plan);
+            }
             ui.add_space(6.0);
             if snaps.len() > 1 {
                 card(ui, |ui| history_chart(ui, &snaps));

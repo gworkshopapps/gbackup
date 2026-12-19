@@ -364,6 +364,8 @@ impl Config {
         if from.exists() {
             std::fs::rename(from, to)?;
         }
+        let skipped = |name: &str| self.dir.join("state").join(format!("{name}.skipped.json"));
+        let _ = std::fs::rename(skipped(old), skipped(new));
         Ok(())
     }
 
@@ -374,6 +376,7 @@ impl Config {
             .position(|p| p.name == name)
             .ok_or_else(|| Error::PlanNotFound(name.to_string()))?;
         let _ = std::fs::remove_file(self.state_file(name));
+        let _ = std::fs::remove_file(self.dir.join("state").join(format!("{name}.skipped.json")));
         Ok(self.plans.remove(idx))
     }
 

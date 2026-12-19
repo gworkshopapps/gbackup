@@ -22,6 +22,13 @@ pub(crate) fn date_text(unix: i64) -> String {
     }
 }
 
+/// The same without the year when it is this one, for narrow places.
+pub(crate) fn short_date(unix: i64) -> String {
+    let year = chrono::Local::now().format("%Y").to_string();
+    let full = date_text(unix);
+    full.strip_prefix(&format!("{year}-")).map(str::to_string).unwrap_or_else(|| full.replace(&format!(", {year}"), ""))
+}
+
 pub(crate) fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
         .fill(CARD)
@@ -101,6 +108,31 @@ pub(crate) fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, atten
         ui.label(RichText::new(tr(big)).size(21.0).strong().color(attention.unwrap_or(TEXT)));
         ui.label(RichText::new(tr(small)).size(12.0).color(DIM));
     });
+}
+
+/// A rounded, softly coloured square with an icon in it.
+pub(crate) fn icon_tile(ui: &egui::Ui, rect: egui::Rect, glyph: &str, color: Color32) {
+    ui.painter().rect(rect, rect.width() * 0.24, color.gamma_multiply(0.16), egui::Stroke::new(1.0, color.gamma_multiply(0.45)), egui::StrokeKind::Inside);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(rect.width() * 0.52), color);
+}
+
+/// A headline figure that can be pressed for more.
+pub(crate) fn cell_button(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: Color32) -> bool {
+    let slot = ui.painter().add(egui::Shape::Noop);
+    let inside = ui.scope(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 3.0;
+            let plain = |text: RichText| egui::Label::new(text).selectable(false);
+            ui.add(plain(RichText::new(tr(label)).size(12.0).color(DIM)));
+            ui.add(plain(RichText::new(tr(big)).size(21.0).strong().color(attention)));
+            ui.add(plain(RichText::new(format!("{}  {}", tr(small), icon::CARET_RIGHT)).size(12.0).color(attention)));
+        });
+    });
+    let hit = inside.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if hit.hovered() {
+        ui.painter().set(slot, egui::Shape::rect_filled(hit.rect.expand(7.0), 8.0, attention.gamma_multiply(0.12)));
+    }
+    hit.clicked()
 }
 
 /// A lit blue dot with a soft haze, used to mark "now" on the gauge and the graph.

@@ -77,8 +77,10 @@ pub(crate) fn full_access() -> Option<bool> {
     answer
 }
 
-/// System Settings, at the list where Full Disk Access is switched on.
+/// System Settings, at Full Disk Access. Since macOS 27 this goes only as far
+/// as that row on the Privacy page (tried with every address it knows; Apple
+/// opens Camera and others all the way, not this one), so the helper beside
+/// it starts with "click Full Disk Access".
 pub(crate) fn open_full_access_settings() {
     let _ = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles").spawn();
 }
-

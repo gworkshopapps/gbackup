@@ -163,6 +163,10 @@ pub(crate) struct App {
     pub(crate) ask_access: Option<AskAccess>,
     /// A scheduled backup has already asked for it since GBackup opened.
     pub(crate) access_asked: bool,
+    /// The helper beside System Settings, while it is up.
+    pub(crate) access_help: Option<AccessHelp>,
+    /// The list of what a backup skipped, while it is open.
+    pub(crate) skipped: Option<Skipped>,
 }
 
 pub(crate) fn new_plan_form(first_run: bool) -> NewPlan {
@@ -184,8 +188,8 @@ pub(crate) fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
     match (&s.last_error, s.last_success_unix) {
         (Some(_), _) => ("Needs attention", BAD),
         (None, None) => ("Not backed up yet", WARN),
-        (None, Some(_)) if access_missing(plan) => ("Some folders are left out", WARN),
         (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => ("Backup is getting old", WARN),
+        (None, Some(_)) if s.last_unreadable > 0 || access_missing(plan) => ("Backed up, some items skipped", WARN),
         _ => ("Protected", GOOD),
     }
 }
@@ -262,6 +266,8 @@ impl App {
             },
             ask_access: None,
             access_asked: false,
+            access_help: None,
+            skipped: None,
         };
         // A record of sleep and of quiet spells, for when a backup stops moving.
         stall::keep_watch(app.run.clone());
@@ -287,7 +293,18 @@ impl App {
             app.settings_open = true;
             app.form = None;
         }
-                // `--walkthrough <page>` opens the walkthrough at a page with sample
+        // `--skipped <plan>` opens the list of what its last backup skipped, and
+        // `--access-help` the helper beside System Settings. Both for screenshots.
+        {
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(plan) = args.iter().position(|a| a == "--skipped").and_then(|i| args.get(i + 1)).and_then(|n| app.config.plan(n).ok().cloned()) {
+                app.open_skipped(&plan);
+            }
+            if args.iter().any(|a| a == "--access-help") {
+                app.access_help = Some(AccessHelp::new());
+            }
+        }
+        // `--walkthrough <page>` opens the walkthrough at a page with sample
         // answers filled in. Used for screenshots and the manual.
         let args: Vec<String> = std::env::args().collect();
         if let Some(page) = args.iter().position(|a| a == "--walkthrough").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<usize>().ok()) {
@@ -423,7 +440,7 @@ impl App {
             );
             if r.destination.unreadable > 0 {
                 msg.push(' ');
-                msg.push_str(&tf("{} files or folders could not be read and are NOT in this backup. Open the log to see which.", &[&r.destination.unreadable.to_string()]));
+                msg.push_str(&tf("{} items skipped", &[&grouped(r.destination.unreadable)]));
             }
             if let Some(p) = r.fast_restore_problem {
                 msg.push(' ');

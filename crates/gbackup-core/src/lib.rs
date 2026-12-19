@@ -20,6 +20,7 @@ pub mod report;
 pub mod schedule;
 pub mod secrets;
 pub mod share;
+pub mod skipped;
 pub mod space;
 pub mod update;
 pub mod upload;

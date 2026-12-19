@@ -1,6 +1,15 @@
 use crate::*;
 
 impl eframe::App for App {
+    #[cfg(target_os = "macos")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        // The system kept the mouse during a drag out of the window: say that it was let go.
+        if access_mac::drag_ended() {
+            input.events.push(egui::Event::PointerButton { pos: egui::Pos2::ZERO, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+            input.events.push(egui::Event::PointerGone);
+        }
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Once, when the app opens: is there a newer version?
         if !self.update_asked {
@@ -131,6 +140,8 @@ impl eframe::App for App {
         if self.config.settings.reports_notice_seen {
             self.access_dialog(&ctx);
         }
+        self.access_help(&ctx);
+        self.skipped_dialog(&ctx);
         self.update_notice(&ctx);
 
         // Quit in the middle of a job: asked once, then done.

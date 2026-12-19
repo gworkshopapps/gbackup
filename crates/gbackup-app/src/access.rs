@@ -35,38 +35,40 @@ pub(crate) fn access_missing(plan: &Plan) -> bool {
     full_access() == Some(false) && access::full_access_missing(&plan.sources)
 }
 
-/// Why it is needed, the steps, and the buttons that help with them.
-fn steps_ui(ui: &mut egui::Ui) -> Option<Pressed> {
+/// What is locked, as pictures with few words, and the button that opens the lock.
+fn unlock_ui(ui: &mut egui::Ui) -> Option<Pressed> {
     let mut pressed = None;
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(icon::X_CIRCLE).size(18.0).color(WARN));
-        ui.label(RichText::new(tr("Full Disk Access is off")).strong().color(WARN));
-    });
-    ui.label(tr("macOS keeps Photos, Mail, Messages, Safari and other apps' data closed until you allow GBackup to read them. Without it they are left out of your backup."));
-    ui.add_space(8.0);
-    for (n, step) in ["Open System Settings with the button below.", "Find GBackup in the list and switch it on. If it is not in the list, drag it in from Finder.", "Let macOS quit and reopen GBackup, or use the button here."].iter().enumerate() {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(format!("{}", n + 1)).strong().color(ACCENT));
-            ui.add(egui::Label::new(tr(step)).wrap());
-        });
-    }
-    ui.add_space(10.0);
-    ui.horizontal_wrapped(|ui| {
-        if primary(ui, &ic(icon::LOCK_OPEN, "Open System Settings"), true).clicked() {
+    ui.vertical_centered(|ui| {
+        locked_tiles(ui);
+        ui.add_space(12.0);
+        ui.label(RichText::new(tr("Photos, Mail and Messages are locked")).size(19.0).strong());
+        ui.label(RichText::new(tr("Turn on access so they are backed up too.")).color(DIM));
+        ui.add_space(12.0);
+        if primary(ui, &ic(icon::LOCK_OPEN, "Turn on access"), true).clicked() {
             pressed = Some(Pressed::Settings);
         }
-        if ui.add(egui::Button::new(ic(icon::ARROW_CLOCKWISE, "I switched it on. Reopen GBackup")).min_size(egui::vec2(0.0, 36.0))).clicked() {
+        ui.add_space(2.0);
+        if ui.add(egui::Button::new(RichText::new(tr("Already on? Reopen GBackup")).color(DIM).small()).frame(false)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
             pressed = Some(Pressed::Reopen);
         }
-        if let Some(app) = install::target().and_then(|exe| install::bundle_of(&exe)) {
-            if ui.add(egui::Button::new(ic(icon::FOLDER_OPEN, "Show GBackup in Finder")).min_size(egui::vec2(0.0, 36.0))).clicked() {
-                let _ = std::process::Command::new("open").arg("-R").arg(app).spawn();
-            }
-        }
     });
-    ui.add_space(4.0);
-    ui.label(RichText::new(tr("Your files are only ever read, never changed.")).color(DIM).small());
     pressed
+}
+
+/// The apps macOS keeps closed, each with a small lock on its corner.
+fn locked_tiles(ui: &mut egui::Ui) {
+    const SIDE: f32 = 52.0;
+    const GAP: f32 = 12.0;
+    let tiles = [(icon::IMAGES, Color32::from_rgb(255, 170, 70)), (icon::ENVELOPE_SIMPLE, ACCENT), (icon::CHAT_CIRCLE, GOOD), (icon::COMPASS, Color32::from_rgb(110, 150, 255)), (icon::NOTE, Color32::from_rgb(240, 205, 90))];
+    let width = tiles.len() as f32 * (SIDE + GAP) - GAP;
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, SIDE + 6.0), egui::Sense::hover());
+    for (i, (glyph, color)) in tiles.into_iter().enumerate() {
+        let tile = egui::Rect::from_min_size(rect.min + egui::vec2(i as f32 * (SIDE + GAP), 0.0), egui::vec2(SIDE, SIDE));
+        icon_tile(ui, tile, glyph, color);
+        let at = tile.right_bottom() - egui::vec2(5.0, 5.0);
+        ui.painter().circle(at, 10.0, WARN, egui::Stroke::new(2.5, CARD));
+        ui.painter().text(at, egui::Align2::CENTER_CENTER, icon::LOCK_SIMPLE, egui::FontId::proportional(12.0), BG);
+    }
 }
 
 /// One line that says where full access stands. Nothing where there is no such thing.
@@ -154,6 +156,10 @@ impl App {
             Pressed::Settings => {
                 gbackup_core::logfile::write("opened System Settings at Full Disk Access");
                 open_full_access_settings();
+                self.access_help = Some(AccessHelp::new());
+            }
+            Pressed::Reopen if self.busy() => {
+                self.toast = Some(("A backup is running. Reopen GBackup when it has finished, or stop it first.".into(), Instant::now()));
             }
             Pressed::Reopen => {
                 let Some(exe) = install::target() else { return };
@@ -161,6 +167,14 @@ impl App {
                 self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
+        }
+    }
+
+    /// The helper beside System Settings, and what its button does.
+    pub(crate) fn access_help(&mut self, ctx: &egui::Context) {
+        if self.access_help_ui(ctx) {
+            let waiting = self.ask_access.as_ref().map(|a| a.plan.name.clone());
+            self.access_pressed(ctx, Pressed::Reopen, waiting.as_deref());
         }
     }
 
@@ -212,21 +226,21 @@ impl App {
         let left = WAIT_SECS.saturating_sub(ask.since.elapsed().as_secs());
         let (mut pressed, mut without, mut cancel) = (None, false, false);
         dialog(ctx, "full-access", |ui| {
-            ui.set_width(540.0);
-            ui.label(RichText::new(tr("GBackup needs your permission first")).size(18.0).strong());
-            ui.label(RichText::new(tf("Before \"{}\" is backed up", &[&name])).color(DIM));
-            ui.add_space(8.0);
-            pressed = steps_ui(ui);
+            ui.set_width(440.0);
+            ui.add_space(6.0);
+            pressed = unlock_ui(ui);
             ui.add_space(10.0);
             ui.separator();
             ui.horizontal(|ui| {
-                without = ui.button(tr("Back up without those folders")).clicked();
+                without = ui.button(tr("Back up without them")).clicked();
                 // A scheduled one would only come straight back.
                 if !automatic {
                     cancel = ui.button(tr("Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape));
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(RichText::new(tf("Starts without them in {}", &[&format!("{}:{:02}", left / 60, left % 60)])).color(DIM).small());
+                });
             });
-            ui.label(RichText::new(tf("With no answer, the backup starts without them in {}.", &[&format!("{}:{:02}", left / 60, left % 60)])).color(DIM).small());
         });
         if let Some(pressed) = pressed {
             self.access_pressed(ctx, pressed, Some(&name));
@@ -247,13 +261,12 @@ impl App {
         if !waiting || full_access() != Some(false) {
             return false;
         }
-        ui.heading(tr("First, let GBackup read your files"));
-        ui.add_space(10.0);
+        ui.add_space(50.0);
         let mut pressed = None;
-        card(ui, |ui| pressed = steps_ui(ui));
+        card(ui, |ui| pressed = unlock_ui(ui));
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if ui.button(tr("Go on without it")).on_hover_text(tr("GBackup asks again before a backup that needs it.")).clicked() {
+            if ui.button(tr("Skip for now")).clicked() {
                 if let Some(form) = self.form.as_mut() {
                     form.access_answered = true;
                 }
@@ -270,31 +283,39 @@ impl App {
         true
     }
 
-    /// The notice on a backup's own page, there until access is given.
+    /// One line on a backup's own page, there until access is given.
     pub(crate) fn access_notice(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, plan: &Plan) {
         if !access_missing(plan) {
             return;
         }
-        let mut pressed = None;
-        card(ui, |ui| pressed = steps_ui(ui));
+        let mut open = false;
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icon::LOCK_SIMPLE).size(20.0).color(WARN));
+                ui.label(RichText::new(tr("Photos, Mail and Messages are locked")).strong());
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    open = primary(ui, &ic(icon::LOCK_OPEN, "Turn on access"), true).clicked();
+                });
+            });
+        });
         ui.add_space(6.0);
-        if let Some(pressed) = pressed {
+        if open {
             // Nothing is waiting to run, so nothing starts by itself on reopening.
-            if pressed == Pressed::Reopen && self.busy() {
-                self.toast = Some(("A backup is running. Reopen GBackup when it has finished, or stop it first.".into(), Instant::now()));
-            } else {
-                self.access_pressed(ctx, pressed, None);
-            }
+            self.turn_on_access(ctx);
         }
+    }
+
+    /// Open System Settings at the right list, with the helper beside it.
+    pub(crate) fn turn_on_access(&mut self, ctx: &egui::Context) {
+        self.access_pressed(ctx, Pressed::Settings, None);
     }
 
     /// Where it stands, in Settings.
     pub(crate) fn access_setting(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         access_line(ui);
-        ui.label(RichText::new(tr("Lets GBackup back up Photos, Mail, Messages, Safari and other apps' data.")).color(DIM).small());
         ui.add_space(4.0);
-        if ui.button(ic(icon::LOCK_OPEN, "Open System Settings")).clicked() {
-            self.access_pressed(ctx, Pressed::Settings, None);
+        if full_access() == Some(false) && ui.button(ic(icon::LOCK_OPEN, "Turn on access")).clicked() {
+            self.turn_on_access(ctx);
         }
     }
 }
