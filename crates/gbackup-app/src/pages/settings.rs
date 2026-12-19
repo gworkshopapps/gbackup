@@ -129,6 +129,13 @@ impl App {
             ui.label(RichText::new(tr("How often each backup runs, and how much history it keeps, are set on the backup itself.")).color(DIM).small());
         });
         ui.add_space(6.0);
+        if full_access().is_some() {
+            card(ui, |ui| {
+                section(ui, &ic(icon::LOCK_OPEN, "Access to your files"));
+                self.access_setting(ui, ctx);
+            });
+            ui.add_space(6.0);
+        }
         card(ui, |ui| {
             section(ui, &ic(icon::STACK, "Where GBackup shows up"));
             let mut at_login = self.at_login;

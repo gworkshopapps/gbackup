@@ -68,6 +68,10 @@ pub(crate) struct NewPlan {
     pub(crate) checked_destination: (String, bool),
     /// How much the chosen folders hold and how much room the destination has.
     pub(crate) room: RoomCheck,
+    /// Chosen folders that may not be read.
+    pub(crate) refused: RefusedCheck,
+    /// The person chose to go on without full access (macOS).
+    pub(crate) access_answered: bool,
 }
 
 /// Connecting this computer to a backup that already exists.
@@ -155,6 +159,10 @@ pub(crate) struct App {
     pub(crate) autostart: Option<String>,
     /// Plan whose newest backup to open in the file browser (`--browse <plan>`).
     pub(crate) autobrowse: Option<String>,
+    /// A backup waiting for the person to give GBackup full access.
+    pub(crate) ask_access: Option<AskAccess>,
+    /// A scheduled backup has already asked for it since GBackup opened.
+    pub(crate) access_asked: bool,
 }
 
 pub(crate) fn new_plan_form(first_run: bool) -> NewPlan {
@@ -176,6 +184,7 @@ pub(crate) fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
     match (&s.last_error, s.last_success_unix) {
         (Some(_), _) => ("Needs attention", BAD),
         (None, None) => ("Not backed up yet", WARN),
+        (None, Some(_)) if access_missing(plan) => ("Some folders are left out", WARN),
         (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => ("Backup is getting old", WARN),
         _ => ("Protected", GOOD),
     }
@@ -245,12 +254,14 @@ impl App {
             ),
             autostart: {
                 let args: Vec<String> = std::env::args().collect();
-                args.iter().position(|a| a == "--backup").and_then(|i| args.get(i + 1).cloned())
+                args.iter().position(|a| a == "--backup").and_then(|i| args.get(i + 1).cloned()).or_else(take_waiting_backup)
             },
             autobrowse: {
                 let args: Vec<String> = std::env::args().collect();
                 args.iter().position(|a| a == "--browse").and_then(|i| args.get(i + 1).cloned())
             },
+            ask_access: None,
+            access_asked: false,
         };
         // A record of sleep and of quiet spells, for when a backup stops moving.
         stall::keep_watch(app.run.clone());
@@ -506,6 +517,7 @@ impl App {
             self.look_for_updates(ctx);
         }
 
+        self.watch_access(ctx);
         self.watch_schedule(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
     }

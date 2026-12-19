@@ -71,7 +71,7 @@ impl App {
     pub(crate) fn update_notice(&mut self, ctx: &egui::Context) {
         let Some(update) = self.update.lock().ok().and_then(|u| u.clone()) else { return };
         let version = update.release.version.clone();
-        if self.update_told.as_deref() == Some(version.as_str()) || self.confirm_quit || self.pending_remove.is_some() || self.renaming.is_some() {
+        if self.update_told.as_deref() == Some(version.as_str()) || self.confirm_quit || self.ask_access.is_some() || self.pending_remove.is_some() || self.renaming.is_some() {
             return;
         }
         let mut close = false;

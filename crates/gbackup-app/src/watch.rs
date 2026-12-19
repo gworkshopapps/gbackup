@@ -82,7 +82,7 @@ impl App {
             info.entry(plan).or_default().dest_free = Some(free);
         }
         if let (Some(plan), false) = (found.due.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
-            self.start_backup(ctx, plan, true);
+            self.request_backup(ctx, plan, true);
         }
         self.say_overdue();
     }

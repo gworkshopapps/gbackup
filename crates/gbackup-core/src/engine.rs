@@ -621,10 +621,13 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
 
     // Any question macOS has about reading these folders is asked now, at
     // the start, so the backup never sits waiting on one half-way through.
+    if crate::access::full_access_missing(&plan.sources) {
+        sink.emit(Event::Warning { message: "Full Disk Access is off (System Settings, Privacy & Security), so macOS keeps Photos, Mail, Messages and other protected folders out of this backup".into() });
+    }
     let held_back = crate::access::ask_early(&plan.sources);
     if !held_back.is_empty() {
         let names: Vec<String> = held_back.iter().map(|p| p.display().to_string()).collect();
-        sink.emit(Event::Warning { message: format!("macOS does not let GBackup read: {}", names.join(", ")) });
+        sink.emit(Event::Warning { message: format!("GBackup is not allowed to read: {}", names.join(", ")) });
     }
 
     let run_tag = format!(

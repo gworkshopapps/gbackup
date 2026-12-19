@@ -42,16 +42,24 @@ fn guarded(sources: &[PathBuf]) -> Vec<PathBuf> {
     all
 }
 
-/// Reads one entry of each guarded folder, which is what makes macOS ask.
-/// Returns the folders it would not let be read. Does nothing elsewhere.
+/// Reads one entry of each chosen folder, and on macOS of each guarded one
+/// inside it, which is what makes macOS ask. Returns the places that may not
+/// be read. On Windows and Linux there is no question to bring up: a folder
+/// is refused when it belongs to somebody else, and that is worth saying
+/// before a backup is set up rather than after. Can wait on the person's
+/// answer, so never call it from a window's own thread.
 pub fn ask_early(sources: &[PathBuf]) -> Vec<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return Vec::new();
-    }
-    guarded(sources).into_iter().filter(|folder| refused(folder)).collect()
+    let mut places = if cfg!(target_os = "macos") { guarded(sources) } else { Vec::new() };
+    places.extend(sources.iter().cloned());
+    places.sort();
+    places.dedup();
+    places.into_iter().filter(|place| refused(place)).collect()
 }
 
 fn refused(folder: &Path) -> bool {
+    if folder.is_file() {
+        return matches!(std::fs::File::open(folder), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied);
+    }
     match std::fs::read_dir(folder) {
         Ok(mut entries) => matches!(entries.next(), Some(Err(e)) if e.kind() == std::io::ErrorKind::PermissionDenied),
         Err(e) => e.kind() == std::io::ErrorKind::PermissionDenied,
@@ -65,10 +73,44 @@ pub fn full_access() -> Option<bool> {
     if !cfg!(target_os = "macos") {
         return None;
     }
+    // For tests and screenshots: pretend it is "on" or "off".
+    match std::env::var("GBACKUP_FULL_ACCESS").as_deref() {
+        Ok("on") => return Some(true),
+        Ok("off") => return Some(false),
+        _ => {}
+    }
     let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    // Readable only with Full Disk Access; reading it asks nothing.
-    let probe = home.join("Library/Application Support/com.apple.TCC/TCC.db");
-    Some(std::fs::File::open(probe).is_ok())
+    // Readable only with Full Disk Access. Trying asks nothing, and puts
+    // GBackup in the list in System Settings, ready to be switched on.
+    // More than one, because they move: macOS 27 no longer has the first.
+    let probes = [
+        home.join("Library/Application Support/com.apple.TCC/TCC.db"),
+        PathBuf::from("/Library/Application Support/com.apple.TCC/TCC.db"),
+        home.join("Library/Safari"),
+    ];
+    for probe in probes {
+        match std::fs::File::open(probe) {
+            Ok(_) => return Some(true),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Some(false),
+            Err(_) => {}
+        }
+    }
+    None
+}
+
+/// Places in a home folder that macOS opens only to a program with Full Disk
+/// Access: it never asks about these, it just refuses.
+const NEVER_ASKED: &[&str] = &["Library", "Pictures/Photos Library.photoslibrary"];
+
+/// Whether a backup of `sources` would miss things without Full Disk Access.
+fn needs_full_access(sources: &[PathBuf], home: &Path) -> bool {
+    sources.iter().any(|source| NEVER_ASKED.iter().map(|name| home.join(name)).any(|place| place.starts_with(source) || source.starts_with(&place)))
+}
+
+/// Whether Full Disk Access is off and a backup of `sources` needs it.
+/// Always false on Windows and Linux, which have no such switch.
+pub fn full_access_missing(sources: &[PathBuf]) -> bool {
+    full_access() == Some(false) && std::env::var_os("HOME").is_some_and(|home| needs_full_access(sources, Path::new(&home)))
 }
 
 #[cfg(test)]
@@ -87,5 +129,35 @@ mod access_tests {
         assert_eq!(guarded(&[home.join("Documents/Work")]), vec![home.join("Documents/Work")]);
         assert!(guarded(&[home.join("Other")]).is_empty());
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn knows_which_backups_need_full_access() {
+        let home = Path::new("/Users/someone");
+        let needs = |p: &str| needs_full_access(&[PathBuf::from(p)], home);
+        assert!(needs("/Users/someone"));
+        assert!(needs("/Users"));
+        assert!(needs("/Users/someone/Library/Mail"));
+        assert!(needs("/Users/someone/Pictures"));
+        assert!(!needs("/Users/someone/Documents"));
+        assert!(!needs("/Users/someone/Projects"));
+        assert!(!needs("/Volumes/Work"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn names_a_chosen_folder_that_may_not_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("gbackup-refused-{}", std::process::id()));
+        let (open, shut) = (base.join("open"), base.join("shut"));
+        std::fs::create_dir_all(&open).unwrap();
+        std::fs::create_dir_all(&shut).unwrap();
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Root may read anything, so there is nothing to see when run as root.
+        let root = std::fs::read_dir(&shut).is_ok();
+        let found = ask_early(&[open, shut.clone()]);
+        std::fs::set_permissions(&shut, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+        assert_eq!(found, if root { vec![] } else { vec![shut] });
     }
 }

@@ -36,7 +36,7 @@ pub fn target() -> Option<PathBuf> {
 }
 
 /// The .app a program sits inside, on macOS.
-fn bundle_of(exe: &Path) -> Option<PathBuf> {
+pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
     exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app") && p.join("Contents").is_dir()).map(Path::to_path_buf)
 }
 

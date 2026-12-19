@@ -1,6 +1,7 @@
 //! GBackup desktop app: a native window over the same engine the CLI uses.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod access;
 mod app;
 mod i18n;
 mod jobs;
@@ -29,6 +30,7 @@ pub(crate) use gbackup_core::config::Retention;
 pub(crate) use gbackup_core::{config::Config, engine, human, secrets, space, Entry, Event, EventSink, FileVersion, Listing, Plan, SnapshotInfo};
 pub(crate) use egui_phosphor::regular as icon;
 pub(crate) use i18n::{tf, tr};
+pub(crate) use access::*;
 pub(crate) use app::*;
 pub(crate) use jobs::*;
 pub(crate) use menu::*;

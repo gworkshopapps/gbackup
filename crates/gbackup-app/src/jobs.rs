@@ -127,7 +127,7 @@ impl App {
 
     pub(crate) fn job_act(&mut self, ctx: &egui::Context, plan: &Plan, act: JobAct) {
         match act {
-            JobAct::Start => self.start_backup(ctx, plan.clone(), false),
+            JobAct::Start => self.request_backup(ctx, plan.clone(), false),
             // On record, so a quiet backup can be told from a stuck one afterwards.
             JobAct::Pause => {
                 control::pause();

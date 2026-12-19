@@ -58,6 +58,7 @@ impl App {
             _ => {}
         }
         ui.add_space(10.0);
+        self.access_notice(ui, ctx, &plan);
 
         let mut start_first = false;
         // Recovery password, shown once after setup.
@@ -86,7 +87,7 @@ impl App {
             if let Ok(mut guard) = self.run.lock() {
                 *guard = None;
             }
-            self.start_backup(ctx, plan.clone(), false);
+            self.request_backup(ctx, plan.clone(), false);
         }
 
         // Live progress / last result.
@@ -297,18 +298,6 @@ impl App {
                     }
                 });
                 ui.end_row();
-                // macOS only, and only while it is missing: the one switch that
-                // stops every permission question and lets the guarded folders in.
-                if full_access() == Some(false) {
-                    ui.label(RichText::new(tr("Access")).color(DIM));
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(tr("macOS is holding some folders back (Mail, Messages, Safari and others), and may ask about more while a backup runs.")).color(WARN));
-                        if ui.button(ic(icon::LOCK_OPEN, "Give GBackup full access…")).on_hover_text(tr("Opens System Settings at Full Disk Access. Switch GBackup on there, then open GBackup again.")).clicked() {
-                            open_full_access_settings();
-                        }
-                    });
-                    ui.end_row();
-                }
                 ui.label(RichText::new(tr("Left out")).color(DIM));
                 ui.vertical(|ui| {
                     let mut names: Vec<String> = gbackup_core::filters::LIBRARY

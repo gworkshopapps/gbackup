@@ -1,5 +1,11 @@
 # Changelog
 
+## Next
+
+- **Asks for the access it needs, first.** On a Mac, setting up a backup now starts with Full Disk Access: what it is for, whether it is on or off, and a button to the right page of System Settings. A backup that needs it and does not have it asks before it starts, and carries on by itself once GBackup is reopened with access. Until then the backup's page says some folders are left out. Settings shows whether it is on.
+- **Folders you may not read are named when you choose them**, on macOS, Windows and Linux, not after the backup has skipped them.
+- **Full Disk Access is recognised on macOS 27.** GBackup used to say it was off there even when it was on.
+
 ## 0.7.9
 
 - **The Dock icon brings the window back.** On a Mac, closing the window keeps GBackup running in the menu bar. Clicking its Dock icon now opens the window again.

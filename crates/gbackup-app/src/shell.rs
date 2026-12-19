@@ -31,7 +31,7 @@ impl eframe::App for App {
         if let Some(name) = self.autostart.take() {
             if let Ok(plan) = self.config.plan(&name).cloned() {
                 self.selected = Some(name);
-                self.start_backup(&ctx, plan, false);
+                self.request_backup(&ctx, plan, false);
             }
         }
 
@@ -128,6 +128,9 @@ impl eframe::App for App {
             }
         }
 
+        if self.config.settings.reports_notice_seen {
+            self.access_dialog(&ctx);
+        }
         self.update_notice(&ctx);
 
         // Quit in the middle of a job: asked once, then done.

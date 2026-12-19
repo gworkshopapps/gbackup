@@ -258,11 +258,15 @@ pub struct Settings {
     /// The person has been told about problem reports. Nothing is sent before.
     #[serde(default)]
     pub reports_notice_seen: bool,
+    /// The person chose to back up without Full Disk Access (macOS), so
+    /// scheduled backups no longer stop to ask. One started by hand still does.
+    #[serde(default)]
+    pub without_full_access: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, check_updates: true, auto_update: true, reports_notice_seen: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, check_updates: true, auto_update: true, reports_notice_seen: false, without_full_access: false }
     }
 }
 

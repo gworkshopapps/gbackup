@@ -63,6 +63,9 @@ impl App {
     }
 
     pub(crate) fn form_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        if self.access_page(ui, ctx) {
+            return;
+        }
         let busy = self.busy();
         let existing_names: Vec<String> = self.config.plans.iter().map(|p| p.name.clone()).collect();
         let mut want_connect = false;
@@ -175,7 +178,9 @@ impl App {
                         }
                     }
                 });
+                form.refused.ui(ui, &form.sources);
                 ui.add_space(6.0);
+                access_line(ui);
                 card(ui, |ui| {
                     ui.label(RichText::new(tr("Give this backup a name")).strong());
                     if form.name.is_empty() && !form.name_touched {
