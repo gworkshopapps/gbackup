@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.12
 
 - **A slow network share is seen to move.** On a slow line, what has reached the destination now counts up while each piece is being sent, instead of standing still for minutes at a time.
 - **`gbackup status` answers at once**, even while a backup runs over a slow share. It no longer adds up the size of every file in the backup.

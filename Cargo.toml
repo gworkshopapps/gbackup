@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/gbackup-core", "crates/gbackup-cli", "crates/gbackup-app"]
 
 [workspace.package]
-version = "0.7.11"
+version = "0.7.12"
 edition = "2021"
 repository = "https://github.com/gworkshopapps/gbackup"
 
