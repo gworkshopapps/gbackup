@@ -39,7 +39,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 # Sign with a stable identity when one is available, so macOS remembers
 # "Always Allow" for the keychain across rebuilds. Falls back to ad-hoc.
-SIGN_ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk -F'"' '/Developer ID Application/ {print $2; exit}')}
+# By fingerprint: the same name in two keychains is refused as ambiguous.
+SIGN_ID=${SIGN_ID:-$(security find-identity -v -p codesigning | awk '/Developer ID Application/ {print $2; exit}')}
 if [[ -n "$SIGN_ID" ]]; then
   codesign --force --options runtime --timestamp -s "$SIGN_ID" "$APP/Contents/Resources/bin/gbackup"
   codesign --force --options runtime --timestamp -s "$SIGN_ID" "$APP"
