@@ -1,6 +1,6 @@
 # Changelog
 
-## Next
+## 0.7.10
 
 - **Asks for the access it needs, first.** On a Mac, setting up a backup now starts with Full Disk Access, and a backup that needs it asks before it starts. One button opens System Settings, and a small helper stands beside it: which row to click, and GBackup's own icon to drag into the list. The backup carries on by itself once GBackup is reopened.
 - **See what was skipped.** When a backup could not read everything, its page shows a "Skipped" figure. Press it to see what and why, by name (Photos, Mail, other apps), with the button that puts it right. This takes the place of the line of warning text.
