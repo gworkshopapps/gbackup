@@ -1176,7 +1176,7 @@ fn run(cli: &Cli) -> Result<()> {
                             "plan": p,
                             "state": config.state(&p.name),
                             "fast_restore_bytes": p.fast_restore.as_ref().map(|l| space::dir_size(l)),
-                            "destination_space": engine::destination_space(&config, p, None),
+                            "destination_space": engine::destination_space_quick(&config, p),
                         })
                     })
                     .collect();
@@ -1298,9 +1298,11 @@ fn print_plan(config: &Config, p: &Plan) {
     if let (Some(b), Some(a)) = (s.last_bytes_processed, s.last_bytes_added) {
         println!("  last run:      {} checked, {} new", human(b), human(a));
     }
-    let room = engine::destination_space(config, p, None);
-    if let (Some(used), Some(free)) = (room.used_bytes, room.free_bytes) {
-        println!("  room there:    backup takes {}, {} free", human(used), human(free));
+    let room = engine::destination_space_quick(config, p);
+    match (room.used_bytes, room.free_bytes) {
+        (Some(used), Some(free)) => println!("  room there:    backup takes {}, {} free", human(used), human(free)),
+        (None, Some(free)) => println!("  room there:    {} free", human(free)),
+        _ => {}
     }
     match (room.expected_more_bytes, room.fits, s.last_success_unix) {
         (Some(more), Some(false), _) => println!("  NOT ENOUGH ROOM: up to {} still to come", human(more)),

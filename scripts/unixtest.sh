@@ -69,6 +69,18 @@ $G -q backup nofilt >/dev/null; $G -q restore nofilt --to $T/fout3 >/dev/null
 check 'no filters keeps everything' 'diff -r $T/fsrc $T/fout3 >/dev/null'
 check 'the log records what happened' '$G logs -n 400 | grep -q "\[filt\] backup to .* finished" && $G logs -n 400 | grep -q "\[docs\] restore of"'
 check 'the log never holds the password' '! grep -rq "test-pass-123" $GBACKUP_HOME/logs'
+# Files only their own program may read: left out by name, never counted as skipped.
+# Other unreadable files are counted, and named in the log only a few times.
+if [ "$(uname)" = Darwin ]; then CP="Library/Application Support/Google/Chrome/Crashpad"; TB="Library/Application Support/FileProvider/2CDD41F6/wharf/tombstone"
+else CP=".config/google-chrome/Crashpad"; TB=; fi
+mkdir -p "$T/lsrc/$CP" "$T/lsrc/locked"; echo s > "$T/lsrc/$CP/settings.dat"; echo k > $T/lsrc/keep.txt
+[ -n "$TB" ] && mkdir -p "$T/lsrc/$TB" && echo a > "$T/lsrc/$TB/a"
+for n in $(seq 30); do echo x > $T/lsrc/locked/f$n; done
+chmod 000 "$T/lsrc/$CP/settings.dat" $T/lsrc/locked/f*; [ -n "$TB" ] && chmod 000 "$T/lsrc/$TB/a"
+$G plan add locked -s $T/lsrc --to $T/lrepo >/dev/null; $G -q backup locked >/dev/null 2>&1
+check 'locked crash reports and tombstones are left out, other locked files counted' '[ "$($G -q --json status | j "[p[\"state\"][\"last_unreadable\"] for p in d[\"plans\"] if p[\"plan\"][\"name\"]==\"locked\"][0]")" = 30 ]'
+check 'unreadable files are named in the log a few times only' '[ $($G logs -n 2000 | grep -c "\[locked\] warning: .*locked/f") -le 20 ] && $G logs -n 2000 | grep -q "\[locked\] more could not be read"'
+chmod -R u+rwX $T/lsrc
 
 # The assistant interface (MCP).
 MCP=$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}}' "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"create_backup\",\"arguments\":{\"name\":\"viamcp\",\"folders\":[\"$T/src\"],\"destination\":\"$T/mcprepo\"}}}" "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":\"restore\",\"arguments\":{\"plan\":\"docs\",\"target\":\"$T/src\"}}}" '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"logs","arguments":{"lines":500}}}' | $G mcp)

@@ -14,7 +14,7 @@ use crate::progress::{Event, EventSink};
 const PASSES: [&str; 2] = ["scan ", "archival "];
 
 /// The path in one of the engine's warnings about something it could not read.
-fn path_in(message: &str) -> Option<&str> {
+pub(crate) fn path_in(message: &str) -> Option<&str> {
     let rest = PASSES.iter().find_map(|pass| message.strip_prefix(pass))?;
     let end = rest.find(": Error").or_else(|| rest.find(": "))?;
     Some(&rest[..end]).filter(|p| Path::new(p).is_absolute())

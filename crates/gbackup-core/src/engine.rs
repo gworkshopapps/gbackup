@@ -231,6 +231,29 @@ pub fn destination_space(config: &Config, plan: &Plan, protected_now: Option<u64
     plan_space(&config.state(&plan.name), used, free, protected_now)
 }
 
+/// `destination_space` for a quick answer: at most three seconds of looking.
+/// The size of a backup on a network share is left out, because adding it up
+/// means asking for every file, minutes on a slow line.
+pub fn destination_space_quick(config: &Config, plan: &Plan) -> crate::space::DestinationSpace {
+    let (tell, hear) = std::sync::mpsc::channel();
+    let asked = plan.clone();
+    std::thread::spawn(move || {
+        let sizes = match local_parent(&asked.destination) {
+            Some(folder) if destination_available(&asked) => {
+                if asked.share.is_some() || share_of(&asked).is_some() {
+                    (None, crate::space::free_space(folder).ok())
+                } else {
+                    crate::space::measure_folder(folder)
+                }
+            }
+            _ => (None, None),
+        };
+        let _ = tell.send(sizes);
+    });
+    let (used, free) = hear.recv_timeout(Duration::from_secs(3)).unwrap_or_default();
+    plan_space(&config.state(&plan.name), used, free, None)
+}
+
 /// Free space on a plan's destination right now, when it is a folder. One
 /// quick question to the system, but a share that has gone can hold it.
 pub fn destination_free(plan: &Plan) -> Option<u64> {

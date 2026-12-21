@@ -204,7 +204,19 @@ fn mount(address: &str) -> bool {
         // Finder's own mount, which uses the sign-in saved in the keychain.
         // The address is passed as an argument, never spliced into the script.
         let script = "on run argv\ntry\nwith timeout of 25 seconds\nmount volume (item 1 of argv)\nend timeout\nend try\nend run";
-        let _ = std::process::Command::new("osascript").args(["-e", script, address]).output();
+        let Ok(mut child) = std::process::Command::new("osascript").args(["-e", script, address]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn() else { return false };
+        // A question from macOS (a sign-in, "connect to this server?") holds
+        // it beyond its own timeout, so it is given forty seconds and no more.
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(40) {
+            if !matches!(child.try_wait(), Ok(None)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        crate::logfile::write(&format!("connecting {} took too long (macOS may be asking a question on screen)", without_user(address)));
         true
     }
     #[cfg(not(target_os = "macos"))]

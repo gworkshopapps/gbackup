@@ -79,9 +79,12 @@ pub fn system_line() -> String {
     format!("GBackup {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH)
 }
 
+const UNREADABLE_LOGGED: u32 = 20;
+
 struct Tee {
     inner: Arc<dyn EventSink>,
     plan: String,
+    unreadable: std::sync::atomic::AtomicU32,
 }
 
 impl EventSink for Tee {
@@ -92,6 +95,16 @@ impl EventSink for Tee {
                 "[{}] connection problem, retry {attempt}/{max_attempts} in {wait_secs}s: {reason}",
                 self.plan
             )),
+            // Something unreadable is logged by name a few times only: the
+            // full list is kept beside the backup (see `skipped`).
+            Event::Warning { message } if crate::skipped::path_in(message).is_some() => {
+                let n = self.unreadable.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if n < UNREADABLE_LOGGED {
+                    write(&format!("[{}] warning: {message}", self.plan));
+                } else if n == UNREADABLE_LOGGED {
+                    write(&format!("[{}] more could not be read; the backup's Skipped list has them all", self.plan));
+                }
+            }
             Event::Warning { message } => write(&format!("[{}] warning: {message}", self.plan)),
             Event::Info { message } => write(&format!("[{}] {message}", self.plan)),
             Event::Progress { .. } | Event::File { .. } => {}
@@ -102,7 +115,7 @@ impl EventSink for Tee {
 
 /// Wrap a sink so that everything except per-byte progress is also logged.
 pub fn tee(inner: Arc<dyn EventSink>, plan: &str) -> Arc<dyn EventSink> {
-    Arc::new(Tee { inner, plan: plan.to_string() })
+    Arc::new(Tee { inner, plan: plan.to_string(), unreadable: Default::default() })
 }
 
 /// Log the start and the outcome of one operation around `work`.

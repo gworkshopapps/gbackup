@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A slow network share is seen to move.** On a slow line, what has reached the destination now counts up while each piece is being sent, instead of standing still for minutes at a time.
+- **`gbackup status` answers at once**, even while a backup runs over a slow share. It no longer adds up the size of every file in the backup.
+- **Backups to more storage boxes work.** Some shares (Samba without Apple's extensions) refused the Mac's way of making a file safe on disk, and the backup failed. GBackup now falls back to the share's own.
+- **Connecting a share never hangs.** When macOS asks a question on screen while GBackup reconnects a share, GBackup stops waiting after 40 seconds.
+- **Locked crash-report files are left out.** Browsers' and apps' Crashpad folders and File Provider's tombstones can only be read by their own program, so they only ever showed up as "Skipped". The log names unreadable items a few times per backup, not hundreds.
+
 ## 0.7.11
 
 - **The steps fit the window.** When setting up a backup, the row of steps at the top ran off the right edge on Linux. It now continues on a second line when it needs to.

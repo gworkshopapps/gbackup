@@ -123,9 +123,11 @@ pub const LIBRARY: &[FilterSet] = &[
             "**/.Trash-*",
             "**/lost+found",
         ],
-        mac: &["**/.Trash"],
-        windows: &["**/pagefile.sys", "**/hiberfil.sys", "**/swapfile.sys", "**/DumpStack.log.tmp"],
-        linux: &["**/.local/share/Trash", "**/.xsession-errors*", "**/.gvfs"],
+        // Crash-report folders and File Provider's tombstones are locked to
+        // their own program: never readable, so only ever "skipped".
+        mac: &["**/.Trash", "**/Library/Application Support/**/Crashpad", "**/Library/Application Support/FileProvider/*/wharf/tombstone"],
+        windows: &["**/AppData/**/Crashpad", "**/pagefile.sys", "**/hiberfil.sys", "**/swapfile.sys", "**/DumpStack.log.tmp"],
+        linux: &["**/.config/**/Crashpad", "**/.local/share/Trash", "**/.xsession-errors*", "**/.gvfs"],
     },
     FilterSet {
         id: "temporary",

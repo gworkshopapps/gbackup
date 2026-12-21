@@ -5,7 +5,7 @@
 //! destination that number stands still while a piece is being sent, so the
 //! front end also needs to know what is going out and what has arrived.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 
 static ARRIVED: AtomicU64 = AtomicU64::new(0);
 static GOING: AtomicU64 = AtomicU64::new(0);
+/// The last sizeable file went out slowly.
+static SLOW: AtomicBool = AtomicBool::new(false);
 static SINCE: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// What the front end shows about sending.
@@ -62,6 +64,14 @@ fn end(size: u64, arrived: bool) {
     *since = (GOING.fetch_sub(size, Ordering::Relaxed) > size).then(Instant::now);
 }
 
+/// Part of a piece has arrived: counted at once, so a slow line is seen to move.
+fn moved(part: u64) {
+    let mut since = SINCE.lock().unwrap_or_else(|e| e.into_inner());
+    ARRIVED.fetch_add(part, Ordering::Relaxed);
+    GOING.fetch_sub(part, Ordering::Relaxed);
+    *since = Some(Instant::now());
+}
+
 /// A destination that counts what is written to it. For a plain folder
 /// (`folder` set) it also does the writing itself; see [`write_file`].
 #[derive(Debug)]
@@ -89,7 +99,21 @@ fn place(folder: &Path, tpe: FileType, id: &Id) -> PathBuf {
 /// 8 KB at a time. On a network share that is some twenty times slower
 /// (measured: 0.35 MB/s against 6 to 9), because every small write into the
 /// pre-sized file is sent and answered on its own.
-fn write_file(folder: &Path, tpe: FileType, id: &Id, content: BytesList) -> std::io::Result<()> {
+///
+/// On a slow line (`slow`) each piece is made safe before the next one goes
+/// out and `arrived` is told, so the count moves within a file. On a fast one
+/// that waiting would only cost time.
+/// Made safe on the disk. Some shares (Samba without Apple's extensions)
+/// refuse the full flush a Mac asks for; closing the file then sends it.
+fn settle(file: &std::fs::File) -> std::io::Result<()> {
+    match file.sync_all() {
+        // ENOTSUP is 45 on macOS, and the standard library names it no kind.
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported || (cfg!(target_os = "macos") && e.raw_os_error() == Some(45)) => Ok(()),
+        done => done,
+    }
+}
+
+fn write_file(folder: &Path, tpe: FileType, id: &Id, content: BytesList, slow: bool, arrived: &mut dyn FnMut(u64)) -> std::io::Result<()> {
     const PIECE: usize = 4 * 1024 * 1024;
     let to = place(folder, tpe, id);
     if let Some(parent) = to.parent() {
@@ -101,21 +125,29 @@ fn write_file(folder: &Path, tpe: FileType, id: &Id, content: BytesList) -> std:
     let written = (|| {
         let mut file = std::fs::OpenOptions::new().create(true).truncate(true).write(true).open(&tmp)?;
         let mut held: Vec<u8> = Vec::with_capacity(PIECE);
+        let mut put = |file: &mut std::fs::File, piece: &[u8]| -> std::io::Result<()> {
+            file.write_all(piece)?;
+            if slow {
+                settle(file)?;
+                arrived(piece.len() as u64);
+            }
+            Ok(())
+        };
         for part in content.into_vec() {
             for chunk in part.chunks(PIECE) {
                 if held.len() + chunk.len() > PIECE && !held.is_empty() {
-                    file.write_all(&held)?;
+                    put(&mut file, &held)?;
                     held.clear();
                 }
                 if chunk.len() >= PIECE {
-                    file.write_all(chunk)?;
+                    put(&mut file, chunk)?;
                 } else {
                     held.extend_from_slice(chunk);
                 }
             }
         }
         file.write_all(&held)?;
-        file.sync_all()?;
+        settle(&file)?;
         drop(file);
         std::fs::rename(&tmp, &to)
     })();
@@ -159,14 +191,28 @@ impl WriteBackend for Counted {
     fn write_bytes(&self, tpe: FileType, id: &Id, cacheable: bool, content: BytesList) -> RusticResult<()> {
         let size = content.size() as u64;
         begin(size);
+        let started = Instant::now();
+        let mut part = 0;
         let result = match &self.folder {
-            Some(folder) => write_file(folder, tpe, id, content).map_err(|err| {
+            Some(folder) => write_file(folder, tpe, id, content, SLOW.load(Ordering::Relaxed), &mut |n| {
+                part += n;
+                moved(n);
+            })
+            .map_err(|err| {
                 RusticError::with_source(ErrorKind::InputOutput, "Failed to write `{path}` to the destination.", err)
                     .attach_context("path", place(folder, tpe, id).display().to_string())
             }),
             None => self.inner.write_bytes(tpe, id, cacheable, content),
         };
-        end(size, result.is_ok());
+        if size >= 4 * 1024 * 1024 {
+            // Under some 2 MB/s: the next file is counted piece by piece.
+            SLOW.store(started.elapsed().as_secs_f64() * 2e6 > size as f64, Ordering::Relaxed);
+        }
+        if result.is_err() {
+            // The file as a whole did not make it, so neither did its parts.
+            ARRIVED.fetch_sub(part, Ordering::Relaxed);
+        }
+        end(size - part, result.is_ok());
         result
     }
     fn remove(&self, tpe: FileType, id: &Id, cacheable: bool) -> RusticResult<()> {
@@ -186,7 +232,10 @@ mod upload_tests {
         assert_eq!((now().going, now().arrived), (150, 0));
         end(100, true);
         assert_eq!((now().going, now().arrived), (50, 100));
-        end(50, false);
+        moved(20);
+        assert_eq!((now().going, now().arrived), (30, 120));
+        ARRIVED.fetch_sub(20, Ordering::Relaxed);
+        end(30, false);
         assert_eq!(now(), Sending { arrived: 100, going: 0, going_secs: 0 });
     }
     #[test]
@@ -200,14 +249,16 @@ mod upload_tests {
             all.extend_from_slice(p);
         }
         let list = BytesList::from(Bytes::from(all.clone()));
-        write_file(&folder, FileType::Pack, &id, list).unwrap();
+        let mut told = 0;
+        write_file(&folder, FileType::Pack, &id, list, true, &mut |n| told += n).unwrap();
+        assert!(told > 0 && told <= all.len() as u64, "a slow line is told about parts");
         let to = place(&folder, FileType::Pack, &id);
         assert!(to.starts_with(folder.join("data")) && to.parent().unwrap().file_name().unwrap().len() == 2);
         assert_eq!(std::fs::read(&to).unwrap(), all);
         assert!(std::fs::read_dir(to.parent().unwrap()).unwrap().count() == 1, "no temporary file left");
-        write_file(&folder, FileType::Config, &id, BytesList::from(Bytes::from_static(b"cfg"))).unwrap();
+        write_file(&folder, FileType::Config, &id, BytesList::from(Bytes::from_static(b"cfg")), false, &mut |_| ()).unwrap();
         assert_eq!(std::fs::read(folder.join("config")).unwrap(), b"cfg");
-        write_file(&folder, FileType::Snapshot, &id, BytesList::from(Bytes::from_static(b"s"))).unwrap();
+        write_file(&folder, FileType::Snapshot, &id, BytesList::from(Bytes::from_static(b"s")), false, &mut |_| ()).unwrap();
         assert!(folder.join("snapshots").join(&*id.to_hex()).is_file());
         let _ = std::fs::remove_dir_all(&folder);
     }
