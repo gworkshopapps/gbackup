@@ -1739,10 +1739,32 @@ ol li{{margin:10px 0}}.box{{border:1px solid #c9d0dc;border-radius:10px;padding:
 
 /// The backup kept in `folder`, or in the `GBackup Recovery/backup` folder of
 /// a recovery drive when the drive itself (or its recovery folder) is given.
+/// Failing that, the only backup in the drive's `GBackup` folder. `None` when
+/// there are several: `backups_in` names them.
 pub fn find_backup_in(folder: &Path) -> Option<PathBuf> {
-    [folder.to_path_buf(), folder.join(RECOVERY_BACKUP), folder.join(RECOVERY_FOLDER).join(RECOVERY_BACKUP)]
-        .into_iter()
-        .find(|p| p.join("config").is_file())
+    match backups_in(folder).as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
+}
+
+/// Every backup `folder` could mean: itself or a recovery drive's, or else
+/// those one level down in its `GBackup` folder (where new backups are kept)
+/// or in the folder itself.
+pub fn backups_in(folder: &Path) -> Vec<PathBuf> {
+    let direct = [folder.to_path_buf(), folder.join(RECOVERY_BACKUP), folder.join(RECOVERY_FOLDER).join(RECOVERY_BACKUP)];
+    if let Some(found) = direct.into_iter().find(|p| p.join("config").is_file()) {
+        return vec![found];
+    }
+    let mut found: Vec<PathBuf> = [folder.join("GBackup"), folder.to_path_buf()]
+        .iter()
+        .filter_map(|dir| std::fs::read_dir(dir).ok())
+        .flat_map(|entries| entries.flatten().map(|e| e.path()))
+        // Other things have a file called "config" too (.git, .ssh).
+        .filter(|p| p.join("config").is_file() && p.join("keys").is_dir() && p.join("snapshots").is_dir())
+        .collect();
+    found.sort();
+    found
 }
 
 /// Connect this computer to a backup that already exists (a recovery drive, or
@@ -1810,4 +1832,32 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
     }
     config.save()?;
     Ok(added)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_is_found_from_the_drive_it_is_on() {
+        let drive = std::env::temp_dir().join(format!("gbackup-find-{}", std::process::id()));
+        let make = |at: &str| {
+            for part in ["keys", "snapshots"] {
+                std::fs::create_dir_all(drive.join(at).join(part)).unwrap();
+            }
+            std::fs::write(drive.join(at).join("config"), b"x").unwrap();
+        };
+        std::fs::create_dir_all(drive.join(".git")).unwrap();
+        std::fs::write(drive.join(".git/config"), b"x").unwrap();
+        assert_eq!(find_backup_in(&drive), None);
+        make("GBackup/documents");
+        let documents = drive.join("GBackup/documents");
+        for chosen in [drive.clone(), drive.join("GBackup"), documents.clone()] {
+            assert_eq!(find_backup_in(&chosen), Some(documents.clone()));
+        }
+        make("GBackup/photos");
+        assert_eq!(find_backup_in(&drive), None);
+        assert_eq!(backups_in(&drive).len(), 2);
+        std::fs::remove_dir_all(&drive).unwrap();
+    }
 }

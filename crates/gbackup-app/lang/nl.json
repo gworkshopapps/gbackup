@@ -202,6 +202,7 @@
 "New backup…": "Nieuwe back-up…",
 "Next": "Volgende",
 "Next automatic backup: {}": "Volgende automatische back-up: {}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "Daar staan meerdere back-ups. Kies de map van de back-up die je wilt, in de map GBackup.",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "Daar is geen back-up gevonden. Kies de schijf zelf of de map waarin de back-up bewaard werd.",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "Er is nu geen schijf of netwerkmap aangesloten. Sluit er een aan of maak verbinding met je opslagbox en druk dan op Opnieuw zoeken.",
 "No saved versions found.": "Geen bewaarde versies gevonden.",

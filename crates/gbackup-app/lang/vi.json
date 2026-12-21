@@ -202,6 +202,7 @@
 "New backup…": "Bản sao lưu mới…",
 "Next": "Tiếp",
 "Next automatic backup: {}": "Lần sao lưu tự động tiếp theo: {}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "Ở đó có nhiều bản sao lưu. Hãy chọn thư mục của bản bạn muốn, bên trong thư mục GBackup.",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "Không tìm thấy bản sao lưu ở đó. Hãy chọn chính ổ đĩa, hoặc thư mục đã lưu bản sao lưu.",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "Hiện không có ổ đĩa hay thư mục mạng nào được kết nối. Hãy cắm ổ đĩa vào hoặc kết nối với thiết bị lưu trữ, rồi nhấn Tìm lại.",
 "No saved versions found.": "Không tìm thấy phiên bản đã lưu nào.",

@@ -202,6 +202,7 @@
 "New backup…": "Yeni yedekleme…",
 "Next": "Sonraki",
 "Next automatic backup: {}": "Sonraki otomatik yedekleme: {}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "Orada birden fazla yedek var. GBackup klasörünün içinden istediğiniz yedeğin klasörünü seçin.",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "Orada yedek bulunamadı. Diskin kendisini veya yedeğin saklandığı klasörü seçin.",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "Şu an bağlı bir disk veya ağ paylaşımı yok. Birini takın veya depolama cihazınıza bağlanın, sonra Yeniden ara'ya basın.",
 "No saved versions found.": "Kaydedilmiş sürüm bulunamadı.",

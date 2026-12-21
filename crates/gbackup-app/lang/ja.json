@@ -202,6 +202,7 @@
 "New backup…": "新規バックアップ…",
 "Next": "次へ",
 "Next automatic backup: {}": "次回の自動バックアップ：{}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "そこには複数のバックアップがあります。GBackupフォルダの中から、使いたいバックアップのフォルダを選んでください。",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "そこにバックアップは見つかりませんでした。ドライブそのもの、またはバックアップを保存していたフォルダーを選んでください。",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "現在、ドライブもネットワーク共有も接続されていません。ドライブを接続するか、ストレージに接続してから「再検索」を押してください。",
 "No saved versions found.": "保存されたバージョンが見つかりません。",

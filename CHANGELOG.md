@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **The steps fit the window.** When setting up a backup, the row of steps at the top ran off the right edge on Linux. It now continues on a second line when it needs to.
+- **"I already have a backup" finds it from the drive.** Choosing the drive or the GBackup folder on it is now enough. Before, only a recovery drive or the backup's own folder was recognised. When several backups are there, GBackup says so. The same goes for `gbackup connect`.
+
 ## 0.7.10
 
 - **Asks for the access it needs, first.** On a Mac, setting up a backup now starts with Full Disk Access, and a backup that needs it asks before it starts. One button opens System Settings, and a small helper stands beside it: which row to click, and GBackup's own icon to drag into the list. The backup carries on by itself once GBackup is reopened.

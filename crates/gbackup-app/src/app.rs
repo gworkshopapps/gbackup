@@ -285,7 +285,7 @@ impl App {
             let args: Vec<String> = std::env::args().collect();
             if let Some(folder) = args.iter().position(|a| a == "--connect").and_then(|i| args.get(i + 1)) {
                 let folder = PathBuf::from(folder);
-                let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
+                let error = pages::setup::not_found_in(&folder);
                 app.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
             }
         }

@@ -202,6 +202,7 @@
 "New backup…": "新建备份…",
 "Next": "下一步",
 "Next automatic backup: {}": "下次自动备份：{}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "那里有多个备份。请在 GBackup 文件夹中选择您想要的那个备份的文件夹。",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "在那里没有找到备份。请选择磁盘本身，或存放备份的文件夹。",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "目前没有连接任何硬盘或网络共享。请插入硬盘或连接到你的存储设备，然后点击“重新查找”。",
 "No saved versions found.": "没有找到已保存的版本。",

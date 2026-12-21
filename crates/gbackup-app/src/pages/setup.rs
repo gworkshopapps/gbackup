@@ -1,11 +1,22 @@
 use crate::*;
 
+const SEVERAL: &str = "There are several backups there. Choose the folder of the one you want, inside the GBackup folder.";
+
+/// Why `folder` cannot be connected to, or nothing when one backup is there.
+pub(crate) fn not_found_in(folder: &std::path::Path) -> Option<String> {
+    match engine::backups_in(folder).len() {
+        1 => None,
+        0 => Some("No backup was found there. Choose the drive itself, or the folder the backup was kept in.".into()),
+        _ => Some(SEVERAL.into()),
+    }
+}
+
 impl App {
     /// The walkthrough for setting up a backup: one decision per page.
     /// Ask where the existing backup is.
     pub(crate) fn pick_existing(&mut self) {
         let Some(folder) = rfd::FileDialog::new().set_title(tr("Choose the drive or folder that holds the backup")).pick_folder() else { return };
-        let error = engine::find_backup_in(&folder).is_none().then(|| "No backup was found there. Choose the drive itself, or the folder the backup was kept in.".to_string());
+        let error = not_found_in(&folder);
         self.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
     }
 
@@ -114,7 +125,8 @@ impl App {
 
         // Where we are.
         ui.heading(tr(if form.first_run { "Your first backup" } else { "New backup" }));
-        ui.horizontal(|ui| {
+        // Wraps to a second line where the names are too wide for the window (fonts and languages differ).
+        ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for (i, name) in PAGES.iter().enumerate() {
                 let n = i + 1;
@@ -125,7 +137,7 @@ impl App {
                 } else {
                     (Color32::from_rgb(32, 36, 45), DIM)
                 };
-                let label = egui::Button::new(RichText::new(format!("{n}  {}", tr(name))).size(12.5).color(text)).fill(fill).corner_radius(14);
+                let label = egui::Button::new(RichText::new(format!("{n}  {}", tr(name))).size(12.5).color(text)).fill(fill).corner_radius(14).wrap_mode(egui::TextWrapMode::Extend);
                 // Earlier pages can be revisited with a click.
                 if ui.add_enabled(n <= form.step, label).clicked() {
                     form.step = n;

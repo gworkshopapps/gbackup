@@ -1053,7 +1053,11 @@ fn run(cli: &Cli) -> Result<()> {
             }
         }
         Command::Connect { folder } => {
-            if engine::find_backup_in(folder).is_none() {
+            let there = engine::backups_in(folder);
+            if there.len() > 1 {
+                bail!("there are {} backups in {}. Give the folder of the one you want: {}", there.len(), folder.display(), there.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
+            }
+            if there.is_empty() {
                 bail!("no backup was found in {}", folder.display());
             }
             let password = match std::env::var(gbackup_core::secrets::PASSWORD_ENV) {

@@ -3,7 +3,7 @@ mod browser;
 mod filters;
 mod plan;
 mod settings;
-mod setup;
+pub(crate) mod setup;
 mod sidebar;
 mod skipped;
 

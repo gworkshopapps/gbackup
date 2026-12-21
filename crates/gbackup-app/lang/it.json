@@ -202,6 +202,7 @@
 "New backup…": "Nuovo backup…",
 "Next": "Avanti",
 "Next automatic backup: {}": "Prossimo backup automatico: {}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "Lì ci sono più backup. Scegli la cartella di quello che vuoi, dentro la cartella GBackup.",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "Lì non è stato trovato nessun backup. Scegli il disco stesso oppure la cartella in cui era conservato il backup.",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "Al momento non è collegato nessun disco o archivio di rete. Collegane uno o connettiti al tuo archivio, poi premi Cerca di nuovo.",
 "No saved versions found.": "Nessuna versione salvata trovata.",

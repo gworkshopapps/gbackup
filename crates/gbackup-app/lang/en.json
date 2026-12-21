@@ -202,6 +202,7 @@
 "New backup…": "New backup…",
 "Next": "Next",
 "Next automatic backup: {}": "Next automatic backup: {}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "There are several backups there. Choose the folder of the one you want, inside the GBackup folder.",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "No backup was found there. Choose the drive itself, or the folder the backup was kept in.",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.",
 "No saved versions found.": "No saved versions found.",

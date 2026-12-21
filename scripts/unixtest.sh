@@ -183,6 +183,10 @@ check 'another computer connects to the drive' 'GBACKUP_HOME=$T/home2 $G -q conn
 GBACKUP_HOME=$T/home2 $G -q restore docs --to $T/fromusb >/dev/null
 check 'files restored from the drive are identical' 'diff -r -x node_modules $T/src $T/fromusb >/dev/null'
 check 'the drive verifies byte for byte' 'GBACKUP_HOME=$T/home2 $G -q check docs --full >/dev/null'
+mkdir -p $T/disk/GBackup && cp -R $T/repo $T/disk/GBackup/docs
+check 'a backup is found from its drive' 'GBACKUP_HOME=$T/home4 $G -q connect $T/disk >/dev/null'
+cp -R $T/repo $T/disk/GBackup/more
+check 'several backups on a drive are named' 'GBACKUP_HOME=$T/home5 $G -q connect $T/disk 2>&1 | grep -q "GBackup/more"'
 check 'a wrong password does not connect' '! GBACKUP_HOME=$T/home3 GBACKUP_PASSWORD=not-it $G -q connect $T/usb >/dev/null 2>&1 && ! GBACKUP_HOME=$T/home3 $G plan list 2>/dev/null | grep -q docs'
 check 'a folder with no backup is refused' '! GBACKUP_HOME=$T/home3 $G -q connect $T/src >/dev/null 2>&1'
 

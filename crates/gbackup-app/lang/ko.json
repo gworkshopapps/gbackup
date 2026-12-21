@@ -202,6 +202,7 @@
 "New backup…": "새 백업…",
 "Next": "다음",
 "Next automatic backup: {}": "다음 자동 백업: {}",
+"There are several backups there. Choose the folder of the one you want, inside the GBackup folder.": "그곳에 백업이 여러 개 있어요. GBackup 폴더 안에서 원하는 백업의 폴더를 선택하세요.",
 "No backup was found there. Choose the drive itself, or the folder the backup was kept in.": "그곳에서 백업을 찾지 못했어요. 드라이브 자체를 선택하거나, 백업을 보관한 폴더를 선택하세요.",
 "No drive or network share is connected right now. Plug one in or connect to your storage box, then press Look again.": "지금 연결된 드라이브나 네트워크 공유가 없어요. 드라이브를 꽂거나 저장 장치에 연결한 다음 다시 찾기를 누르세요.",
 "No saved versions found.": "저장된 버전이 없어요.",
