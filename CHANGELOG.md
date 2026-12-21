@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.11
 
 - **The steps fit the window.** When setting up a backup, the row of steps at the top ran off the right edge on Linux. It now continues on a second line when it needs to.
 - **"I already have a backup" finds it from the drive.** Choosing the drive or the GBackup folder on it is now enough. Before, only a recovery drive or the backup's own folder was recognised. When several backups are there, GBackup says so. The same goes for `gbackup connect`.
