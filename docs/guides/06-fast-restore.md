@@ -8,7 +8,7 @@ Normally a restore fetches your files from the backup destination. Over the inte
 
 It uses disk space. GBackup tells you how much before you turn it on.
 
-In the new-backup screen tick "Also keep a copy on this computer", choose a folder, and press **Check space**. You will see:
+When setting up a backup, on the page **How often**, tick "Also keep a copy on this computer", choose a folder, and press **Check space**. You will see:
 
 - how much it will use at most
 - how much is free now

@@ -28,16 +28,15 @@ gbackup restore documents "latest:/Users/you/Documents/Taxes/2025" --to ~/Deskto
 
 You need two things: access to wherever the backup lives, and the recovery password.
 
-In the app, press **New backup** and choose the folder that already holds the backup. GBackup notices it and asks for the recovery password instead of making a new one. From the command line:
+In the app, press **I already have a backup** (on the welcome page, or on the first page of **New backup**), choose the folder that holds the backup (or a recovery drive), and type the recovery password. **File**, then **Open an existing backup…** does the same. From the command line:
 
 ```sh
-gbackup plan add documents --source ~/Documents --to /Volumes/Backups/GBackup/documents
-# GBackup sees the existing backup and asks for its recovery password
+gbackup connect /Volumes/Backups/GBackup/documents   # asks for its recovery password
 gbackup snapshots documents
 gbackup restore documents --to ~/restored
 ```
 
-Creating a plan that points at an existing backup never erases it. A wrong password is refused and nothing is changed.
+Connecting to an existing backup never erases it. A wrong password is refused and nothing is changed.
 
 ## If GBackup itself is unavailable
 

@@ -4,7 +4,7 @@ GBackup updates itself. You do not need to download anything.
 
 ## What happens
 
-GBackup looks for a newer version when it opens, and every six hours while it stays open. When there is one, it downloads it, checks it, and puts it in place in the background. The button above Settings then reads **Restart to update**. Press it when it suits you; otherwise the new version is simply used the next time GBackup opens.
+GBackup looks for a newer version when it opens, and every six hours while it stays open. When there is one, it downloads it, checks it, and puts it in place in the background. The button above Settings then reads **Restart to update**. GBackup also tells you about a new version once each time it opens. Press the button when it suits you; otherwise the new version is simply used the next time GBackup opens.
 
 A running backup is not interrupted by an update.
 

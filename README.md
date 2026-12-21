@@ -41,6 +41,8 @@ brew install --cask gbackup
 
 That installs the app and the `gbackup` command. Or download `GBackup-<version>-macOS.dmg` from the [latest release](../../releases/latest), open it and drag GBackup to Applications. It is signed and notarized by Apple.
 
+macOS keeps Photos, Mail, Messages and some other folders locked until you turn on Full Disk Access for GBackup. GBackup asks for it when you set up a backup and shows you where to click.
+
 ### Windows 10 / 11 (64-bit)
 
 Download `GBackup-<version>-Windows-x64.zip` from the [latest release](../../releases/latest) and unzip it. `gbackup.exe` is the command line; `GBackup-App.exe` is the app.
@@ -65,7 +67,7 @@ Tested on Debian 13 with Xfce. Not code-signed.
 
 ## Getting started
 
-Open GBackup, press **New backup**, and follow the three steps. The [first backup guide](docs/guides/01-first-backup.md) walks through it.
+Open GBackup, press **New backup**, and follow the five short pages. The [first backup guide](docs/guides/01-first-backup.md) walks through it.
 
 When you create a backup you are shown a **recovery password**. Save it somewhere safe. It is the only way to open the backup if this computer is lost, and nobody can recover it for you.
 

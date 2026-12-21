@@ -9,8 +9,8 @@ A USB or Thunderbolt drive with more free space than the folders you are protect
 ## Steps
 
 1. Plug the drive in.
-2. In GBackup press **New backup**, add your folders, then under "Where the backup goes" press **Choose** and pick the drive.
-3. Create the backup, save the recovery password, press **Back Up Now**.
+2. In GBackup press **New backup** and choose your folders. On the page **Where to keep it**, pick the drive from the list. If it is missing, press **Look again**.
+3. Press **Create backup**, save the recovery password, then press **I saved it. Start the first backup**.
 
 ## Living with it
 

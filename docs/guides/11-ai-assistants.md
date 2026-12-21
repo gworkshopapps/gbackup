@@ -37,7 +37,7 @@ Add GBackup to your assistant's MCP settings:
 - **It cannot overwrite your files.** A restore through an assistant only writes into a new or empty folder.
 - **It cannot delete a backup** or remove a plan.
 - **It cannot shorten your history.** A history rule that would remove even one existing point in time is refused; so is a rule that would leave out everything. Those are yours to make, in the app or at a terminal.
-- **It cannot connect to an existing backup**, because that needs the recovery password, which only you should type. Use **New backup** in the app for that.
+- **It cannot connect to an existing backup**, because that needs the recovery password, which only you should type. Press **I already have a backup** in the app for that.
 - If the keychain is unavailable, creating a backup is refused: a backup whose password nobody holds is worse than none.
 
 Backups it creates and settings it changes are written to the log (`gbackup logs`) marked as done through an assistant; the jobs it starts appear there like any other.

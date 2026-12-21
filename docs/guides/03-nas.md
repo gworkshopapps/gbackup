@@ -8,7 +8,7 @@ A NAS (Synology, QNAP, TrueNAS and similar) is a storage box on your network. It
 2. Connect to it from your computer:
    - **Mac:** Finder, Go, Connect to Server, then `smb://your-nas-name/Backups`
    - **Windows:** File Explorer, right-click This PC, Map network drive, then `\\your-nas-name\Backups`
-3. In GBackup press **New backup**. Under "Where the backup goes" press **Choose** and pick the connected share.
+3. In GBackup press **New backup**. On the page **Where to keep it**, pick the connected share from the list. If it is missing, press **Look again**.
 
 GBackup makes its own `GBackup` folder inside the share and leaves everything else alone.
 

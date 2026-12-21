@@ -4,6 +4,16 @@ About five minutes, plus the time the first backup takes to copy.
 
 The first time you open GBackup it walks you through this. Later, press **New backup** for the same steps.
 
+## On a Mac: turn on access first
+
+macOS keeps Photos, Mail, Messages and some other folders locked until you allow GBackup to read them. If that is still off, GBackup shows this page first.
+
+1. Press **Turn on access**. System Settings opens at Full Disk Access, with a small helper beside it.
+2. Click **Full Disk Access** if the list is not open yet, then drag the GBackup icon from the helper into the list, or press **+**. If GBackup is already in the list, just switch it on.
+3. Press **Done. Reopen GBackup**.
+
+**Skip for now** goes on without it. Those folders are then left out of the backup until you turn access on, which you can do later in **Settings**.
+
 ## 1. What to protect
 
 Tick the folders you could not re-create. Documents, Desktop and Pictures are offered; **Add another folder** picks any other.
@@ -53,6 +63,10 @@ Each backup in the list on the left has two small buttons next to its name. A ri
 In that same dialog you can tick **Also delete the backed-up files**. GBackup then shows, in red, the exact folder it will delete and how many points in time it holds. This cannot be undone: nothing can be restored from that backup afterwards.
 
 Leave the box unticked and the backed-up files stay where they are. You can bring the backup back at any time with **I already have a backup**.
+
+## If something was skipped
+
+When a backup could not read everything, its page shows a **Skipped** figure. Press **See why** to see what was skipped, by name (Photos, Mail, other apps), and why. If access is the reason, the button to turn it on is right there. Everything else is safely backed up.
 
 ## Will it fit?
 

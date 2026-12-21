@@ -25,10 +25,18 @@ gbackup plan schedule documents every:6h
 gbackup plan list
 gbackup plan rename documents papers   # a new name; its backups and password stay with it
 gbackup plan share papers --add smb://192.168.0.2/Backups   # another address for its network share
-gbackup plan remove documents          # removes the plan, never the backed-up data
+gbackup plan remove papers             # removes the plan, never the backed-up data
 ```
 
 Extra exclusions: `--exclude '**/*.iso'`. To include build files: `--keep-build-files`.
+
+A backup that already exists, and a copy to keep somewhere safe:
+
+```sh
+gbackup connect /Volumes/USB                   # use a backup made on another computer; asks for its password
+gbackup recovery-drive documents /Volumes/USB  # full copy, the app and the steps, on a USB drive
+gbackup reconnect documents                    # bring back a network share that dropped
+```
 
 ## When something goes wrong
 
@@ -40,7 +48,7 @@ gbackup logs -n 300
 gbackup logs --path       # where the file is
 ```
 
-In the app, **Settings** has **Open the log**, and **Report a bug** (also at the bottom left) copies the version, your system and the recent log so you can paste them into a report.
+In the app, **Settings** and a running backup's page have **Open the log**, and **Report a bug** (also at the bottom left) copies the version, your system and the recent log so you can paste them into a report.
 
 ## For scripts and AI agents
 
