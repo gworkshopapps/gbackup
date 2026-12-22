@@ -212,6 +212,9 @@ pub struct PlanState {
     /// Set while a backup runs. Still set at the next start means it was cut short.
     #[serde(default)]
     pub in_progress: bool,
+    /// An earlier run was cut short, and what it sent has not been picked up yet.
+    #[serde(default)]
+    pub unrecovered: bool,
     /// Files and folders the last backup could not read, and so does not hold.
     #[serde(default)]
     pub last_unreadable: u64,
@@ -246,6 +249,9 @@ pub struct Settings {
     /// Automatic backups wait for power when the battery is low.
     #[serde(default = "default_true")]
     pub wait_on_low_battery: bool,
+    /// Keep the computer from sleeping while a backup runs and it is plugged in.
+    #[serde(default)]
+    pub keep_awake: bool,
     /// Send a short report to the team when something goes wrong.
     #[serde(default = "default_true")]
     pub problem_reports: bool,
@@ -266,7 +272,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, problem_reports: true, check_updates: true, auto_update: true, reports_notice_seen: false, without_full_access: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, problem_reports: true, check_updates: true, auto_update: true, reports_notice_seen: false, without_full_access: false }
     }
 }
 

@@ -122,6 +122,12 @@ impl App {
             );
             option(
                 ui,
+                &mut self.config.settings.keep_awake,
+                "Keep the computer awake during a backup",
+                "Only while a backup runs and the computer is plugged in. Closing the lid of a laptop still puts it to sleep.",
+            );
+            option(
+                ui,
                 &mut self.config.settings.notify_on_problems,
                 "Tell me when a backup fails",
                 "A notification when an automatic backup fails, and once a day at most when one is more than three days overdue. Nothing for things that fix themselves, such as an unplugged drive.",

@@ -7,6 +7,7 @@
 pub mod access;
 pub mod activity;
 pub mod autostart;
+pub mod awake;
 pub mod config;
 pub mod control;
 pub mod engine;

@@ -23,7 +23,15 @@ pub fn set_password(plan: &str, password: &str) -> Result<()> {
     if keychain_off() {
         return Err(Error::Keychain(format!("skipped because {NO_KEYCHAIN_ENV} is set")));
     }
-    entry(plan)?
+    let entry = entry(plan)?;
+    // A backup that was removed leaves its password here, and it may be the only
+    // copy. A new backup of the same name must not write over it.
+    if let Some(old) = entry.get_password().ok().filter(|old| old != password) {
+        let kept = format!("{plan} (until {})", chrono::Local::now().format("%Y-%m-%d %H.%M.%S"));
+        self::entry(&kept)?.set_password(&old).map_err(|e| Error::Keychain(e.to_string()))?;
+        crate::logfile::write(&format!("[{plan}] an earlier password with this name is kept in the keychain as \"{kept}\""));
+    }
+    entry
         .set_password(password)
         .map_err(|e| Error::Keychain(e.to_string()))
 }

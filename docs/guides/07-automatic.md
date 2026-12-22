@@ -36,6 +36,8 @@ GBackup does not interrupt you about things that will sort themselves out. It sh
 | Stopped by you | You pressed Stop on this backup. It starts again once you press **Back Up Now**. See [Pause, stop and quit](14-pause-stop.md). |
 | Holding off while the battery is low | On battery below 30%. It starts when you plug in. You can turn this off in **Settings**. |
 
+A computer that goes to sleep pauses its backup, which carries on when it wakes. To keep it awake, turn on **Keep the computer awake during a backup** in **Settings**. It is off at first, and works only while a backup runs and the computer is plugged in. Closing the lid of a laptop still puts it to sleep.
+
 After a failed attempt it waits 15 minutes before trying again. A backup that was cut off, because GBackup was closed or the computer shut down, carries on within a minute of GBackup opening again.
 
 On a Mac, a backup that needs Full Disk Access asks for it before it starts. If nobody answers within ten minutes, it runs without the locked folders and shows them as **Skipped**. Press **Back up without them** and scheduled backups stop asking.

@@ -286,8 +286,8 @@ impl eframe::App for App {
             if self.remove_probe.as_ref().is_none_or(|(n, _, _)| n != &name) {
                 self.remove_probe = Some((
                     name.clone(),
-                    folder.as_ref().is_some_and(|f| engine::holds_only_a_backup(f)),
-                    plan.as_ref().and_then(|p| p.fast_restore.clone()).filter(|f| engine::holds_only_a_backup(f)),
+                    folder.as_ref().is_some_and(|f| engine::holds_only_a_backup(f) && !engine::shared_with_another(&self.config, &name, f)),
+                    plan.as_ref().and_then(|p| p.fast_restore.clone()).filter(|f| engine::holds_only_a_backup(f) && !engine::shared_with_another(&self.config, &name, f)),
                 ));
             }
             let (deletable, fast) = self.remove_probe.as_ref().map(|(_, d, f)| (*d, f.clone())).unwrap_or((false, None));
@@ -369,16 +369,23 @@ impl eframe::App for App {
                             }
                             self.config = fresh;
                             if delete {
-                                let _ = secrets::delete_password(&name);
                                 let targets: Vec<PathBuf> = folder.iter().chain(fast.iter()).cloned().collect();
+                                let (config, plan) = (self.config.clone(), plan.clone());
                                 std::thread::spawn(move || {
+                                    let Some(plan) = plan else { return };
+                                    let password = secrets::get_password(&name).ok();
+                                    let mut gone = true;
                                     for t in targets {
                                         // Checked again at the moment of deleting.
-                                        if engine::holds_only_a_backup(&t) {
-                                            if let Err(e) = std::fs::remove_dir_all(&t) {
-                                                gbackup_core::logfile::write(&format!("could not delete {}: {e}", t.display()));
-                                            }
+                                        if let Err(e) = engine::delete_backup(&config, &plan, &t, password.as_deref()) {
+                                            gone = false;
+                                            gbackup_core::logfile::write(&format!("could not delete: {e}"));
+                                            let _ = notify_rust::Notification::new().appname("GBackup").summary(&name).body(&format!("{} {}", tr("The backed-up files stay where they are:"), t.display())).show();
                                         }
+                                    }
+                                    // A backup that is still there still needs its password.
+                                    if gone {
+                                        let _ = secrets::delete_password(&name);
                                     }
                                 });
                             }

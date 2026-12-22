@@ -193,7 +193,7 @@ pub fn crash(info: &std::panic::PanicHookInfo<'_>, place: &str) {
     let at = info.location().map(|l| format!("{}:{}:{}", l.file().rsplit("crates/").next().map(|p| format!("crates/{p}")).unwrap_or_default(), l.line(), l.column())).unwrap_or_default();
     crate::logfile::write(&format!("crash at {at}: {what}"));
     if let Ok(config) = Config::load() {
-        if enabled(&config) {
+        if enabled(&config) && worth_reporting(&what) {
             let _ = send("crash", &format!("panicked at {at}: {what}"), place);
         }
     }

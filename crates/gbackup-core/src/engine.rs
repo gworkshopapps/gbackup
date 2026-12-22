@@ -176,6 +176,38 @@ pub fn holds_only_a_backup(folder: &Path) -> bool {
         && std::fs::read_dir(folder).is_ok_and(|mut d| d.all(|e| e.is_ok_and(|e| e.file_name().to_str().is_some_and(|n| PARTS.contains(&n)))))
 }
 
+/// True when another backup in `config` is kept in `folder` too.
+pub fn shared_with_another(config: &Config, name: &str, folder: &Path) -> bool {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let folder = real(folder);
+    config.plans.iter().filter(|p| p.name != name).any(|p| {
+        local_parent(&p.destination).into_iter().chain(p.fast_restore.as_deref()).any(|other| real(other) == folder)
+    })
+}
+
+/// Delete the folder a removed plan was backed up to. Refused when it holds
+/// anything else: other files, or points in time of another backup (one made
+/// by another computer, too). `config` no longer has the plan.
+pub fn delete_backup(config: &Config, plan: &Plan, folder: &Path, password: Option<&str>) -> Result<()> {
+    let refuse = |what: &str| Err(Error::Invalid(format!("{} was not deleted: {what}", folder.display())));
+    if !holds_only_a_backup(folder) {
+        return refuse("it cannot be reached or holds other files too");
+    }
+    if shared_with_another(config, &plan.name, folder) {
+        return refuse("another backup is kept there too");
+    }
+    // Without the password nobody can look inside, or restore from it.
+    if let Some(password) = password {
+        let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
+        let tag = plan_tag(plan.tag_name());
+        let snaps = open(config.dir(), &path_str(folder)?, &BTreeMap::new(), password, &sink)?.get_all_snapshots().map_err(engine_err)?;
+        if snaps.iter().any(|s| !s.tags.contains(&tag)) {
+            return refuse("another backup is kept there too");
+        }
+    }
+    Ok(std::fs::remove_dir_all(folder)?)
+}
+
 /// Create the destination (and the fast-restore copy, if the plan has one).
 /// Safe to call again: an existing repository is reused, never wiped.
 /// The network share a plan's destination lives on, if it is on one.
@@ -580,6 +612,7 @@ pub fn run_backup(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Res
             // One program at a time per backup: the app, the command line, a
             // scheduled command and an assistant must never work on it together.
             let _lock = plan_lock(config, &plan.name)?;
+            let _awake = config.settings.keep_awake.then(crate::awake::hold);
             let result = run_backup_inner(config, plan, sink);
             if matches!(result, Err(Error::Stopped)) {
                 // Remembered, so the schedule does not start it again behind
@@ -613,8 +646,11 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     // `in_progress` still set from a previous run means that run never finished
     // (crash, power loss, closed laptop): recover its uploads before continuing.
     // (The plan's lock is held, so it cannot be another program still at work.)
-    let mut needs_recovery = state.in_progress;
-    let fast_needs_recovery = state.in_progress;
+    let mut needs_recovery = state.in_progress || state.unrecovered;
+    let fast_needs_recovery = needs_recovery;
+    // Kept until a backup finishes: a run that ends early for another reason
+    // (a folder that is not there) must not forget it.
+    state.unrecovered = needs_recovery;
     state.last_attempt_unix = Some(now_unix());
     state.waiting_for_destination = false;
     // Starting it is the person's (or the schedule's) say-so to run again.
@@ -799,6 +835,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     state.last_success_unix = Some(now_unix());
     state.last_error = None;
     state.in_progress = false;
+    state.unrecovered = false;
     state.last_snapshot = Some(destination.snapshot.clone());
     state.last_bytes_processed = Some(destination.bytes_processed);
     state.last_bytes_added = Some(destination.bytes_added);
@@ -952,14 +989,102 @@ fn restore_from(
         .map_err(engine_err)?;
     let ls = repo.ls(&node, &LsOptions::default()).map_err(engine_err)?;
     std::fs::create_dir_all(target)?;
+    let was_empty = folder_is_empty(target);
+    let limits = Limits::of(target);
+    let mut other_names = BTreeMap::new();
+    if node.is_dir() && (limits.one_case || !limits.symlinks) {
+        let (mut seen, mut links) = (std::collections::HashSet::new(), 0u64);
+        for item in ls.clone() {
+            let (path, node) = item.map_err(engine_err)?;
+            links += u64::from(node.is_symlink());
+            if limits.one_case && !seen.insert(path.to_string_lossy().to_lowercase()) && !node.is_dir() {
+                // ponytail: a folder that clashes with a file is left to fail loudly.
+                let name = (2..).map(|n| numbered(&path, n)).find(|p| seen.insert(p.to_string_lossy().to_lowercase()));
+                other_names.extend(name.map(|name| (path, name)));
+            }
+        }
+        if links > 0 && !limits.symlinks {
+            sink.emit(Event::Warning { message: format!("{links} links to other files could not be put back: this drive cannot hold links. The files themselves are restored") });
+        }
+        if let Some(name) = other_names.values().next() {
+            sink.emit(Event::Warning {
+                message: format!(
+                    "{} files have the same name as another apart from capital letters, which this drive cannot keep apart. They were restored with a number added, such as {}",
+                    other_names.len(),
+                    name.display()
+                ),
+            });
+        }
+    }
+    let ls = ls.map(|item| {
+        item.map(|(path, mut node)| {
+            if !limits.hard_links {
+                // Each name gets its own copy of the contents.
+                node.meta.links = 1;
+            }
+            (other_names.get(&path).cloned().unwrap_or(path), node)
+        })
+    });
     let dest = LocalDestination::new(&path_str(target)?, true, !node.is_dir()).map_err(engine_err)?;
     let opts = RestoreOptions::default();
     let plan = repo
         .prepare_restore(&opts, ls.clone(), &dest, false)
         .map_err(engine_err)?;
     let (files, dirs, bytes) = (plan.stats.files.restore, plan.stats.dirs.restore, plan.restore_size);
-    repo.restore(plan, &opts, ls, &dest).map_err(engine_err)?;
+    let free = space::free_space(target).unwrap_or(u64::MAX);
+    let no_room = || Error::NotEnoughSpace { needed: bytes, free, path: target.display().to_string() };
+    if was_empty && bytes > free {
+        return Err(no_room());
+    }
+    // The engine gives up by panicking when a file cannot be written or a
+    // piece of the backup is damaged. Here that is an error like any other.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| repo.restore(plan, &opts, ls, &dest).map_err(engine_err))) {
+        Ok(done) => done?,
+        Err(fault) if crate::control::stopping() => std::panic::resume_unwind(fault),
+        Err(fault) => {
+            let why = fault.downcast_ref::<String>().cloned().or_else(|| fault.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+            if ["StorageFull", "No space left", "code: 112"].iter().any(|k| why.contains(k)) {
+                return Err(no_room());
+            }
+            return Err(Error::Engine(format!("not every file could be restored: {why}")));
+        }
+    }
     Ok((snap.id.to_string(), files, dirs, bytes))
+}
+
+/// What the drive a restore goes to cannot do.
+struct Limits {
+    hard_links: bool,
+    symlinks: bool,
+    /// `Name.txt` and `name.txt` are the same file there.
+    one_case: bool,
+}
+
+impl Limits {
+    fn of(folder: &Path) -> Self {
+        let name = |end: &str| folder.join(format!(".gbackup-try-{}{end}", std::process::id()));
+        let (file, hard, soft) = (name("a"), name("b"), name("c"));
+        if std::fs::write(&file, b"").is_err() {
+            // Not writable: the restore itself says so.
+            return Self { hard_links: true, symlinks: true, one_case: false };
+        }
+        #[cfg(unix)]
+        let symlinks = std::os::unix::fs::symlink(&file, &soft).is_ok();
+        #[cfg(windows)]
+        let symlinks = std::os::windows::fs::symlink_file(&file, &soft).is_ok();
+        let found = Self { hard_links: std::fs::hard_link(&file, &hard).is_ok(), symlinks, one_case: name("A").exists() };
+        for path in [soft, hard, file] {
+            let _ = std::fs::remove_file(path);
+        }
+        found
+    }
+}
+
+/// `report.pdf` as `report (2).pdf`.
+fn numbered(path: &Path, n: u32) -> PathBuf {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let end = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    path.with_file_name(format!("{stem} ({n}){end}"))
 }
 
 // "He restoreth my soul: he leadeth me in the paths of righteousness for his name's sake." Psalm 23:3 (KJV)
@@ -1018,6 +1143,7 @@ fn restore_inner(
                         bytes,
                     })
                 }
+                Err(e @ Error::NotEnoughSpace { .. }) => return Err(e),
                 Err(e) => sink.emit(Event::Warning {
                     message: format!("fast-restore copy could not be used ({e}); downloading instead"),
                 }),

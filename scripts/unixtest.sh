@@ -221,5 +221,18 @@ $G -q plan share papers --add smb://100.79.0.1/Backups --add smb://u@192.168.0.2
 check 'a share can have several addresses, the home network first' '[ "$($G -q --json plan share papers | j "d[\"addresses\"][0]")" = smb://u@192.168.0.2/Backups ] && [ "$($G -q --json plan share papers | j "len(d[\"addresses\"])")" = 2 ]'
 check 'a wrong address is refused' '! $G -q plan share papers --add nonsense >/dev/null 2>&1'
 $G -q plan share papers --remove smb://192.168.0.2/backups >/dev/null; check 'an address can be forgotten' '[ "$($G -q --json plan share papers | j "len(d[\"addresses\"])")" = 1 ]'
+# Drives that cannot do what the computer's own disk can (macOS can make them without asking for a password).
+if [ "$(uname)" = Darwin ]; then
+  disk() { mkdir -p $T/$1; hdiutil create -quiet -size $2 -fs "$3" -volname GBT$1 $T/$1.dmg && hdiutil attach -quiet -nobrowse -mountpoint $T/$1 $T/$1.dmg; }
+  disk exfat 60m ExFAT; disk small 12m APFS; disk cased 30m 'Case-sensitive APFS'
+  mkdir $T/odd; echo hello > $T/odd/a.txt; ln $T/odd/a.txt $T/odd/b.txt; ln -s a.txt $T/odd/link; echo UPPER > $T/cased/Name.txt; echo lower > $T/cased/name.txt
+  $G plan add odd -s $T/odd --to $T/oddrepo >/dev/null; $G -q backup odd >/dev/null; $G -q restore odd --to $T/exfat/out >/dev/null 2>&1
+  check 'hard-linked files are restored to a drive without hard links' '[ $? = 0 ] && [ "$(cat $T/exfat/out/a.txt $T/exfat/out/b.txt)" = "hello
+hello" ]'
+  $G plan add cased -s $T/cased --to $T/casedrepo >/dev/null; $G -q backup cased >/dev/null; $G -q restore cased --to $T/uncased >/dev/null 2>&1
+  check 'files that differ only in capital letters are both restored' '[ "$(cat $T/uncased/*ame*.txt | sort | tr -d "\n")" = UPPERlower ] || [ "$(cat $T/uncased/*ame*.txt | sort | tr -d "\n")" = lowerUPPER ]'
+  $G -q --json restore papers --to $T/small/out > $T/full.json 2>/dev/null; check 'a restore that does not fit says so' '[ $? = 1 ] && grep -q "not enough free space" $T/full.json'
+  for d in exfat small cased; do hdiutil detach -quiet -force $T/$d; done
+fi
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi
