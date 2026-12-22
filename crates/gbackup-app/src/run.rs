@@ -36,7 +36,9 @@ pub(crate) struct Run {
 impl Run {
     pub(crate) fn fraction(&self) -> Option<f32> {
         match self.total {
-            Some(t) if t > 0 => Some((self.done as f32 / t as f32).clamp(0.0, 1.0)),
+            // `done` counts what has been read. The last of it may still be on its
+            // way, so 100% is not said before the job is over.
+            Some(t) if t > 0 => Some((self.done as f32 / t as f32).clamp(0.0, if self.outcome.is_some() { 1.0 } else { 0.99 })),
             _ => None,
         }
     }
@@ -169,7 +171,7 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     (true, Some(total)) => {
                         let left = if gbackup_core::control::paused() {
                             "Paused".to_string()
-                        } else if run.speed > 1.0 && total > run.done {
+                        } else if run.speed > 1.0 && (run.done as f64) < total as f64 * 0.995 {
                             format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
                         } else {
                             "working it out".into()
