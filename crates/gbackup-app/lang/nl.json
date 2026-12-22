@@ -526,5 +526,7 @@
 "Check the backup by itself": "De back-up vanzelf controleren",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Eén keer per week, na een back-up, kijkt GBackup of alles er is en leest een deel terug. De knop Controleren leest alles, wat uren kan duren.",
 "Checking the backup": "De back-up wordt gecontroleerd",
-"The backup has a problem": "De back-up heeft een probleem"
+"The backup has a problem": "De back-up heeft een probleem",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Een deel van wat op de bestemming staat is beschadigd of ontbreekt. Bewaar de bestanden op deze computer en druk op Controleren om de hele back-up te controleren.",
+"last try failed": "laatste poging mislukt"
 }

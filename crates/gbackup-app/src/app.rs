@@ -188,13 +188,19 @@ pub(crate) fn new_plan_form(first_run: bool) -> NewPlan {
 }
 
 pub(crate) fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
-    let s = config.state(&plan.name);
+    health_of(&config.state(&plan.name), chrono::Utc::now().timestamp(), || access_missing(plan))
+}
+
+fn health_of(s: &gbackup_core::config::PlanState, now: i64, locked: impl Fn() -> bool) -> (&'static str, Color32) {
+    if s.check_problem.is_some() {
+        return ("The backup has a problem", BAD);
+    }
     match (&s.last_error, s.last_success_unix) {
         (Some(_), _) => ("Needs attention", BAD),
         (None, None) => ("Not backed up yet", WARN),
-        (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => ("Backup is getting old", WARN),
-        // A few locked system files are no reason for alarm; the page still names them.
-        (None, Some(_)) if s.last_unreadable * 100 > s.last_files.unwrap_or(0) || access_missing(plan) => ("Backed up, some items skipped", WARN),
+        (None, Some(t)) if now - t > 3 * 86_400 => ("Backup is getting old", WARN),
+        // Known system files are no cause for alarm, whatever their number. Anything else is, if only one.
+        (None, Some(_)) if s.own_files_skipped() || locked() => ("Backed up, some items skipped", WARN),
         _ => ("Protected", GOOD),
     }
 }
@@ -554,5 +560,28 @@ impl App {
         self.watch_access(ctx);
         self.watch_schedule(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
+    }
+}
+
+#[cfg(test)]
+mod health_tests {
+    use super::*;
+    use gbackup_core::config::PlanState;
+
+    #[test]
+    fn green_never_hides_a_skipped_file_of_the_persons_own() {
+        let good = PlanState { last_success_unix: Some(1000), last_files: Some(1_000_000), last_unreadable_own: Some(0), ..Default::default() };
+        let colour = |s: &PlanState, locked: bool| health_of(s, 2000, || locked).1;
+        assert_eq!(colour(&good, false), GOOD);
+        // System files alone, however many.
+        assert_eq!(colour(&PlanState { last_unreadable: 5000, ..good.clone() }, false), GOOD);
+        // One file of their own among a million.
+        assert_eq!(colour(&PlanState { last_unreadable: 1, last_unreadable_own: Some(1), ..good.clone() }, false), WARN);
+        // From before it was counted: not known, so not green.
+        assert_eq!(colour(&PlanState { last_unreadable: 1, last_unreadable_own: None, ..good.clone() }, false), WARN);
+        // Photos, Mail and Messages without access.
+        assert_eq!(colour(&good, true), WARN);
+        assert_eq!(colour(&PlanState { check_problem: Some("x".into()), ..good.clone() }, false), BAD);
+        assert_eq!(colour(&PlanState { last_error: Some("x".into()), ..good }, false), BAD);
     }
 }

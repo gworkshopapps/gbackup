@@ -526,5 +526,7 @@
 "Check the backup by itself": "백업을 자동으로 확인",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "일주일에 한 번, 백업 후에 GBackup이 모두 있는지 보고 일부를 다시 읽어요. 검증 버튼은 전체를 읽으며 몇 시간이 걸릴 수 있어요.",
 "Checking the backup": "백업을 확인하는 중",
-"The backup has a problem": "백업에 문제가 있어요"
+"The backup has a problem": "백업에 문제가 있어요",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "저장 위치에 있는 데이터의 일부가 손상되었거나 없어요. 이 컴퓨터의 파일을 그대로 두고 검증을 눌러 전체 백업을 확인하세요.",
+"last try failed": "지난번 시도 실패"
 }

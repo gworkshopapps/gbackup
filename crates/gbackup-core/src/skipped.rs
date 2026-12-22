@@ -38,6 +38,14 @@ impl Collector {
         }
     }
 
+    /// How many of `unreadable` are not known to be the system's own files.
+    /// Counted down from the engine's number, so one without a path counts too.
+    pub fn own(&self, unreadable: u64) -> u64 {
+        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_default();
+        let system = self.paths.lock().map_or(0, |p| p.iter().filter(|p| is_system(p, &home)).count() as u64);
+        unreadable.saturating_sub(system)
+    }
+
     pub fn save(&self, config: &Config, plan: &str) {
         let Ok(paths) = self.paths.lock() else { return };
         let file = file(config, plan);
@@ -91,6 +99,36 @@ fn from_log(text: &str, plan: &str) -> Vec<String> {
         }
     }
     last.into_iter().collect()
+}
+
+/// Files the system keeps for itself inside a home folder and makes anew: locked
+/// for every program, and of no use in a backup. Each one is named here; a
+/// whole family ("everything of Apple's") would take Notes and Reminders with it.
+const SYSTEM: &[&str] = if cfg!(target_os = "macos") {
+    &[
+        "Library/Group Containers/group.com.apple.CoreSpeech",
+        "Library/Group Containers/group.com.apple.secure-control-center-preferences",
+        "Library/Application Support/com.apple.TCC",
+        "Library/Metadata/CoreSpotlight",
+        "Library/Biome",
+        "Library/Daemon Containers",
+        "Library/Caches",
+    ]
+} else if cfg!(windows) {
+    &["NTUSER.DAT", "ntuser.dat.LOG1", "ntuser.dat.LOG2", "AppData/Local/Microsoft/Windows/UsrClass.dat", "AppData/Local/Microsoft/Windows/UsrClass.dat.LOG1", "AppData/Local/Microsoft/Windows/UsrClass.dat.LOG2", "AppData/Local/Microsoft/WindowsApps"]
+} else {
+    &[".gvfs", ".cache/doc", ".dbus"]
+};
+
+/// Whether `path` is one of the known system files, by its place in `home` alone.
+pub fn is_system(path: &str, home: &Path) -> bool {
+    // Windows' long form of a path (\\?\C:\...) is the same place.
+    let path = Path::new(path.trim_start_matches(r"\\?\"));
+    let Ok(inside) = path.strip_prefix(home) else { return false };
+    if home.as_os_str().is_empty() {
+        return false;
+    }
+    SYSTEM.iter().any(|s| inside.starts_with(s)) || cfg!(target_os = "macos") && inside.starts_with("Library/Containers") && inside.file_name().is_some_and(|n| n == ".com.apple.containermanagerd.metadata.plist")
 }
 
 /// What something that was skipped belongs to.
@@ -198,5 +236,45 @@ mod skipped_tests {
         assert_eq!(found, vec![(Kind::Photos, 1), (Kind::Mail, 2), (Kind::OtherApps, 1), (Kind::Files, 2)]);
         assert!(was_locked_out(&paths, home));
         assert!(!was_locked_out(&paths[3..], home));
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod system_tests {
+    use super::*;
+
+    #[test]
+    fn only_named_system_files_are_no_cause_for_alarm() {
+        let home = Path::new("/Users/sam");
+        for path in ["Library/Group Containers/group.com.apple.CoreSpeech/Caches/x.bnnsir", "Library/Group Containers/group.com.apple.secure-control-center-preferences/Library/Preferences/a.plist", "Library/Containers/com.foo/.com.apple.containermanagerd.metadata.plist"] {
+            assert!(is_system(&format!("/Users/sam/{path}"), home), "{path}");
+        }
+        for path in [
+            "Documents/letter.docx",
+            "old/NoMachine.app/Contents/etc/keys/node.localhost.id_rsa",
+            "Pictures/Photos Library.photoslibrary",
+            "Library/Mail",
+            "Library/Messages/chat.db",
+            "Library/Group Containers/group.com.apple.notes/NoteStore.sqlite",
+            "Library/Group Containers/group.com.apple.reminders",
+            "Library/Containers/com.apple.mail/Data",
+            "Library/Group Containers/group.com.apple.CoreSpeechX/a",
+            "Documents/Library/Biome/a",
+        ] {
+            assert!(!is_system(&format!("/Users/sam/{path}"), home), "{path}");
+        }
+        assert!(!is_system("/Users/other/Library/Biome/a", home) && !is_system("/etc/x", home) && !is_system("/Library/Biome", Path::new("")));
+    }
+
+    #[test]
+    fn what_cannot_be_named_counts_as_the_persons_own() {
+        let home = std::env::var("HOME").unwrap();
+        let c = Collector::new(Arc::new(crate::NullSink));
+        for p in ["Library/Biome/a", "Library/Biome/b", "Documents/a"] {
+            c.emit(Event::Warning { message: format!("archival {home}/{p}: Error: no") });
+        }
+        assert_eq!(c.own(3), 1);
+        assert_eq!(c.own(5), 3, "two more without a path");
+        assert_eq!(c.own(1), 0);
     }
 }

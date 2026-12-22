@@ -35,7 +35,19 @@ fn restore_falls_back_and_deleting_spares_other_backups() {
     bytes[10] ^= 1;
     std::fs::write(&pack, bytes).unwrap();
     assert!(!engine::quick_check(&config, &two, Arc::new(NullSink)).unwrap().ok, "damage goes unnoticed");
+    assert!(config.state("two").check_problem.is_some(), "and it is remembered");
     std::fs::write(&pack, sound).unwrap();
+    assert!(engine::quick_check(&config, &two, Arc::new(NullSink)).unwrap().ok);
+    assert!(config.state("two").check_problem.is_some(), "a part read back does not clear it");
+    assert!(engine::check(&config, &two, true, Arc::new(NullSink)).unwrap().ok);
+    assert!(config.state("two").check_problem.is_none(), "reading everything does");
+    // One that cannot be made is no problem of the backup, but it is said.
+    std::fs::rename(&dest, root.join("gone")).unwrap();
+    assert!(engine::quick_check(&config, &two, Arc::new(NullSink)).is_err());
+    assert!(config.state("two").last_check_error.is_some() && config.state("two").check_problem.is_none());
+    std::fs::rename(root.join("gone"), &dest).unwrap();
+    assert!(engine::quick_check(&config, &two, Arc::new(NullSink)).unwrap().ok);
+    assert!(config.state("two").last_check_error.is_none());
 
     // Every piece of the fast copy is damaged: the destination is used.
     for pack in std::fs::read_dir(fast.join("data")).unwrap().flatten().flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()) {

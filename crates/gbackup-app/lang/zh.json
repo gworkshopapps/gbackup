@@ -526,5 +526,7 @@
 "Check the backup by itself": "自动检查备份",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "每周一次，在备份之后，GBackup 会查看所有内容是否都在，并读回其中一部分。“验证”按钮会读回全部内容，可能需要数小时。",
 "Checking the backup": "正在检查备份",
-"The backup has a problem": "备份有问题"
+"The backup has a problem": "备份有问题",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "目标位置保存的部分数据已损坏或丢失。请保留这台电脑上的文件，并点按“验证”检查整个备份。",
+"last try failed": "上次尝试失败"
 }

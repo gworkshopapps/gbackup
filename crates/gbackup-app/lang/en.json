@@ -526,5 +526,7 @@
 "Check the backup by itself": "Check the backup by itself",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.",
 "Checking the backup": "Checking the backup",
-"The backup has a problem": "The backup has a problem"
+"The backup has a problem": "The backup has a problem",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.",
+"last try failed": "last try failed"
 }

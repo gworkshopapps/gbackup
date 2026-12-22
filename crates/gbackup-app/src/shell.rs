@@ -65,7 +65,7 @@ impl eframe::App for App {
             }
             // A weekly check that went well says so in the page's own words.
             if let Ok(mut r) = self.run.lock() {
-                if r.as_ref().is_some_and(|r| r.kind == CHECKING && matches!(&r.outcome, Some(Ok(_)))) {
+                if r.as_ref().is_some_and(|r| r.kind == CHECKING && matches!(&r.outcome, Some(o) if o.as_ref().err().is_none_or(|e| e == STOPPED))) {
                     *r = None;
                 }
             }

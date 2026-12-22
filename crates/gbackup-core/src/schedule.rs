@@ -250,7 +250,9 @@ pub fn check_due(config: &Config, plan: &Plan, now: i64) -> bool {
         && state.last_success_unix.is_some()
         && state.last_error.is_none()
         && !state.in_progress
+        && state.check_problem.is_none()
         && state.last_check_unix.max(state.last_verified_unix).is_none_or(|t| now - t > 7 * 86_400)
+        && on_battery_percent().is_none()
         && hold_reason(config, plan).is_none()
 }
 
@@ -270,18 +272,24 @@ mod tests {
         let mut config = Config::load_from(&dir).unwrap();
         let mut plan: Plan = toml::from_str(&format!("name = \"a\"\nsources = []\ndestination = {:?}", dir.display().to_string())).unwrap();
         plan.schedule = Schedule::Every { hours: 6 };
+        // A destination that is there holds a backup.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config"), b"x").unwrap();
         let mut due = |change: &dyn Fn(&mut PlanState), config: &Config| {
             let mut state = PlanState { last_success_unix: Some(now - 60), ..Default::default() };
             change(&mut state);
             config.save_state("a", &state).unwrap();
             check_due(config, &plan, now)
         };
-        assert!(due(&|_| (), &config));
-        assert!(due(&|s| s.last_check_unix = Some(now - 8 * 86_400), &config));
+        // On a laptop that is not plugged in, nothing is due at all.
+        let plugged = on_battery_percent().is_none();
+        assert_eq!(due(&|_| (), &config), plugged);
+        assert_eq!(due(&|s| s.last_check_unix = Some(now - 8 * 86_400), &config), plugged);
         assert!(!due(&|s| s.last_check_unix = Some(now - 86_400), &config));
         assert!(!due(&|s| s.last_verified_unix = Some(now - 86_400), &config), "a full verify counts too");
         assert!(!due(&|s| s.last_error = Some("x".into()), &config));
         assert!(!due(&|s| s.last_success_unix = None, &config));
+        assert!(!due(&|s| s.check_problem = Some("x".into()), &config), "a known problem is for the person now");
         config.settings.auto_check = false;
         assert!(!due(&|_| (), &config));
         let _ = std::fs::remove_dir_all(&dir);

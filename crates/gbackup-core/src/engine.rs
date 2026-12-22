@@ -831,6 +831,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         sink.emit(Event::Warning { message: format!("{} files or folders could not be read and are not in this backup", destination.unreadable) });
     }
     state.last_unreadable = destination.unreadable;
+    state.last_unreadable_own = Some(skipped.own(destination.unreadable));
     skipped.save(config, &plan.name);
     state.last_success_unix = Some(now_unix());
     state.last_error = None;
@@ -1275,7 +1276,14 @@ pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventS
 
 /// The check GBackup makes by itself: is everything there, and is a part of it, read back, intact?
 pub fn quick_check(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
-    check_as(config, plan, Reading::Part, sink)
+    let result = check_as(config, plan, Reading::Part, sink);
+    // One that was stopped is no failure; it is made another time.
+    if let (Err(e), false) = (&result, crate::control::stopping()) {
+        let mut state = config.state(&plan.name);
+        state.last_check_error = Some(e.to_string());
+        let _ = config.save_state(&plan.name, &state);
+    }
+    result
 }
 
 fn check_as(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
@@ -1324,14 +1332,21 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
         None => Vec::new(),
     };
     let ok = destination_problems.is_empty() && fast_restore_problems.is_empty();
+    let mut state = config.state(&plan.name);
+    state.last_check_error = None;
     if ok {
-        let mut state = config.state(&plan.name);
         match read {
             Reading::Part => state.last_check_unix = Some(now_unix()),
             _ => state.last_verified_unix = Some(now_unix()),
         }
-        config.save_state(&plan.name, &state)?;
+        // Only reading everything again clears what an earlier look had found.
+        if read == Reading::All {
+            state.check_problem = None;
+        }
+    } else {
+        state.check_problem = Some([destination_problems.clone(), fast_restore_problems.clone()].concat().join("; "));
     }
+    config.save_state(&plan.name, &state)?;
     Ok(CheckReport { ok, destination_problems, fast_restore_problems, warnings, read_data: read == Reading::All })
 }
 

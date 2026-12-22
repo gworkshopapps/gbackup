@@ -94,15 +94,24 @@ impl App {
             Some(r) => (r.outcome.is_none(), r.outcome.clone().and_then(|o| o.ok())),
             None => (false, None),
         });
-        if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some()) {
-            safe_card(ui, &state, news.as_deref());
+        if let Some(problem) = &state.check_problem {
+            card(ui, |ui| {
+                ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
+                ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup."));
+                ui.label(RichText::new(problem.chars().take(300).collect::<String>()).color(DIM).small());
+            });
+            ui.add_space(6.0);
+        } else if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some()) {
+            if safe_card(ui, &state, news.as_deref()) {
+                self.open_skipped(&plan);
+            }
             ui.add_space(6.0);
         }
 
         // Live progress / last result.
         if let Ok(guard) = self.run.lock() {
             // (A backup that went well is told by the card above.)
-            if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name && news.is_none()) {
+            if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name && news.is_none() && !(state.check_problem.is_some() && r.kind == CHECKING && r.outcome.is_some())) {
                 card(ui, |ui| match &run.outcome {
                     None => running_ui(ui, run),
                     Some(Ok(msg)) => {
@@ -180,7 +189,9 @@ impl App {
                             Some(t) => (human::ago(Some(t)), if state.last_verified_unix == checked { "every byte" } else { "by itself" }),
                             None => (tr("soon"), "by itself"),
                         };
-                        cell(&mut cols[3], "Backup checked", &when, how, None);
+                        // One that could not be made says so.
+                        let missed = by_itself && state.last_check_error.is_some();
+                        cell(&mut cols[3], "Backup checked", &when, if missed { "last try failed" } else { how }, missed.then_some(WARN));
                     }
                     if skipped {
                         let last = cols.len() - 1;
@@ -525,7 +536,9 @@ impl App {
 
 /// What a person wants to know first: it worked, and this much is safe.
 /// `news` is the outcome of the backup that has just finished.
-fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: Option<&str>) {
+/// True when the person wants to see what was skipped.
+fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: Option<&str>) -> bool {
+    let mut see = false;
     egui::Frame::new().fill(GOOD.gamma_multiply(0.10)).stroke(egui::Stroke::new(1.0, GOOD.gamma_multiply(0.5))).corner_radius(12).inner_margin(16).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -546,10 +559,17 @@ fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: O
                     }
                     _ => {}
                 }
+                if state.last_unreadable > 0 {
+                    // Always said; in yellow when something of the person's own is among them.
+                    let colour = if state.own_files_skipped() { WARN } else { DIM };
+                    let words = format!("{}  {} {}", tf("{} items skipped", &[&grouped(state.last_unreadable)]), tr("See why"), icon::CARET_RIGHT);
+                    see = ui.add(egui::Label::new(RichText::new(words).color(colour)).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+                }
                 if let Some(t) = state.last_check_unix.max(state.last_verified_unix) {
                     ui.label(RichText::new(tf("Checked {}: everything is there.", &[&tr(human::ago(Some(t)))])).color(DIM));
                 }
             });
         });
     });
+    see
 }

@@ -526,5 +526,7 @@
 "Check the backup by itself": "Tự động kiểm tra bản sao lưu",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Mỗi tuần một lần, sau khi sao lưu, GBackup xem mọi thứ có đủ không và đọc lại một phần. Nút Xác minh đọc lại tất cả, có thể mất hàng giờ.",
 "Checking the backup": "Đang kiểm tra bản sao lưu",
-"The backup has a problem": "Bản sao lưu có vấn đề"
+"The backup has a problem": "Bản sao lưu có vấn đề",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Một phần dữ liệu lưu ở nơi đích bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này và nhấn Xác minh để kiểm tra toàn bộ bản sao lưu.",
+"last try failed": "lần thử trước thất bại"
 }

@@ -526,5 +526,7 @@
 "Check the backup by itself": "Yedeği kendiliğinden denetle",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "GBackup haftada bir, bir yedeklemeden sonra her şeyin yerinde olup olmadığına bakar ve bir kısmını geri okur. Doğrula düğmesi tamamını okur; bu saatler sürebilir.",
 "Checking the backup": "Yedek denetleniyor",
-"The backup has a problem": "Yedekte bir sorun var"
+"The backup has a problem": "Yedekte bir sorun var",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Hedefte saklananların bir kısmı bozuk ya da eksik. Dosyaları bu bilgisayarda tutun ve tüm yedeği denetlemek için Doğrula'ya basın.",
+"last try failed": "son deneme başarısız"
 }

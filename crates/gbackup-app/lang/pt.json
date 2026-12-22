@@ -526,5 +526,7 @@
 "Check the backup by itself": "Verificar o backup automaticamente",
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Uma vez por semana, depois de um backup, o GBackup vê se está tudo lá e lê uma parte de volta. O botão Verificar lê tudo, o que pode levar horas.",
 "Checking the backup": "Verificando o backup",
-"The backup has a problem": "O backup tem um problema"
+"The backup has a problem": "O backup tem um problema",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Parte do que está guardado no destino está danificada ou faltando. Mantenha os arquivos neste computador e clique em Verificar para conferir todo o backup.",
+"last try failed": "última tentativa falhou"
 }

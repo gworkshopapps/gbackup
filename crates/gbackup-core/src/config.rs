@@ -206,6 +206,12 @@ pub struct PlanState {
     /// When GBackup last checked the backup by itself: all there, and a part read back.
     #[serde(default)]
     pub last_check_unix: Option<i64>,
+    /// The last weekly check could not be made, and why.
+    #[serde(default)]
+    pub last_check_error: Option<String>,
+    /// A check found stored data damaged or missing. Stays until everything has been read back and is intact.
+    #[serde(default)]
+    pub check_problem: Option<String>,
     /// When old points in time were last cleaned up and space reclaimed.
     #[serde(default)]
     pub last_cleanup_unix: Option<i64>,
@@ -221,6 +227,10 @@ pub struct PlanState {
     /// Files and folders the last backup could not read, and so does not hold.
     #[serde(default)]
     pub last_unreadable: u64,
+    /// How many of those are not on the list of known system files (see
+    /// `skipped::is_system`). None: a backup from before this was counted.
+    #[serde(default)]
+    pub last_unreadable_own: Option<u64>,
     /// The last run stopped because the destination went away (left the
     /// network, drive unplugged). It carries on as soon as it is back.
     #[serde(default)]
@@ -229,6 +239,14 @@ pub struct PlanState {
     /// restarts too, until they start it again themselves.
     #[serde(default)]
     pub stopped_by_person: bool,
+}
+
+impl PlanState {
+    /// Something of the person's own may be missing from the last backup. Only
+    /// what is known to be the system's is left out; what is not known counts.
+    pub fn own_files_skipped(&self) -> bool {
+        self.last_unreadable_own.unwrap_or(self.last_unreadable) > 0
+    }
 }
 
 /// App-wide preferences.

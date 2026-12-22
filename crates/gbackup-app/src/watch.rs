@@ -23,6 +23,8 @@ pub(crate) struct Found {
     pub(crate) auto: BTreeMap<String, Auto>,
     /// The first plan that is due and that nobody else is working on.
     pub(crate) due: Option<String>,
+    /// Running on battery.
+    pub(crate) unplugged: bool,
     /// The first plan whose weekly check is due.
     pub(crate) check: Option<String>,
     /// Free space on the destination of the backup running now: (plan, bytes).
@@ -50,7 +52,7 @@ pub(crate) fn look(running: Option<String>) -> Option<Found> {
     }
     let now = chrono::Utc::now().timestamp();
     let free = running.and_then(|name| config.plan(&name).ok().and_then(engine::destination_free).map(|f| (name, f)));
-    let mut found = Found { auto: BTreeMap::new(), due: None, check: None, free };
+    let mut found = Found { auto: BTreeMap::new(), due: None, unplugged: schedule::on_battery_percent().is_some(), check: None, free };
     for plan in &config.plans {
         let status = schedule::auto_status(&config, plan, now);
         // Due, and nobody else (another window, the command line) is on it
@@ -94,6 +96,12 @@ impl App {
         }
         if let (Some(plan), false) = (found.due.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
             self.request_backup(ctx, plan, true);
+        }
+        // The weekly check is for when there is power to spare.
+        let checking = self.run.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| r.kind == CHECKING && r.outcome.is_none()));
+        if checking && found.unplugged {
+            gbackup_core::control::stop();
+            self.check_tried.clear();
         }
         if let (Some(plan), false) = (found.check.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
             if self.check_tried.get(&plan.name).is_none_or(|t| t.elapsed().as_secs() > 6 * 3600) {
