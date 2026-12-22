@@ -510,5 +510,11 @@
 "Keep it on": "Aan laten",
 "Turn it off": "Uitzetten",
 "Check every day that backups still happen": "Elke dag controleren of er nog back-ups worden gemaakt",
-"This update fixes something important. Please install it soon.": "Deze update verhelpt iets belangrijks. Installeer hem snel."
+"This update fixes something important. Please install it soon.": "Deze update verhelpt iets belangrijks. Installeer hem snel.",
+"Sending the last files": "De laatste bestanden worden verzonden",
+"Finishing up": "Afronden",
+"sending speed": "verzendsnelheid",
+"All files read": "Alle bestanden gelezen",
+"Sending the last files: {} to go": "De laatste bestanden worden verzonden: nog {}",
+"reading speed": "leessnelheid"
 }

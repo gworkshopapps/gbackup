@@ -510,5 +510,11 @@
 "Keep it on": "Giữ bật",
 "Turn it off": "Tắt",
 "Check every day that backups still happen": "Kiểm tra mỗi ngày xem việc sao lưu có còn diễn ra không",
-"This update fixes something important. Please install it soon.": "Bản cập nhật này sửa một lỗi quan trọng. Vui lòng sớm cài đặt."
+"This update fixes something important. Please install it soon.": "Bản cập nhật này sửa một lỗi quan trọng. Vui lòng sớm cài đặt.",
+"Sending the last files": "Đang gửi những tệp cuối cùng",
+"Finishing up": "Đang hoàn tất",
+"sending speed": "tốc độ gửi",
+"All files read": "Đã đọc tất cả tệp",
+"Sending the last files: {} to go": "Đang gửi những tệp cuối cùng: còn {}",
+"reading speed": "tốc độ đọc"
 }

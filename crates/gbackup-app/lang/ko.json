@@ -510,5 +510,11 @@
 "Keep it on": "켜 두기",
 "Turn it off": "끄기",
 "Check every day that backups still happen": "백업이 계속되는지 매일 확인",
-"This update fixes something important. Please install it soon.": "이 업데이트는 중요한 문제를 해결해요. 빨리 설치해 주세요."
+"This update fixes something important. Please install it soon.": "이 업데이트는 중요한 문제를 해결해요. 빨리 설치해 주세요.",
+"Sending the last files": "마지막 파일을 보내는 중",
+"Finishing up": "마무리하는 중",
+"sending speed": "보내는 속도",
+"All files read": "모든 파일을 읽었어요",
+"Sending the last files: {} to go": "마지막 파일을 보내는 중: {} 남음",
+"reading speed": "읽는 속도"
 }

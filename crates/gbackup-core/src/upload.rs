@@ -103,6 +103,11 @@ fn place(folder: &Path, tpe: FileType, id: &Id) -> PathBuf {
 /// On a slow line (`slow`) each piece is made safe before the next one goes
 /// out and `arrived` is told, so the count moves within a file. On a fast one
 /// that waiting would only cost time.
+/// Tests set `GBACKUP_SLOW_KBS` to see a destination that takes this many kB a second.
+fn crawl() -> Option<f64> {
+    std::env::var("GBACKUP_SLOW_KBS").ok()?.parse().ok().filter(|kb| *kb > 0.0)
+}
+
 /// Made safe on the disk. Some shares (Samba without Apple's extensions)
 /// refuse the full flush a Mac asks for; closing the file then sends it.
 fn settle(file: &std::fs::File) -> std::io::Result<()> {
@@ -129,6 +134,9 @@ fn write_file(folder: &Path, tpe: FileType, id: &Id, content: BytesList, slow: b
             file.write_all(piece)?;
             if slow {
                 settle(file)?;
+                if let Some(kb) = crawl() {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(piece.len() as f64 / 1000.0 / kb));
+                }
                 arrived(piece.len() as u64);
             }
             Ok(())
@@ -194,7 +202,7 @@ impl WriteBackend for Counted {
         let started = Instant::now();
         let mut part = 0;
         let result = match &self.folder {
-            Some(folder) => write_file(folder, tpe, id, content, SLOW.load(Ordering::Relaxed), &mut |n| {
+            Some(folder) => write_file(folder, tpe, id, content, SLOW.load(Ordering::Relaxed) || crawl().is_some(), &mut |n| {
                 part += n;
                 moved(n);
             })

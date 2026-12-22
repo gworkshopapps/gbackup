@@ -49,7 +49,8 @@ impl App {
             Some(Auto::Waiting { next_unix }) => {
                 ui.label(RichText::new(tr(format!("Next automatic backup: {}", date_text(*next_unix)))).color(DIM));
             }
-            Some(Auto::Due) => {
+            // Once it runs, the page shows that itself.
+            Some(Auto::Due) if self.running_plan().as_deref() != Some(plan.name.as_str()) => {
                 ui.label(RichText::new(tr("Automatic backup is starting.")).color(DIM));
             }
             _ => {}

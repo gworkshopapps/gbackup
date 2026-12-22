@@ -510,5 +510,11 @@
 "Keep it on": "オンのままにする",
 "Turn it off": "オフにする",
 "Check every day that backups still happen": "バックアップが続いているか毎日確認する",
-"This update fixes something important. Please install it soon.": "このアップデートは重要な問題を修正します。早めにインストールしてください。"
+"This update fixes something important. Please install it soon.": "このアップデートは重要な問題を修正します。早めにインストールしてください。",
+"Sending the last files": "最後のファイルを送信中",
+"Finishing up": "仕上げ中",
+"sending speed": "送信速度",
+"All files read": "すべてのファイルを読み取りました",
+"Sending the last files: {} to go": "最後のファイルを送信中: 残り {}",
+"reading speed": "読み取り速度"
 }

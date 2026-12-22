@@ -510,5 +510,11 @@
 "Keep it on": "Zostaw włączone",
 "Turn it off": "Wyłącz",
 "Check every day that backups still happen": "Codziennie sprawdzaj, czy kopie nadal powstają",
-"This update fixes something important. Please install it soon.": "Ta aktualizacja naprawia coś ważnego. Zainstaluj ją wkrótce."
+"This update fixes something important. Please install it soon.": "Ta aktualizacja naprawia coś ważnego. Zainstaluj ją wkrótce.",
+"Sending the last files": "Wysyłanie ostatnich plików",
+"Finishing up": "Kończenie",
+"sending speed": "prędkość wysyłania",
+"All files read": "Wszystkie pliki odczytane",
+"Sending the last files: {} to go": "Wysyłanie ostatnich plików: zostało {}",
+"reading speed": "prędkość odczytu"
 }

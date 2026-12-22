@@ -510,5 +510,11 @@
 "Keep it on": "Açık kalsın",
 "Turn it off": "Kapat",
 "Check every day that backups still happen": "Yedeklemenin sürdüğünü her gün denetle",
-"This update fixes something important. Please install it soon.": "Bu güncelleme önemli bir sorunu gideriyor. Lütfen yakında yükleyin."
+"This update fixes something important. Please install it soon.": "Bu güncelleme önemli bir sorunu gideriyor. Lütfen yakında yükleyin.",
+"Sending the last files": "Son dosyalar gönderiliyor",
+"Finishing up": "Tamamlanıyor",
+"sending speed": "gönderme hızı",
+"All files read": "Tüm dosyalar okundu",
+"Sending the last files: {} to go": "Son dosyalar gönderiliyor: {} kaldı",
+"reading speed": "okuma hızı"
 }

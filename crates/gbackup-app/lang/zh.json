@@ -510,5 +510,11 @@
 "Keep it on": "保持开启",
 "Turn it off": "关闭它",
 "Check every day that backups still happen": "每天检查备份是否仍在进行",
-"This update fixes something important. Please install it soon.": "此更新修复了重要问题，请尽快安装。"
+"This update fixes something important. Please install it soon.": "此更新修复了重要问题，请尽快安装。",
+"Sending the last files": "正在发送最后的文件",
+"Finishing up": "正在完成",
+"sending speed": "发送速度",
+"All files read": "所有文件已读取",
+"Sending the last files: {} to go": "正在发送最后的文件：还剩 {}",
+"reading speed": "读取速度"
 }

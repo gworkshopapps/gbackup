@@ -510,5 +510,11 @@
 "Keep it on": "Keep it on",
 "Turn it off": "Turn it off",
 "Check every day that backups still happen": "Check every day that backups still happen",
-"This update fixes something important. Please install it soon.": "This update fixes something important. Please install it soon."
+"This update fixes something important. Please install it soon.": "This update fixes something important. Please install it soon.",
+"Sending the last files": "Sending the last files",
+"Finishing up": "Finishing up",
+"sending speed": "sending speed",
+"All files read": "All files read",
+"Sending the last files: {} to go": "Sending the last files: {} to go",
+"reading speed": "reading speed"
 }

@@ -42,6 +42,40 @@ impl Run {
             _ => None,
         }
     }
+
+    /// Everything, or as good as, has been read. What is left is sending it.
+    fn ending(&self) -> bool {
+        self.bytes && self.outcome.is_none() && self.total.is_some_and(|t| t > 0 && self.done as f64 >= t as f64 * 0.995)
+    }
+}
+
+/// Seconds left at the end of a backup: reading the rest, and sending what is
+/// on its way. None while the speed of either is not known.
+fn time_to_end(unread: u64, reading: f64, going: u64, sending: f64) -> Option<u64> {
+    let secs = |bytes: u64, speed: f64| if bytes == 0 { Some(0.0) } else { (speed > 1.0).then(|| bytes as f64 / speed) };
+    Some((secs(unread, reading)? + secs(going, sending)?).ceil() as u64)
+}
+
+/// Bytes a second that reach the destination, over the last 20 seconds.
+fn sending_speed(ctx: &egui::Context, arrived: u64) -> f64 {
+    let now = ctx.input(|i| i.time);
+    ctx.data_mut(|d| {
+        let seen = d.get_temp_mut_or_default::<VecDeque<(f64, u64)>>(egui::Id::unique("sending-speed"));
+        // A new run counts from nothing again.
+        if seen.back().is_some_and(|(_, a)| *a > arrived) {
+            seen.clear();
+        }
+        if seen.back().is_none_or(|(t, _)| now - t >= 0.5) {
+            seen.push_back((now, arrived));
+        }
+        while seen.len() > 2 && now - seen[0].0 > 20.0 {
+            seen.pop_front();
+        }
+        match (seen.front(), seen.back()) {
+            (Some(a), Some(b)) if b.0 - a.0 > 1.0 => (b.1 - a.1) as f64 / (b.0 - a.0),
+            _ => 0.0,
+        }
+    })
 }
 
 pub(crate) type Shared = Arc<Mutex<Option<Run>>>;
@@ -133,6 +167,9 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
         return;
     }
     let frac = run.fraction();
+    let sending = gbackup_core::upload::now();
+    let sent_speed = sending_speed(ui.ctx(), sending.arrived);
+    let ending = run.ending();
     ui.horizontal(|ui| {
         gauge(ui, frac, 150.0);
         ui.add_space(12.0);
@@ -143,10 +180,17 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                 } else if gbackup_core::control::stopping() {
                     ui.label(RichText::new(tr("Stopping")).size(16.0).strong().color(WARN));
                 } else {
-                    ui.label(RichText::new(tr(&run.phase)).size(16.0).strong());
+                    let phase = match (ending, sending.going > 0) {
+                        (true, true) => "Sending the last files",
+                        (true, false) => "Finishing up",
+                        _ => &run.phase,
+                    };
+                    ui.label(RichText::new(tr(phase)).size(16.0).strong());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(tr(&run.step)).color(DIM).small());
+                    if !ending {
+                        ui.label(RichText::new(tr(&run.step)).color(DIM).small());
+                    }
                 });
             });
             ui.horizontal(|ui| {
@@ -154,9 +198,14 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     // Held still: no speed to show.
                     ui.label(RichText::new("0 B/s").size(30.0).strong().color(DIM));
                     ui.label(RichText::new(tr("current speed")).color(DIM));
+                } else if ending {
+                    // Reading is over: its speed would say nothing about what is left.
+                    ui.label(RichText::new(tr(format!("{}/s", human::bytes(sent_speed as u64)))).size(30.0).strong().color(ACCENT));
+                    ui.label(RichText::new(tr("sending speed")).color(DIM));
                 } else if run.bytes {
                     ui.label(RichText::new(tr(format!("{}/s", human::bytes(run.speed as u64)))).size(30.0).strong().color(ACCENT));
-                    ui.label(RichText::new(tr("current speed")).color(DIM));
+                    // A backup reads much faster than it sends, most of all what has not changed.
+                    ui.label(RichText::new(tr(if run.kind == "Backing up" { "reading speed" } else { "current speed" })).color(DIM));
                 } else {
                     // Same line height as the speed figure, so the graph below stays put.
                     ui.set_min_height(ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(30.0))));
@@ -171,7 +220,9 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     (true, Some(total)) => {
                         let left = if gbackup_core::control::paused() {
                             "Paused".to_string()
-                        } else if run.speed > 1.0 && (run.done as f64) < total as f64 * 0.995 {
+                        } else if ending {
+                            time_to_end(total.saturating_sub(run.done), run.speed, sending.going, sent_speed).filter(|s| *s > 0).map_or("working it out".into(), |s| format!("about {}", human::duration(s)))
+                        } else if run.speed > 1.0 && total > run.done {
                             format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
                         } else {
                             "working it out".into()
@@ -205,14 +256,42 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
         }
     }
-    sending_ui(ui);
-    files_now(ui, run);
+    if ending && !gbackup_core::control::paused() {
+        last_steps(ui, sending.going);
+    } else {
+        sending_ui(ui);
+        files_now(ui, run);
+    }
     // Every detail of the run is in the log.
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
         if ui.add(egui::Button::new(ic(icon::FILE_TEXT, "Open the log")).corner_radius(6).min_size(egui::vec2(0.0, 28.0))).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Everything GBackup did and what went wrong, as a text file.")).clicked() {
             open_log();
         }
     });
+}
+
+/// The end of a backup in three plain steps: what is done, what is going on, what comes last.
+fn last_steps(ui: &mut egui::Ui, going: u64) {
+    ui.add_space(6.0);
+    card(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new(ic(icon::CHECK_CIRCLE, "All files read")).color(GOOD));
+        ui.add_space(4.0);
+        if going > 0 {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.label(RichText::new(tf("Sending the last files: {} to go", &[&human::bytes(going)])).strong());
+            });
+            ui.add_space(4.0);
+            ui.label(RichText::new(ic(icon::CIRCLE, "Finishing up")).color(DIM));
+        } else {
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(14.0));
+                ui.label(RichText::new(tr("Finishing up")).strong());
+            });
+        }
+    });
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
 }
 
 /// What is going to the destination right now and what has arrived, so a slow
@@ -339,5 +418,19 @@ mod path_tests {
         let name = format!("/x/{}", "n".repeat(200));
         let shown = middle_of(&name, 40);
         assert!(shown.starts_with("/x/nnn") && shown.ends_with('…') && shown.chars().count() <= 40, "{shown}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_counts_what_is_still_being_sent() {
+        // 384 MB on its way at 1.4 MB/s: minutes, not "about 0s".
+        assert_eq!(time_to_end(0, 4e9, 384_000_000, 1.4e6), Some(275));
+        assert_eq!(time_to_end(100, 50.0, 0, 0.0), Some(2));
+        assert_eq!(time_to_end(0, 0.0, 5, 0.0), None, "nothing arriving: not known");
+        assert_eq!(time_to_end(0, 0.0, 0, 0.0), Some(0));
     }
 }
