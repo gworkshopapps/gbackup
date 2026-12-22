@@ -506,9 +506,9 @@
 "Version {} is ready. You have version {}.": "버전 {}이(가) 준비되었습니다. 현재 버전은 {}입니다.",
 "Later": "나중에",
 "A daily check on your backups": "매일 백업 확인",
-"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "하루에 한 번, 그리고 컴퓨터를 켠 직후에도 GBackup이 창을 열지 않고 잠깐 확인합니다. 예약된 백업이 3일보다 오래되면 GBackup이 닫혀 있어도 알려 드립니다.",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "하루에 한 번, 그리고 컴퓨터를 켠 직후에도 GBackup이 창을 열지 않고 잠깐 확인해요. 예약된 백업이 3일보다 오래되면 GBackup이 닫혀 있어도 알려 드려요.",
 "Keep it on": "켜 두기",
 "Turn it off": "끄기",
 "Check every day that backups still happen": "백업이 계속되는지 매일 확인",
-"This update fixes something important. Please install it soon.": "이 업데이트는 중요한 문제를 해결합니다. 빨리 설치해 주세요."
+"This update fixes something important. Please install it soon.": "이 업데이트는 중요한 문제를 해결해요. 빨리 설치해 주세요."
 }
