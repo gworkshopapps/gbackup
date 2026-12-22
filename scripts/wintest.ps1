@@ -58,7 +58,7 @@ if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
 $r = & $G -q --json backup big | ConvertFrom-Json
 $added = $r.backups[0].destination.bytes_added
 "      rerun sent $([math]::Round($added/1MB)) MB of 600"
-Check 'resume sent only the missing part' ($added -lt 450MB -and $added -gt 0)
+Check "resume sent only the missing part (stopped at $([math]::Round($size/1MB)) MB, then sent $([math]::Round($added/1MB)) MB)" ($added -lt 450MB -and $added -gt 0)
 & $G -q restore big --to "$T\bigout" | Out-Null
 Check 'resumed backup restores identical' (-not (Compare-Object (Hashes "$T\big") (Hashes "$T\bigout")))
 & $G -q check big --full | Out-Null; Check 'resumed backup verifies' ($LASTEXITCODE -eq 0)
