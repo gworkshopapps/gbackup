@@ -142,7 +142,7 @@ impl eframe::App for App {
         }
         self.access_help(&ctx);
         self.skipped_dialog(&ctx);
-        self.update_notice(&ctx);
+        self.finish_update(&ctx);
 
         // Quit in the middle of a job: asked once, then done.
         if self.confirm_quit {

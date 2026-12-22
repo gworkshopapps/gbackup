@@ -4,7 +4,7 @@ GBackup updates itself. You do not need to download anything.
 
 ## What happens
 
-GBackup looks for a newer version when it opens, and every six hours while it stays open. When there is one, it downloads it, checks it, and puts it in place in the background. The button above Settings then reads **Restart to update**. GBackup also tells you about a new version once each time it opens. Press the button when it suits you; otherwise the new version is simply used the next time GBackup opens.
+GBackup looks for a newer version when it opens, and every six hours while it stays open. When there is one, it downloads it, checks it, and puts it in place in the background. The button beside Donate, above Settings, then reads **Restart to update**. Nothing pops up. Press the button when it suits you; otherwise the new version is simply used the next time GBackup opens.
 
 A running backup is not interrupted by an update.
 
@@ -19,7 +19,7 @@ In **Settings**, under **Updates**:
 | Setting | What it does |
 |---|---|
 | Look for new versions | Off: GBackup never looks. |
-| Install updates by themselves | Off: GBackup tells you about a new version with an **Update to version…** button, and installs it when you press that. |
+| Install updates by themselves | Off: GBackup tells you about a new version with an **Update to version…** button, and one press downloads it, installs it and opens GBackup again. |
 | Check now | Looks straight away. |
 
 **Help**, then **Check for updates**, does the same as Check now.

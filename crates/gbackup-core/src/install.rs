@@ -307,11 +307,13 @@ pub fn relaunch(place: &Path) {
     if cfg!(windows) {
         // ping is cmd's portable "wait a moment".
         let _ = command("cmd").args(["/C", &format!("ping -n 3 127.0.0.1 >nul & start \"\" \"{path}\"")]).spawn();
-    } else if cfg!(target_os = "macos") {
-        // The path goes in as an argument, never into the command's words.
-        let _ = command("sh").args(["-c", "sleep 1.5; open \"$0\""]).arg(place).spawn();
     } else {
-        let _ = command("sh").args(["-c", "sleep 1.5; exec \"$0\" >/dev/null 2>&1"]).arg(place).spawn();
+        // Once this one has closed: opening it earlier only brings the old one to
+        // the front. After 30 seconds, opened all the same. The path goes in as
+        // an argument, never into the command's words.
+        let open = if cfg!(target_os = "macos") { "open \"$0\"" } else { "exec \"$0\" >/dev/null 2>&1" };
+        let wait = format!("i=0; while kill -0 $1 2>/dev/null && [ $i -lt 150 ]; do sleep 0.2; i=$((i+1)); done; sleep 0.5; {open}");
+        let _ = command("sh").args(["-c", &wait]).arg(place).arg(std::process::id().to_string()).spawn();
     }
 }
 

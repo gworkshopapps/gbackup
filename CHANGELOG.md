@@ -2,7 +2,8 @@
 
 ## 0.7.13
 
-- **The "A newer GBackup is out" box is tidier.** Its two buttons stand side by side, and an X in the corner (or Esc) closes it, the same as "Later".
+- **GBackup opens again when a backup is overdue.** On a Mac, 0.7.12 closed a few seconds after opening when a scheduled backup was more than 3 days old, and backups stopped with it. If yours does that, it cannot update itself: download 0.7.13 from [gbackupapp.com](https://gbackupapp.com) and put it in place of the old one. Your backups and settings stay as they are.
+- **Updates no longer pop up.** A new version shows as a button beside Donate, above Settings. One press downloads it, installs it and opens GBackup again.
 - **Keep the computer awake during a backup.** A new switch in Settings, off at first. It works only while a backup runs and the computer is plugged in. Closing the lid of a laptop still puts it to sleep.
 - **An earlier backup's password is never written over.** Making a new backup with the name of one you removed replaced the old one's saved recovery password. It is now kept in the keychain under its own name. If this happened to you before 0.7.13, the old password is no longer on the computer: keep the copy you wrote down, it still opens the old backup.
 - **Deleting a backup's files spares other backups in the same folder.** If another backup is kept there too, also one from another computer, nothing is deleted.
