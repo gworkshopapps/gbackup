@@ -134,18 +134,22 @@ fn team_in(codesign_words: &str) -> Option<String> {
     (!team.is_empty() && team != "not set").then(|| team.to_string())
 }
 
+/// What codesign must find: a certificate Apple gave to `team`. The team name
+/// written in an app proves nothing by itself; anyone can write one there.
+fn signed_by(team: &str) -> String {
+    format!("-R=anchor apple generic and certificate leaf[subject.OU] = \"{team}\"")
+}
+
 /// macOS: the download must be signed, unbroken, and from the same developer
 /// team as the app it replaces, or it is not installed. An app with no team
 /// (built on this Mac without a certificate) has nothing to compare.
 fn same_signer(running: &Path, new_app: &Path) -> Result<(), String> {
     let Some(ours) = signing_team(running) else { return Ok(()) };
-    let checked = command("codesign").args(["--verify", "--deep", "--strict"]).arg(new_app).output().map_err(|e| format!("codesign: {e}"))?;
-    if !checked.status.success() {
-        return Err("the download's signature is broken, so it was not installed".into());
-    }
-    match signing_team(new_app) {
-        Some(theirs) if theirs == ours => Ok(()),
-        _ => Err("the download is not signed by GBackup's developer, so it was not installed".into()),
+    let checked = command("codesign").args(["--verify", "--deep", "--strict"]).arg(signed_by(&ours)).arg(new_app).output().map_err(|e| format!("codesign: {e}"))?;
+    if checked.status.success() {
+        Ok(())
+    } else {
+        Err("the download is not signed by GBackup's developer, so it was not installed".into())
     }
 }
 
@@ -270,7 +274,9 @@ pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<Pa
 
     let work = std::env::temp_dir().join(format!("gbackup-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
-    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+    // Made here and now, or not at all: a folder somebody else put there first
+    // (the temporary folder is everyone's on Linux) could be changed under us.
+    std::fs::create_dir(&work).map_err(|e| e.to_string())?;
     let result = (|| {
         say("Checking the download".into());
         let listed = client()?.get(&sums.url).send().and_then(|r| r.error_for_status()).and_then(|r| r.text()).map_err(|e| format!("the list of checksums could not be read: {e}"))?;
@@ -328,6 +334,18 @@ mod tests {
         assert_eq!(team_in("Identifier=io.gworkshop.gbackup\nTeamIdentifier=ABCDE12345\n"), Some("ABCDE12345".into()));
         assert_eq!(team_in("TeamIdentifier=not set\n"), None);
         assert_eq!(team_in("Identifier=x\n"), None);
+    }
+
+    /// An app that only says it is ours, signed by nobody, is refused.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_team_name_alone_is_not_a_signature() {
+        let program = std::env::temp_dir().join(format!("gbackup-sign-test-{}", std::process::id()));
+        std::fs::copy("/bin/echo", &program).unwrap();
+        assert!(command("codesign").args(["-f", "-s", "-", "--team-identifier", "ABCDE12345"]).arg(&program).output().unwrap().status.success());
+        assert_eq!(signing_team(&program), Some("ABCDE12345".into()));
+        assert!(same_signer(&program, &program).is_err());
+        let _ = std::fs::remove_file(&program);
     }
 
     #[test]
