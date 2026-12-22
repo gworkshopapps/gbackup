@@ -19,7 +19,7 @@
 - **Runs by itself:** hourly or daily schedules that wait quietly when the drive is unplugged or the battery is low, and start when things are ready.
 - **Find and restore one file:** browse inside any point in time, search by name, and see every saved version of a file.
 - **Keeps itself tidy:** old points in time are thinned out automatically, so the backup does not grow for ever.
-- **Proves it works:** Verify reads the backup back and checks every stored byte.
+- **Proves it works:** a weekly check by itself, and Verify, which reads back every stored byte.
 - **Tells you when something is wrong:** a notification when an automatic backup fails or goes overdue, and silence otherwise.
 - **A walkthrough for your first backup:** five short pages, with your connected drives listed for you.
 - **Leaves out what you can get again:** ready-made filters for installed apps, caches, temporary files and more, aware of Mac, Windows and Linux. Add your own names and file types.

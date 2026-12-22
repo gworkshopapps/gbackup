@@ -18,6 +18,12 @@ Automatic backups run while GBackup is open. To have it open by itself, tick **S
 
 At a terminal: `gbackup autostart on`, `gbackup autostart off`, or just `gbackup autostart` to see which it is.
 
+## The weekly check
+
+Once a week, after a backup, GBackup checks each backup that has a schedule: it looks whether everything is there, and reads a part of it back, picked at random. It does this only while the computer is plugged in. If it finds damage, the backup's page turns red and stays red until a full **Verify** passes. If the check could not be made, the page says so, and GBackup tries again later.
+
+The switch is in **Settings**, under **Automatic backups**: **Check the backup by itself**. The **Verify** button is the thorough one: it reads every stored byte.
+
 ## If backups stop without you noticing
 
 GBackup can have your computer check once a day that backups still happen. It takes a moment and opens no window. If a scheduled backup is more than 3 days old, you get a notification, even while GBackup is closed. GBackup asks you about this once. The switch is in **Settings**, under **Automatic backups**, and at a terminal: `gbackup daily-check on`, `gbackup daily-check off`.

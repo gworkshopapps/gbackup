@@ -42,13 +42,25 @@ Look over the summary and press **Create backup**. GBackup shows a **recovery pa
 
 Press **I saved it. Start the first backup**.
 
-The ring shows the percentage, with the speed and time left beside it. You can keep working. You can close the window; GBackup stays in the menu bar and keeps going.
+The ring shows the percentage, with the speed and time left beside it. Near the end it says **Sending the last files**: everything has been read, and the last of it is still on its way. 100% means the backup is finished. You can keep working. You can close the window; GBackup stays in the menu bar and keeps going.
 
 If the connection drops or the computer sleeps, nothing is lost. The next run continues from where it stopped and only sends what is missing.
 
 ## 7. Prove it works
 
-When it finishes, press **Verify**. This reads the backup back and confirms every stored byte. A backup you have never tested is a hope, not a backup.
+When it finishes, a green card says **Backup complete**, with how many files are backed up.
+
+A backup with a schedule is then checked by itself once a week, see [Automatic backups](07-automatic.md). To have every stored byte read back, press **Verify**. With a large backup or a slow connection that can take hours.
+
+### What the colors mean
+
+| Color | Status | Meaning |
+|---|---|---|
+| Green | Protected | The last backup went well. If anything was skipped, it was only locked files of the system itself. |
+| Yellow | Backed up, some items skipped | The backup went well, but something that may be yours could not be read, if only one file. |
+| Yellow | Not backed up yet, or Backup is getting old | There is no backup yet, or the last one is more than 3 days old. |
+| Red | Needs attention | The last backup failed. The page says why. |
+| Red | The backup has a problem | A check found stored data damaged or missing. Keep your files, and press **Verify**. |
 
 For full confidence, also restore one file: see [Getting files back](05-restore.md).
 
