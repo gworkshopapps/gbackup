@@ -203,6 +203,10 @@ impl App {
         i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
         style(&cc.egui_ctx);
         tray::watch_dock_clicks(&cc.egui_ctx);
+        // Said before the first notification: left unsaid, the library asks macOS for
+        // an app called "use_default", and a "Choose Application" window comes up.
+        #[cfg(target_os = "macos")]
+        let _ = notify_rust::set_application("io.gworkshop.gbackup");
         let selected = config.plans.first().map(|p| p.name.clone());
         let app = Self {
             config,
