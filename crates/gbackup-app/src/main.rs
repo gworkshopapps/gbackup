@@ -56,6 +56,8 @@ fn main() -> eframe::Result {
         default_hook(info);
         gbackup_core::report::crash(info, "desktop");
     }));
+    #[cfg(target_os = "macos")]
+    access_mac::no_window_restoring();
     // Only one copy of the app at a time: a second launch just exits.
     let lock_path = gbackup_core::config::home_dir().map(|d| d.join("app.lock")).unwrap_or_else(|_| std::env::temp_dir().join("gbackup-app.lock"));
     if std::env::args().any(|a| a == gbackup_core::daily::ARG) {

@@ -142,3 +142,11 @@ pub(crate) fn register_daily_check(on: bool) -> Result<(), String> {
     }
     Err(done.err().map(|e| e.localizedDescription().to_string()).unwrap_or_default())
 }
+
+/// GBackup puts its window up itself, so macOS has none to bring back. Without
+/// this, a GBackup that ended while opening makes macOS ask at the next start
+/// whether to "reopen its windows", and nothing opens until that is answered.
+pub(crate) fn no_window_restoring() {
+    use objc2_foundation::{NSString, NSUserDefaults};
+    NSUserDefaults::standardUserDefaults().setBool_forKey(true, &NSString::from_str("ApplePersistenceIgnoreState"));
+}
