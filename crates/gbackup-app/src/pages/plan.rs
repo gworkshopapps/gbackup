@@ -6,21 +6,15 @@ impl App {
         let (label, color) = health(&self.config, &plan);
         let busy = self.busy();
 
+        // The name and the buttons share a line; the status has one of its own, so
+        // in a narrow window nothing lies over anything else.
         ui.horizontal(|ui| {
-            ui.vertical(|ui| {
-                ui.heading(&plan.name);
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, color);
-                    ui.label(RichText::new(tr(label)).color(color).strong());
-                    ui.label(RichText::new(tr(format!("·  last backup {}", human::ago(state.last_success_unix)))).color(DIM));
-                });
-            });
+            ui.set_min_height(36.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // Start, or Pause and Stop while it runs: always in the same place.
                 let job = self.job_state(&plan.name);
                 if matches!(job, JobState::Idle { can_start: false } | JobState::Stopping) {
-                    primary(ui, &ic(icon::PLAY, "Back Up Now"), false);
+                    act_button(ui, JobAct::Start, false);
                 } else if let Some(act) = job_buttons(ui, job) {
                     self.job_act(ctx, &plan, act);
                 }
@@ -39,7 +33,16 @@ impl App {
                         }
                     });
                 }
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(&plan.name).heading()).truncate());
+                });
             });
+        });
+        ui.horizontal_wrapped(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+            ui.painter().circle_filled(rect.center(), 5.0, color);
+            ui.label(RichText::new(tr(label)).color(color).strong());
+            ui.label(RichText::new(tr(format!("·  last backup {}", human::ago(state.last_success_unix)))).color(DIM));
         });
         // One quiet line about the automatic schedule. No pop-ups, no nagging.
         match self.auto.get(&plan.name) {
@@ -89,7 +92,7 @@ impl App {
         }
 
         // The good news first: big, green, before any figures.
-        let mut dismiss = false;
+        let (mut dismiss, mut stop_check) = (false, false);
         let (backing_up, news) = self.run.lock().ok().map_or((false, None), |r| match r.as_ref().filter(|r| r.plan == plan.name && r.kind == "Backing up") {
             Some(r) => (r.outcome.is_none(), r.outcome.clone().and_then(|o| o.ok())),
             None => (false, None),
@@ -116,6 +119,7 @@ impl App {
             // (A backup that went well is told by the card above.)
             if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name && news.is_none() && !(state.check_problem.is_some() && r.kind == CHECKING && r.outcome.is_some())) {
                 card(ui, |ui| match &run.outcome {
+                    None if run.kind == CHECKING => stop_check = checking_ui(ui),
                     None => running_ui(ui, run),
                     Some(Ok(msg)) => {
                         ui.horizontal_wrapped(|ui| {
@@ -146,6 +150,9 @@ impl App {
                 ui.add_space(6.0);
             }
         }
+        if stop_check {
+            gbackup_core::control::stop();
+        }
         if dismiss {
             if let Ok(mut guard) = self.run.lock() {
                 *guard = None;
@@ -154,7 +161,7 @@ impl App {
 
         let info = self.info.lock().ok().and_then(|m| m.get(&plan.name).cloned()).unwrap_or_default();
 
-        if !self.busy() || self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.plan != plan.name)).unwrap_or(false) {
+        if !self.busy() || self.checking() || self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.plan != plan.name)).unwrap_or(false) {
             let snaps = info.snapshots.clone().unwrap_or_default();
             let fast = snaps.iter().filter(|s| s.fast_restore).count();
             let mut show_skipped = false;
@@ -575,4 +582,24 @@ fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: O
         });
     });
     see
+}
+
+/// The weekly check while it runs: one quiet line, not a screen to wait at.
+/// True when the person wants it stopped.
+fn checking_ui(ui: &mut egui::Ui) -> bool {
+    ui.set_width(ui.available_width());
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(18.0));
+        ui.add_space(4.0);
+        let stop = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let stop = ui.add(egui::Button::new(tr("Stop")).corner_radius(6)).clicked();
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.label(RichText::new(tr(CHECKING)).strong());
+                ui.label(RichText::new(tr("This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.")).color(DIM).small());
+            });
+            stop
+        });
+        stop.inner
+    })
+    .inner
 }

@@ -112,7 +112,7 @@ impl App {
         }
         self.update_wanted = false;
         if let Some(UpdateStep::Ready(place)) = step {
-            if !self.busy() && self.form.is_none() && self.connect.is_none() && self.filter_edit.is_none() {
+            if (!self.busy() || self.checking()) && self.form.is_none() && self.connect.is_none() && self.filter_edit.is_none() {
                 self.restart_into(&place, ctx);
             }
         }
@@ -164,7 +164,7 @@ impl App {
             UpdateStep::Ready(place) => {
                 if ui.add(button(ic(icon::ARROW_CLOCKWISE, "Restart to update"))).on_hover_text(tf("Version {} is in place and is used the next time GBackup opens.", &[&version])).clicked() {
                     // Never out from under a running job.
-                    if self.busy() && !gbackup_core::control::stopping() {
+                    if self.busy() && !self.checking() && !gbackup_core::control::stopping() {
                         self.toast = Some(("A backup is running. Restart when it has finished, or stop it first.".into(), Instant::now()));
                     } else {
                         self.restart_into(&place, ctx);

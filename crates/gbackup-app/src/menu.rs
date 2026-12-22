@@ -220,7 +220,7 @@ impl App {
     /// Quit. With a job running the person is asked once more, because the
     /// job ends with the app; it picks up where it was the next time.
     pub(crate) fn quit(&mut self, ctx: &egui::Context) {
-        if self.busy() && !control::stopping() {
+        if self.busy() && !self.checking() && !control::stopping() {
             self.show_window(ctx);
             self.confirm_quit = true;
         } else {

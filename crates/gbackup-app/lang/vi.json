@@ -529,5 +529,6 @@
 "The backup has a problem": "Bản sao lưu có vấn đề",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Một phần dữ liệu lưu ở nơi đích bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này và nhấn Xác minh để kiểm tra toàn bộ bản sao lưu.",
 "last try failed": "lần thử trước thất bại",
-"1 item skipped": "Đã bỏ qua 1 mục"
+"1 item skipped": "Đã bỏ qua 1 mục",
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Việc này tự diễn ra mỗi tuần một lần và mất vài phút. Bạn cứ tiếp tục làm việc; bản sao lưu bạn bắt đầu sẽ được ưu tiên."
 }

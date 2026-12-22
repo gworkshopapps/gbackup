@@ -94,12 +94,11 @@ impl App {
         if let (Some((plan, free)), Ok(mut info)) = (found.free, self.info.lock()) {
             info.entry(plan).or_default().dest_free = Some(free);
         }
-        if let (Some(plan), false) = (found.due.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
+        if let (Some(plan), false) = (found.due.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy() && !self.checking()) {
             self.request_backup(ctx, plan, true);
         }
         // The weekly check is for when there is power to spare.
-        let checking = self.run.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| r.kind == CHECKING && r.outcome.is_none()));
-        if checking && found.unplugged {
+        if self.checking() && found.unplugged {
             gbackup_core::control::stop();
             self.check_tried.clear();
         }

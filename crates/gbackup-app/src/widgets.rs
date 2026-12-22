@@ -80,7 +80,7 @@ pub(crate) fn time_field(ui: &mut egui::Ui, id: egui::Id, hour: u8, minute: u8) 
 /// The one button used down the left column: full width, icon then label,
 /// lit when it is the page being shown.
 pub(crate) fn side_button(ui: &mut egui::Ui, icon: &str, label: &str, selected: bool) -> egui::Response {
-    let fill = if selected { Color32::from_rgb(52, 60, 74) } else { Color32::from_rgb(38, 43, 54) };
+    let fill = if selected { OPEN_ROW } else { Color32::from_rgb(38, 43, 54) };
     ui.add(egui::Button::new(ic(icon, label)).fill(fill).corner_radius(8).min_size(egui::vec2(ui.available_width(), 34.0)))
 }
 
@@ -345,18 +345,18 @@ pub(crate) fn dialog_x(ui: &mut egui::Ui) -> bool {
     x.on_hover_text(tr("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
+/// The open entry of the side list.
+pub(crate) const OPEN_ROW: Color32 = Color32::from_rgb(33, 84, 134);
+
 /// The backdrop of a row in the side list: a quiet card that lights up under
-/// the pointer, and carries an accent edge and bar when it is the open one.
+/// the pointer, and one solid colour when it is the open one.
 pub(crate) fn row_backdrop(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: egui::Rect, selected: bool, hovered: bool) {
-    // The open one: a lit fill and an accent edge that follows the rounded
-    // corners. No separate bar: one sat square against the round corner.
-    let (fill, edge, width) = match (selected, hovered) {
-        (true, _) => (Color32::from_rgb(30, 46, 68), ACCENT, 1.5),
-        (false, true) => (Color32::from_rgb(38, 43, 54), Color32::from_rgb(62, 70, 88), 1.0),
-        (false, false) => (Color32::from_rgb(26, 30, 38), Color32::from_rgb(40, 45, 57), 1.0),
+    let fill = match (selected, hovered) {
+        (true, _) => OPEN_ROW,
+        (false, true) => Color32::from_rgb(38, 43, 54),
+        (false, false) => Color32::from_rgb(26, 30, 38),
     };
-    let shapes = vec![egui::Shape::rect_filled(rect, 8.0, fill), egui::Shape::rect_stroke(rect, 8.0, egui::Stroke::new(width, edge), egui::StrokeKind::Inside)];
-    ui.painter().set(slot, egui::Shape::Vec(shapes));
+    ui.painter().set(slot, egui::Shape::rect_filled(rect, 8.0, fill));
 }
 
 #[cfg(test)]

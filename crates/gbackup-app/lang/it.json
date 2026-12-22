@@ -529,5 +529,6 @@
 "The backup has a problem": "Il backup ha un problema",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Una parte di ciò che è salvato nella destinazione è danneggiata o manca. Conserva i file su questo computer e premi Verifica per controllare tutto il backup.",
 "last try failed": "ultimo tentativo fallito",
-"1 item skipped": "1 elemento saltato"
+"1 item skipped": "1 elemento saltato",
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Avviene da solo una volta alla settimana e richiede qualche minuto. Puoi continuare a lavorare; un backup avviato da te ha la precedenza."
 }

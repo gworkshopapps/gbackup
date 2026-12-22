@@ -102,6 +102,8 @@ pub(crate) struct App {
     pub(crate) update_looked: Option<Instant>,
     /// When a backup's weekly check was last tried, so one that cannot be made is not tried all day.
     pub(crate) check_tried: BTreeMap<String, Instant>,
+    /// A backup asked for during the weekly check: it starts once that has let go.
+    pub(crate) after_check: Option<(Plan, bool)>,
     /// The urgent version that has been announced in this run, so it is said once.
     pub(crate) update_told: Option<String>,
     /// The update button was pressed: GBackup opens again by itself once the new version is in place.
@@ -238,6 +240,7 @@ impl App {
             update: Arc::new(Mutex::new(None)),
             update_looked: None,
             check_tried: BTreeMap::new(),
+            after_check: None,
             update_told: None,
             update_wanted: false,
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -351,6 +354,11 @@ impl App {
 
     pub(crate) fn busy(&self) -> bool {
         self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_none())).unwrap_or(false)
+    }
+
+    /// The weekly check is what is running: it gives way to anything else.
+    pub(crate) fn checking(&self) -> bool {
+        self.run.lock().is_ok_and(|r| r.as_ref().is_some_and(|r| r.kind == CHECKING && r.outcome.is_none()))
     }
 
     pub(crate) fn load_info(&self, plan: &str, ctx: &egui::Context) {
@@ -544,7 +552,7 @@ impl App {
             if has_tray {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-            } else if self.busy() {
+            } else if self.busy() && !self.checking() {
                 // No tray icon to come back through: keep the window, out of the
                 // way, so the running job is neither cut off nor out of reach.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

@@ -10,7 +10,7 @@ impl App {
         ui.add_space(6.0);
         ui.label(RichText::new(tr("BACKUPS")).size(11.0).color(DIM));
         ui.add_space(4.0);
-        let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none()).map(|r| (r.plan.clone(), r.fraction())));
+        let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none() && r.kind != CHECKING).map(|r| (r.plan.clone(), r.fraction())));
         let mut pick = None;
         let mut ask_remove = None;
         let mut job_click: Option<(Plan, JobAct)> = None;
@@ -22,6 +22,7 @@ impl App {
             // Painted once the pointer's place is known: a row looks pressable,
             // lights up under the pointer, and the open one is marked.
             let backdrop = ui.painter().add(egui::Shape::Noop);
+            let quiet = if selected { Color32::from_rgb(190, 214, 238) } else { DIM };
             let (mut trash_at, mut pencil_at): (Option<egui::Rect>, Option<egui::Rect>) = (None, None);
             let job = self.job_state(&plan.name);
             let mut job_at: Vec<(JobAct, egui::Rect)> = Vec::new();
@@ -36,16 +37,16 @@ impl App {
                         if let Some((_, frac)) = working {
                             let t = frac.map(|f| format!("{:.0}%", f * 100.0)).unwrap_or_else(|| "…".into());
                             // Pause and Stop right here, without opening the backup.
-                            job_at = job_row_icons(ui, job);
-                            ui.label(RichText::new(tr(t)).color(ACCENT).small());
+                            job_at = job_row_icons(ui, job, quiet);
+                            ui.label(RichText::new(tr(t)).color(if selected { Color32::WHITE } else { ACCENT }).small());
                         } else {
                             // Rename and remove, on every backup in the list.
                             // Drawn here; the click is read from the row below, which
                             // covers them, by where the pointer was.
-                            trash_at = Some(row_icon(ui, icon::TRASH, BAD));
-                            pencil_at = Some(row_icon(ui, icon::PENCIL_SIMPLE, Color32::WHITE));
+                            trash_at = Some(row_icon(ui, icon::TRASH, quiet, if selected { Color32::from_rgb(255, 170, 170) } else { BAD }));
+                            pencil_at = Some(row_icon(ui, icon::PENCIL_SIMPLE, quiet, Color32::WHITE));
                             // Start, one click from the list.
-                            job_at = job_row_icons(ui, job);
+                            job_at = job_row_icons(ui, job, quiet);
                         }
                         // The name takes what is left and is cut short rather than pushed off the edge.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

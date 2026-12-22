@@ -70,6 +70,9 @@ impl eframe::App for App {
                 }
             }
             self.config = Config::load().unwrap_or_default();
+            if let (Some((plan, automatic)), false) = (self.after_check.take(), self.busy()) {
+                self.request_backup(&ctx, plan, automatic);
+            }
             let ended = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| (r.plan.clone(), r.automatic, r.kind, r.outcome.clone())));
             if let Some((name, automatic, kind, outcome)) = ended {
                 if matches!(outcome, Some(Ok(_))) {
@@ -179,7 +182,7 @@ impl eframe::App for App {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
                 Some(false) => self.confirm_quit = false,
-                None if !self.busy() => self.confirm_quit = false,
+                None if !self.busy() || self.checking() => self.confirm_quit = false,
                 None => {}
             }
         }

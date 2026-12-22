@@ -104,7 +104,7 @@ fn place(folder: &Path, tpe: FileType, id: &Id) -> PathBuf {
 /// out and `arrived` is told, so the count moves within a file. On a fast one
 /// that waiting would only cost time.
 /// Tests set `GBACKUP_SLOW_KBS` to see a destination that takes this many kB a second.
-fn crawl() -> Option<f64> {
+pub(crate) fn crawl() -> Option<f64> {
     std::env::var("GBACKUP_SLOW_KBS").ok()?.parse().ok().filter(|kb| *kb > 0.0)
 }
 

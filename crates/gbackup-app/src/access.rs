@@ -181,6 +181,11 @@ impl App {
     /// Every backup starts here. If it needs full access and does not have
     /// it, the person is asked first; otherwise it starts straight away.
     pub(crate) fn request_backup(&mut self, ctx: &egui::Context, plan: Plan, automatic: bool) {
+        if self.checking() {
+            gbackup_core::control::stop();
+            self.after_check = Some((plan, automatic));
+            return;
+        }
         if self.ask_access.is_some() || self.busy() {
             return;
         }

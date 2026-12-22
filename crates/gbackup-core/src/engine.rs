@@ -1276,6 +1276,12 @@ pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventS
 
 /// The check GBackup makes by itself: is everything there, and is a part of it, read back, intact?
 pub fn quick_check(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
+    // Tests with a slow destination: long enough to be seen, and to be stopped.
+    for _ in 0..crate::upload::crawl().map_or(0, |_| 120) {
+        if !crate::control::stopping() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     let result = check_as(config, plan, Reading::Part, sink);
     // One that was stopped is no failure; it is made another time.
     if let (Err(e), false) = (&result, crate::control::stopping()) {

@@ -180,7 +180,9 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
     // Reading stands still while the destination takes its time: then sending is what moves.
     let sending_counts = ending || (sending.going > 0 && run.speed < sent_speed);
     ui.horizontal(|ui| {
-        gauge(ui, frac, 150.0);
+        // Smaller in a narrow window, so the figures beside it keep to one line.
+        let ring = if ui.available_width() < 570.0 { 120.0 } else { 150.0 };
+        gauge(ui, frac, ring);
         ui.add_space(12.0);
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
@@ -242,11 +244,11 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     _ => ("–".to_string(), "–".to_string()),
                 };
                 ui.scope(|ui| {
-                    ui.set_min_width(150.0);
+                    ui.set_min_width(135.0);
                     stat(ui, "DONE", &done);
                 });
                 ui.scope(|ui| {
-                    ui.set_min_width(120.0);
+                    ui.set_min_width(90.0);
                     stat(ui, "TIME LEFT", &left);
                 });
                 stat(ui, "RUNNING FOR", &human::duration(run.started.elapsed().as_secs()));
