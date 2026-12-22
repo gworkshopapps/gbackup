@@ -91,13 +91,17 @@ fn listed_sum(sums: &str, name: &str) -> Option<String> {
     })
 }
 
-/// Whose signature a release's list of checksums must carry. The other half of
-/// this key is not on GitHub, so whoever gets in there still cannot make an
-/// update that GBackup installs.
-const UPDATE_KEY: [u8; 32] = [0x64, 0x86, 0x42, 0x34, 0x59, 0x71, 0x69, 0x97, 0x6f, 0x62, 0x03, 0x92, 0xda, 0x47, 0x7b, 0xe1, 0x54, 0x94, 0xad, 0xa4, 0x6a, 0xb4, 0x80, 0x38, 0x9f, 0x8d, 0x74, 0x21, 0x08, 0x37, 0x5e, 0x35];
+/// Whose signature a release's list of checksums must carry: either of these.
+/// The other halves are not on GitHub, so whoever gets in there still cannot
+/// make an update that GBackup installs. The second is a spare, kept offline
+/// for the day the first is lost: without it nobody could update any more.
+const UPDATE_KEYS: [[u8; 32]; 2] = [
+    [0x64, 0x86, 0x42, 0x34, 0x59, 0x71, 0x69, 0x97, 0x6f, 0x62, 0x03, 0x92, 0xda, 0x47, 0x7b, 0xe1, 0x54, 0x94, 0xad, 0xa4, 0x6a, 0xb4, 0x80, 0x38, 0x9f, 0x8d, 0x74, 0x21, 0x08, 0x37, 0x5e, 0x35],
+    [0x98, 0xb6, 0x67, 0x59, 0x08, 0xdb, 0x57, 0xc7, 0x1a, 0x77, 0xb3, 0x5d, 0x7d, 0xd6, 0x27, 0x65, 0xae, 0xd7, 0x5b, 0xfe, 0x03, 0x61, 0xc3, 0xab, 0xc4, 0xb2, 0x85, 0x0b, 0x05, 0x11, 0x95, 0xdc],
+];
 
 fn signed(list: &[u8], signature: &[u8]) -> bool {
-    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, UPDATE_KEY).verify(list, signature).is_ok()
+    UPDATE_KEYS.iter().any(|key| ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key).verify(list, signature).is_ok())
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -348,10 +352,12 @@ mod tests {
 
     #[test]
     fn only_our_own_signature_counts() {
-        // Made with the real key; one letter changed, or no signature, is refused.
-        let sig: Vec<u8> = (0..128).step_by(2).map(|i| u8::from_str_radix(&"f322d45fb0d5cc3ef6ee3764434a4ff34e31b4229deb82bcaddb92c4fce01625061df7bcf9b358b56ab39e9e079c8938df1c8caec86269b10714d1b1758d8a01"[i..i + 2], 16).unwrap()).collect();
-        assert!(signed(b"GBackup update key check\n", &sig));
-        assert!(!signed(b"GBackup update key Check\n", &sig));
+        // Made with the real key and with the spare; one letter changed, or no signature, is refused.
+        for made in ["f322d45fb0d5cc3ef6ee3764434a4ff34e31b4229deb82bcaddb92c4fce01625061df7bcf9b358b56ab39e9e079c8938df1c8caec86269b10714d1b1758d8a01", "b1bcfd9c90d8326abba28c7718c246ca3871129bab89a086205e66faad2f005fd0b8c2269938783e3be7230b051ccec41d925322cb6be134d2eb7e3e15bbaf03"] {
+            let sig: Vec<u8> = (0..128).step_by(2).map(|i| u8::from_str_radix(&made[i..i + 2], 16).unwrap()).collect();
+            assert!(signed(b"GBackup update key check\n", &sig));
+            assert!(!signed(b"GBackup update key Check\n", &sig));
+        }
         assert!(!signed(b"GBackup update key check\n", b""));
     }
 

@@ -22,7 +22,7 @@ At a terminal: `gbackup autostart on`, `gbackup autostart off`, or just `gbackup
 
 GBackup can have your computer check once a day that backups still happen. It takes a moment and opens no window. If a scheduled backup is more than 3 days old, you get a notification, even while GBackup is closed. GBackup asks you about this once. The switch is in **Settings**, under **Automatic backups**, and at a terminal: `gbackup daily-check on`, `gbackup daily-check off`.
 
-When you remove GBackup, the check goes too: on a Mac and on Linux the next time it would run, on Windows within 30 days. To remove it at once, turn it off before you remove GBackup.
+When you remove GBackup, the check goes too: on a Mac and on Linux the next time it would run, on Windows within 30 days. To remove it at once on any system, turn the switch off before you remove GBackup.
 
 If your desktop has no system tray, GBackup opens its window instead, so it is never running out of sight with no way to reach it.
 

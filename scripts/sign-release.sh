@@ -11,5 +11,5 @@ shasum -a 256 GBackup-"$VERSION"-* > SHA256SUMS.txt
 openssl pkeyutl -sign -rawin -inkey "$KEY" -in SHA256SUMS.txt -out SHA256SUMS.txt.sig
 # The program must hold the matching public key, or nobody could update.
 PUB=$(openssl pkey -in "$KEY" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
-grep 'const UPDATE_KEY' ../crates/gbackup-core/src/install.rs | sed 's/.*= \[//' | tr -cd '0-9a-fx,' | sed 's/0x//g; s/,//g' | grep -qx "$PUB" || { echo "the key does not match the one in install.rs"; exit 1; }
+sed -n '/const UPDATE_KEYS/,/^];/p' ../crates/gbackup-core/src/install.rs | tr -cd '0-9a-fx,\n' | sed 's/0x//g; s/,//g' | grep -qx "$PUB" || { echo "the key does not match one in install.rs"; exit 1; }
 cat SHA256SUMS.txt; wc -c < SHA256SUMS.txt.sig
