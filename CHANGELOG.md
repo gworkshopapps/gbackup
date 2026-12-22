@@ -1,15 +1,16 @@
 # Changelog
 
-## Not released yet
+## 0.7.13
 
 - **The "A newer GBackup is out" box is tidier.** Its two buttons stand side by side, and an X in the corner (or Esc) closes it, the same as "Later".
 - **Keep the computer awake during a backup.** A new switch in Settings, off at first. It works only while a backup runs and the computer is plugged in. Closing the lid of a laptop still puts it to sleep.
-- **An earlier backup's password is never written over.** Making a new backup with the name of one you removed replaced the old one's saved recovery password. It is now kept in the keychain under its own name.
+- **An earlier backup's password is never written over.** Making a new backup with the name of one you removed replaced the old one's saved recovery password. It is now kept in the keychain under its own name. If this happened to you before 0.7.13, the old password is no longer on the computer: keep the copy you wrote down, it still opens the old backup.
 - **Deleting a backup's files spares other backups in the same folder.** If another backup is kept there too, also one from another computer, nothing is deleted.
 - **A damaged fast-restore copy no longer stops a restore.** GBackup now takes the files from the destination, as it was meant to.
 - **A restore that does not fit says so** before it fills the drive, instead of ending with an internal fault.
 - **Restoring to USB sticks and other simple drives works for more files.** Files with several names (hard links) stopped the restore on drives without them. Files whose names differ only in capital letters became one file; now both are kept.
 - **An interrupted backup is still picked up** when one of its folders was missing in between.
+- **Security fixes** in the updater.
 
 ## 0.7.12
 
