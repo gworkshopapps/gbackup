@@ -7,7 +7,7 @@
 - **No more question about reopening windows.** After GBackup had stopped unexpectedly, macOS could ask each time whether to "reopen its windows". It has none to reopen, so macOS no longer asks.
 - **The good news first.** When a backup is done, a green card says so, with how many files are safe. Locked files of the system itself no longer turn the backup's status yellow; a skipped file of your own still does, and the card always says how many were skipped.
 - **Backups are checked by themselves.** Once a week, after a scheduled backup, GBackup looks whether everything is there and reads a part of it back. Only while the computer is plugged in, and damage it finds stays on the page in red. There is a switch in Settings; the Verify button still reads every byte.
-- **Clearer buttons.** Start, pause and stop are solid signs, the open backup in the list has one solid colour, and in a narrow window the buttons no longer lie over the text.
+- **Clearer buttons.** Start, pause and stop are solid signs, the open backup in the list has one solid colour, and in a narrow window the buttons no longer lie over the text. Skipped items stand on a line of their own, with a real **See why** button.
 - **100% means finished.** The last files could still be on their way while GBackup already said 100% and "about 0s" left. It now says "Sending the last files", with how fast they arrive and how long that takes, and 100% only when all is done.
 - **An urgent update also says so in a box**, once each time GBackup opens. Any other update only shows as the button above Settings.
 

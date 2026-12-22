@@ -97,6 +97,7 @@ impl App {
             Some(r) => (r.outcome.is_none(), r.outcome.clone().and_then(|o| o.ok())),
             None => (false, None),
         });
+        let mut told = false; // the green card already says what was skipped
         if state.check_problem.is_some() {
             card(ui, |ui| {
                 ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
@@ -108,6 +109,7 @@ impl App {
             });
             ui.add_space(6.0);
         } else if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some()) {
+            told = true;
             if safe_card(ui, &state, news.as_deref()) {
                 self.open_skipped(&plan);
             }
@@ -166,7 +168,7 @@ impl App {
             let fast = snaps.iter().filter(|s| s.fast_restore).count();
             let mut show_skipped = false;
             card(ui, |ui| {
-                let skipped = state.last_unreadable > 0;
+                let skipped = state.last_unreadable > 0 && !told;
                 let by_itself = self.config.settings.auto_check && plan.schedule != Schedule::Off;
                 let checked = state.last_check_unix.max(state.last_verified_unix);
                 // Not wanted and never done: not mentioned.
@@ -205,7 +207,7 @@ impl App {
                     }
                     if skipped {
                         let last = cols.len() - 1;
-                        show_skipped = cell_button(&mut cols[last], "Skipped", &grouped(state.last_unreadable), "See why", if color == GOOD { TEXT } else { WARN });
+                        show_skipped = cell_button(&mut cols[last], "Skipped", &grouped(state.last_unreadable), "See why", color != GOOD);
                     }
                 });
             });
@@ -569,19 +571,39 @@ fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: O
                     }
                     _ => {}
                 }
-                if state.last_unreadable > 0 {
-                    // Always said; in yellow when something of the person's own is among them.
-                    let colour = if state.own_files_skipped() { WARN } else { DIM };
-                    let words = format!("{}  {} {}", if state.last_unreadable == 1 { tr("1 item skipped") } else { tf("{} items skipped", &[&grouped(state.last_unreadable)]) }, tr("See why"), icon::CARET_RIGHT);
-                    see = ui.add(egui::Label::new(RichText::new(words).color(colour)).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-                }
                 if let Some(t) = state.last_check_unix.max(state.last_verified_unix) {
                     ui.label(RichText::new(tf("Checked {}: everything is there.", &[&tr(human::ago(Some(t)))])).color(DIM));
                 }
             });
         });
+        if state.last_unreadable > 0 {
+            ui.add_space(8.0);
+            see = skipped_strip(ui, state);
+        }
     });
     see
+}
+
+/// What was skipped, on a band of its own with a real button. Always said; in
+/// yellow when something of the person's own is among them.
+fn skipped_strip(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState) -> bool {
+    let own = state.own_files_skipped();
+    let words = if state.last_unreadable == 1 { tr("1 item skipped") } else { tf("{} items skipped", &[&grouped(state.last_unreadable)]) };
+    egui::Frame::new().fill(if own { WARN.gamma_multiply(0.16) } else { Color32::from_rgb(30, 35, 45) }).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(if own { icon::WARNING } else { icon::INFO }).size(20.0).color(if own { WARN } else { TEXT }));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let pressed = see_button(ui, "See why", own);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(words).size(15.0).strong()).wrap());
+                });
+                pressed
+            })
+            .inner
+        })
+        .inner
+    })
+    .inner
 }
 
 /// The weekly check while it runs: one quiet line, not a screen to wait at.

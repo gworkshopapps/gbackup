@@ -116,23 +116,22 @@ pub(crate) fn icon_tile(ui: &egui::Ui, rect: egui::Rect, glyph: &str, color: Col
     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(rect.width() * 0.52), color);
 }
 
-/// A headline figure that can be pressed for more.
-pub(crate) fn cell_button(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: Color32) -> bool {
-    let slot = ui.painter().add(egui::Shape::Noop);
-    let inside = ui.scope(|ui| {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 3.0;
-            let plain = |text: RichText| egui::Label::new(text).selectable(false);
-            ui.add(plain(RichText::new(tr(label)).size(12.0).color(DIM)));
-            ui.add(plain(RichText::new(tr(big)).size(21.0).strong().color(attention)));
-            ui.add(plain(RichText::new(format!("{}  {}", tr(small), icon::CARET_RIGHT)).size(12.0).color(attention)));
-        });
-    });
-    let hit = inside.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if hit.hovered() {
-        ui.painter().set(slot, egui::Shape::rect_filled(hit.rect.expand(7.0), 8.0, attention.gamma_multiply(0.12)));
-    }
-    hit.clicked()
+/// A solid button that opens an explanation; yellow when it matters to the person.
+pub(crate) fn see_button(ui: &mut egui::Ui, words: &str, attention: bool) -> bool {
+    let (fill, ink) = if attention { (WARN, BG) } else { (Color32::from_rgb(54, 61, 76), Color32::WHITE) };
+    let text = RichText::new(format!("{}  {}", tr(words), icon::CARET_RIGHT)).strong().color(ink);
+    ui.add(egui::Button::new(text).fill(fill).corner_radius(7).wrap_mode(egui::TextWrapMode::Extend)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// A figure with a button under it.
+pub(crate) fn cell_button(ui: &mut egui::Ui, label: &str, big: &str, small: &str, attention: bool) -> bool {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        ui.label(RichText::new(tr(label)).size(12.0).color(DIM));
+        ui.label(RichText::new(tr(big)).size(21.0).strong().color(if attention { WARN } else { TEXT }));
+        see_button(ui, small, attention)
+    })
+    .inner
 }
 
 /// A lit blue dot with a soft haze, used to mark "now" on the gauge and the graph.
