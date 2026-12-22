@@ -119,3 +119,26 @@ pub(crate) fn drag_out(title: &str, file: &Path) -> bool {
     SOURCE.with(|s| *s.borrow_mut() = Some(source));
     true
 }
+
+#[link(name = "ServiceManagement", kind = "framework")]
+extern "C" {}
+
+/// Register the LaunchAgent inside the app (Contents/Library/LaunchAgents) with macOS, or take it back.
+pub(crate) fn register_daily_check(on: bool) -> Result<(), String> {
+    use objc2::{msg_send, rc::Retained, runtime::{AnyClass, AnyObject}};
+    use objc2_foundation::{NSError, NSString};
+    let class = AnyClass::get(c"SMAppService").ok_or("this needs macOS 13 or later")?;
+    let name = NSString::from_str("io.gworkshop.gbackup.daily.plist");
+    // Safe: the names and types are those of Apple's SMAppService (macOS 13).
+    let (done, status) = unsafe {
+        let service: Retained<AnyObject> = msg_send![class, agentServiceWithPlistName: &*name];
+        let done: Result<(), Retained<NSError>> = if on { msg_send![&*service, registerAndReturnError: _] } else { msg_send![&*service, unregisterAndReturnError: _] };
+        let status: isize = msg_send![&*service, status];
+        (done, status)
+    };
+    // 1: on. 2: on, once the person allows it in System Settings. Asking twice is no fault.
+    if done.is_ok() || (status == 1 || status == 2) == on {
+        return Ok(());
+    }
+    Err(done.err().map(|e| e.localizedDescription().to_string()).unwrap_or_default())
+}

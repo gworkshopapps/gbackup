@@ -135,7 +135,9 @@ impl App {
             );
             let mut daily = self.config.settings.daily_check == Some(true);
             let was = daily;
-            option(ui, &mut daily, "Check every day that backups still happen", DAILY_CHECK);
+            if gbackup_core::daily::possible() {
+                option(ui, &mut daily, "Check every day that backups still happen", DAILY_CHECK);
+            }
             if daily != was {
                 self.config.settings.daily_check = Some(daily);
             }

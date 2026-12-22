@@ -186,12 +186,12 @@ if $G autostart | grep -q "does not start by itself"; then
 fi
 
 # The daily check: the system's own timer, asked for and taken away. Skipped where a real one is in place.
-if [ "$(uname)" = Darwin ]; then ENTRY=$HOME/Library/LaunchAgents/io.gworkshop.gbackup.daily.plist; THERE='launchctl print gui/$(id -u)/io.gworkshop.gbackup.daily >/dev/null 2>&1'
-else ENTRY=$HOME/.config/systemd/user/gbackup-daily.timer; THERE='systemctl --user is-active -q gbackup-daily.timer'; fi
-if [ ! -e "$ENTRY" ] && { [ "$(uname)" = Darwin ] || systemctl --user show-environment >/dev/null 2>&1; }; then
+if [ "$(uname)" = Darwin ]; then THERE='launchctl print gui/$(id -u)/io.gworkshop.gbackup.daily >/dev/null 2>&1'
+else THERE='systemctl --user is-active -q gbackup-daily.timer'; fi
+if ! eval "$THERE" && { [ "$(uname)" = Darwin ] || systemctl --user show-environment >/dev/null 2>&1; }; then
   check 'no daily check before it is asked for' '$G --json daily-check | grep -q false'
-  $G plan schedule docs daily@12:00 >/dev/null; $G daily-check on >/dev/null; check 'the daily check can be turned on' '[ -e "$ENTRY" ] && eval "$THERE" && $G --json daily-check | grep -q true'
-  $G daily-check off >/dev/null; check 'and off again, leaving no timer behind' '[ ! -e "$ENTRY" ] && ! eval "$THERE"'
+  $G plan schedule docs daily@12:00 >/dev/null; $G daily-check on >/dev/null; check 'the daily check can be turned on' 'eval "$THERE" && $G --json daily-check | grep -q true'
+  $G daily-check off >/dev/null; check 'and off again, leaving no timer behind' '! eval "$THERE"'
   $G plan schedule docs off >/dev/null
 fi
 

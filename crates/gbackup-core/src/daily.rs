@@ -4,7 +4,7 @@
 //! stopped happening. It works while GBackup is closed, and when its window
 //! cannot open. The person is asked first; nothing is put in place before that.
 //!
-//! macOS: a LaunchAgent. Windows: a scheduled task. Linux: a systemd timer of
+//! macOS: a LaunchAgent inside the app. Windows: a scheduled task. Linux: a systemd timer of
 //! the person's own. Nothing needs administrator rights.
 
 use std::path::{Path, PathBuf};
@@ -17,9 +17,19 @@ use crate::schedule::Schedule;
 /// What the system runs GBackup with.
 pub const ARG: &str = "--check-overdue";
 
-/// The person was asked and has not answered yet, and there is something to check.
+/// Whether this system can do it: macOS from 13 on, Linux with systemd, Windows.
+pub fn possible() -> bool {
+    if cfg!(target_os = "macos") {
+        // Came with macOS 13, together with what the app uses to register.
+        Path::new("/System/Library/PrivateFrameworks/BackgroundTaskManagement.framework").exists()
+    } else {
+        !cfg!(target_os = "linux") || Path::new("/run/systemd/system").exists()
+    }
+}
+
+/// The person has not been asked yet, and there is something to check.
 pub fn to_ask(config: &Config) -> bool {
-    config.settings.daily_check.is_none() && scheduled(config)
+    possible() && config.settings.daily_check.is_none() && scheduled(config)
 }
 
 fn scheduled(config: &Config) -> bool {
@@ -86,7 +96,7 @@ pub fn apply(config: &Config) -> Result<()> {
 
 /// Starts the check. When GBackup is gone ($0), the timer clears itself away:
 /// nobody else would. Looked at twice, as an update moves the app for a moment.
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 const START: &str = r#"[ -x "$0" ] || sleep 60; if [ -x "$0" ]; then exec "$0" --check-overdue; fi; rm -f "$1" "$2" "$3"; "#;
 
 fn run(command: &mut Command) -> Result<()> {
@@ -103,53 +113,21 @@ fn run(command: &mut Command) -> Result<()> {
     }
 }
 
-#[cfg(target_os = "macos")]
-const LABEL: &str = "io.gworkshop.gbackup.daily";
+/// What GBackup is started with to register its LaunchAgent with macOS, or take it back.
+pub const REGISTER_ARG: &str = "--daily-check";
 
-/// The LaunchAgent's file, and the person's part of launchd.
+/// The LaunchAgent lies inside the app, and macOS registers it for the app
+/// itself only. So the app is asked, also when this is the command line. macOS
+/// then lists it as GBackup and clears it away when the app is deleted.
 #[cfg(target_os = "macos")]
-fn place() -> Result<(PathBuf, String)> {
-    use std::os::unix::fs::MetadataExt;
-    let home = PathBuf::from(std::env::var_os("HOME").ok_or_else(|| Error::Invalid("no home folder".into()))?);
-    Ok((home.join(format!("Library/LaunchAgents/{LABEL}.plist")), format!("gui/{}", std::fs::metadata(&home)?.uid())))
-}
-
-#[cfg(target_os = "macos")]
-fn put(app: &Path, mark: &Path, _renew: bool) -> Result<()> {
-    let (file, mine) = place()?;
-    let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let script = format!("{START}launchctl bootout {mine}/{LABEL}");
-    let words: String = ["/bin/sh", "-c", &script, &app.to_string_lossy(), &mark.to_string_lossy(), &file.to_string_lossy()].iter().map(|w| format!("<string>{}</string>", esc(w))).collect();
-    // AssociatedBundleIdentifiers: System Settings then lists it as GBackup, not as "sh".
-    let plist = format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>{LABEL}</string>
-  <key>AssociatedBundleIdentifiers</key><string>io.gworkshop.gbackup</string>
-  <key>ProgramArguments</key><array>{words}</array>
-  <key>RunAtLoad</key><true/>
-  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
-</dict></plist>
-"#
-    );
-    // Not there yet is fine.
-    let _ = run(Command::new("launchctl").args(["bootout", &format!("{mine}/{LABEL}")]));
-    if let Some(folder) = file.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    std::fs::write(&file, plist)?;
-    run(Command::new("launchctl").args(["bootstrap", &mine]).arg(&file))
+fn put(app: &Path, _mark: &Path, _renew: bool) -> Result<()> {
+    run(Command::new(app).args([REGISTER_ARG, "on"]))
 }
 
 #[cfg(target_os = "macos")]
 fn remove() -> Result<()> {
-    let (file, mine) = place()?;
-    let _ = run(Command::new("launchctl").args(["bootout", &format!("{mine}/{LABEL}")]));
-    if file.exists() {
-        std::fs::remove_file(&file)?;
-    }
-    Ok(())
+    let app = crate::autostart::app_binary().ok_or_else(|| Error::Invalid("the GBackup app was not found next to this command".into()))?;
+    run(Command::new(app).args([REGISTER_ARG, "off"]))
 }
 
 #[cfg(windows)]

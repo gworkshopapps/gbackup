@@ -37,6 +37,19 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSLocalNetworkUsageDescription</key><string>GBackup reaches the storage box on your network to keep your backup connected.</string>
 </dict></plist>
 PLIST
+# The daily check: macOS starts the app itself with this when the person asked for it.
+mkdir -p "$APP/Contents/Library/LaunchAgents"
+cat > "$APP/Contents/Library/LaunchAgents/io.gworkshop.gbackup.daily.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>io.gworkshop.gbackup.daily</string>
+  <key>BundleProgram</key><string>Contents/MacOS/GBackup</string>
+  <key>ProgramArguments</key><array><string>GBackup</string><string>--check-overdue</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>10</integer><key>Minute</key><integer>0</integer></dict>
+</dict></plist>
+PLIST
 # Sign with a stable identity when one is available, so macOS remembers
 # "Always Allow" for the keychain across rebuilds. Falls back to ad-hoc.
 # By fingerprint: the same name in two keychains is refused as ambiguous.

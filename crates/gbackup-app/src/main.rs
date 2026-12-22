@@ -62,6 +62,14 @@ fn main() -> eframe::Result {
         check_overdue(&lock_path);
         return Ok(());
     }
+    #[cfg(target_os = "macos")]
+    if let Some(what) = std::env::args().skip_while(|a| a != gbackup_core::daily::REGISTER_ARG).nth(1) {
+        if let Err(e) = access_mac::register_daily_check(what == "on") {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     if let Some(parent) = lock_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }

@@ -133,6 +133,11 @@ impl App {
         if answer.is_some() {
             self.config.settings.daily_check = answer;
             self.save_settings();
+            // The first notification makes macOS ask whether GBackup may show any.
+            // Better now, while the person is here, than in place of the warning.
+            if answer == Some(true) {
+                std::thread::spawn(|| say(&tr("A daily check on your backups"), &tr("You can change this at any time in Settings.")));
+            }
         }
     }
 
