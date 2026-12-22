@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released yet
+## 0.7.14
 
 - **A daily check on your backups.** Your computer's own timer starts GBackup for a moment once a day. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed or its window will not open. GBackup asks you first, and there is a switch in Settings. At a terminal: `gbackup daily-check on` or `off`.
 - **Signed updates on every system.** GBackup installs an update only when the release carries our own signature, on Windows and Linux too.
