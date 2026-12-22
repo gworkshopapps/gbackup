@@ -115,6 +115,13 @@ enum Command {
         #[arg(value_parser = ["on", "off", "status"], default_value = "status")]
         action: String,
     },
+    /// The system's daily look whether scheduled backups still happen: `on`, `off`
+    /// or `status` (the default). It speaks up when one is more than 3 days old,
+    /// even while GBackup is closed.
+    DailyCheck {
+        #[arg(value_parser = ["on", "off", "status"], default_value = "status")]
+        action: String,
+    },
     /// Problem reports to the GBackup team: `on`, `off`, `status` (the default)
     /// or `test`. A report is the error's wording, the app version and your
     /// system. Never file names, folder names, paths or passwords.
@@ -1072,6 +1079,24 @@ fn run(cli: &Cli) -> Result<()> {
                     println!("Connected to \"{}\". See its points in time with:  gbackup snapshots {}", plan.name, plan.name);
                 }
                 println!("Nothing in the backup was changed. Restore with:  gbackup restore <name> --to <folder>");
+            }
+        }
+        Command::DailyCheck { action } => {
+            use gbackup_core::daily;
+            if action != "status" {
+                config.settings.daily_check = Some(action == "on");
+                config.save()?;
+                daily::apply(&config)?;
+            }
+            let on = daily::enabled(&config);
+            if cli.json {
+                out(serde_json::json!({ "daily_check": on }));
+            } else if on {
+                println!("The daily check is on. Turn it off with: gbackup daily-check off");
+            } else if config.settings.daily_check == Some(true) {
+                println!("The daily check starts once a backup has a schedule.");
+            } else {
+                println!("The daily check is off. Turn it on with: gbackup daily-check on");
             }
         }
         Command::Autostart { action } => {

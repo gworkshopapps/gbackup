@@ -10,6 +10,7 @@ pub mod autostart;
 pub mod awake;
 pub mod config;
 pub mod control;
+pub mod daily;
 pub mod engine;
 pub mod error;
 pub mod filters;

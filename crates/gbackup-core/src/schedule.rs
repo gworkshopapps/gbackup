@@ -241,6 +241,11 @@ pub fn auto_status(config: &Config, plan: &Plan, now: i64) -> Auto {
     }
 }
 
+/// The backups with a schedule whose last good one is more than three days old.
+pub fn overdue(config: &Config, now: i64) -> Vec<String> {
+    config.plans.iter().filter(|p| p.schedule != Schedule::Off).filter(|p| config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400)).map(|p| p.name.clone()).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

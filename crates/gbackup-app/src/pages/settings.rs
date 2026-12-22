@@ -7,6 +7,7 @@ impl App {
             fresh.settings = self.config.settings.clone();
             let _ = fresh.save();
             self.tray_failed = false;
+            self.keep_daily_check();
         }
     }
 
@@ -132,6 +133,12 @@ impl App {
                 "Tell me when a backup fails",
                 "A notification when an automatic backup fails, and once a day at most when one is more than three days overdue. Nothing for things that fix themselves, such as an unplugged drive.",
             );
+            let mut daily = self.config.settings.daily_check == Some(true);
+            let was = daily;
+            option(ui, &mut daily, "Check every day that backups still happen", DAILY_CHECK);
+            if daily != was {
+                self.config.settings.daily_check = Some(daily);
+            }
             ui.label(RichText::new(tr("How often each backup runs, and how much history it keeps, are set on the backup itself.")).color(DIM).small());
         });
         ui.add_space(6.0);

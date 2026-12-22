@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "网页浏览器",
 "Other apps": "其他应用",
-"Other files": "其他文件"
+"Other files": "其他文件",
+"A newer GBackup is out": "有更新的 GBackup 可用",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "备份正在进行。更新会等到备份完成，不会打断任何操作。",
+"Version {} is ready. You have version {}.": "版本 {} 已就绪。您当前的版本是 {}。",
+"Later": "稍后",
+"A daily check on your backups": "每日检查备份",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "GBackup 每天检查一次，电脑启动后不久也会检查，时间很短，不会打开窗口。如果某个定时备份已超过 3 天，即使 GBackup 已关闭，也会通知您。",
+"Keep it on": "保持开启",
+"Turn it off": "关闭它",
+"Check every day that backups still happen": "每天检查备份是否仍在进行",
+"This update fixes something important. Please install it soon.": "此更新修复了重要问题，请尽快安装。"
 }

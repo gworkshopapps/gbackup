@@ -4,13 +4,13 @@ GBackup updates itself. You do not need to download anything.
 
 ## What happens
 
-GBackup looks for a newer version when it opens, and every six hours while it stays open. When there is one, it downloads it, checks it, and puts it in place in the background. The button beside Donate, above Settings, then reads **Restart to update**. Nothing pops up. Press the button when it suits you; otherwise the new version is simply used the next time GBackup opens.
+GBackup looks for a newer version when it opens, and every six hours while it stays open. When there is one, it downloads it, checks it, and puts it in place in the background. The button beside Donate, above Settings, then reads **Restart to update**. Only an urgent update, such as a security fix, also opens a box. Press the button when it suits you; otherwise the new version is simply used the next time GBackup opens.
 
 A running backup is not interrupted by an update.
 
 ## How the download is checked
 
-Before anything is replaced, GBackup checks the download against the list of checksums published with the release. On a Mac it also checks that the new app is signed by the same developer as the one you have. A download that fails either check is thrown away and your current version stays as it is.
+Before anything is replaced, GBackup checks the download against the list of checksums published with the release. That list must carry our own signature, made with a key that is not kept on GitHub. On a Mac it also checks that the new app is signed by the same developer as the one you have. A download that fails either check is thrown away and your current version stays as it is.
 
 ## Doing it by hand
 

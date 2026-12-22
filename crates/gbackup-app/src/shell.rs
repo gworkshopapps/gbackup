@@ -14,6 +14,7 @@ impl eframe::App for App {
         // Once, when the app opens: is there a newer version?
         if !self.update_asked {
             self.update_asked = true;
+            self.keep_daily_check();
             if self.config.settings.check_updates {
                 self.check_for_update(ctx);
             }
@@ -143,6 +144,8 @@ impl eframe::App for App {
         self.access_help(&ctx);
         self.skipped_dialog(&ctx);
         self.finish_update(&ctx);
+        self.ask_daily_check(&ctx);
+        self.update_notice(&ctx);
 
         // Quit in the middle of a job: asked once, then done.
         if self.confirm_quit {

@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "Web browsers",
 "Other apps": "Other apps",
-"Other files": "Other files"
+"Other files": "Other files",
+"A newer GBackup is out": "A newer GBackup is out",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "A backup is running. Updating waits until it has finished; nothing is interrupted.",
+"Version {} is ready. You have version {}.": "Version {} is ready. You have version {}.",
+"Later": "Later",
+"A daily check on your backups": "A daily check on your backups",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.",
+"Keep it on": "Keep it on",
+"Turn it off": "Turn it off",
+"Check every day that backups still happen": "Check every day that backups still happen",
+"This update fixes something important. Please install it soon.": "This update fixes something important. Please install it soon."
 }

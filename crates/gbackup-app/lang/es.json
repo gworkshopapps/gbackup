@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "Navegadores",
 "Other apps": "Otras apps",
-"Other files": "Otros archivos"
+"Other files": "Otros archivos",
+"A newer GBackup is out": "Hay un GBackup más nuevo",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "Hay una copia en curso. La actualización espera a que termine; no se interrumpe nada.",
+"Version {} is ready. You have version {}.": "La versión {} está lista. Tienes la versión {}.",
+"Later": "Más tarde",
+"A daily check on your backups": "Una comprobación diaria de sus copias",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "Una vez al día, también poco después de encender el ordenador, GBackup mira un momento sin abrir ninguna ventana. Si una copia programada tiene más de 3 días, le avisa, incluso con GBackup cerrado.",
+"Keep it on": "Dejarla activada",
+"Turn it off": "Desactivarla",
+"Check every day that backups still happen": "Comprobar cada día que se siguen haciendo copias",
+"This update fixes something important. Please install it soon.": "Esta actualización corrige algo importante. Instálela pronto."
 }

@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "Web ブラウザ",
 "Other apps": "その他のアプリ",
-"Other files": "その他のファイル"
+"Other files": "その他のファイル",
+"A newer GBackup is out": "新しい GBackup があります",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "バックアップを実行中です。更新は完了するまで待ちます。中断されることはありません。",
+"Version {} is ready. You have version {}.": "バージョン {} の準備ができました。現在はバージョン {} です。",
+"Later": "後で",
+"A daily check on your backups": "バックアップの毎日の確認",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "1日1回、またコンピューターの起動後しばらくしてから、GBackup がウィンドウを開かずに少しの間だけ確認します。予定されたバックアップが3日より古い場合は、GBackup を閉じていてもお知らせします。",
+"Keep it on": "オンのままにする",
+"Turn it off": "オフにする",
+"Check every day that backups still happen": "バックアップが続いているか毎日確認する",
+"This update fixes something important. Please install it soon.": "このアップデートは重要な問題を修正します。早めにインストールしてください。"
 }

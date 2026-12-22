@@ -261,6 +261,9 @@ pub struct Settings {
     /// Fetch and install a newer version in the background.
     #[serde(default = "default_true")]
     pub auto_update: bool,
+    /// The system's daily look whether backups still happen. None: not asked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daily_check: Option<bool>,
     /// The person has been told about problem reports. Nothing is sent before.
     #[serde(default)]
     pub reports_notice_seen: bool,
@@ -272,7 +275,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, problem_reports: true, check_updates: true, auto_update: true, reports_notice_seen: false, without_full_access: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, problem_reports: true, check_updates: true, auto_update: true, daily_check: None, reports_notice_seen: false, without_full_access: false }
     }
 }
 

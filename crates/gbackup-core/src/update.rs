@@ -42,6 +42,14 @@ pub struct Asset {
 pub struct Release {
     pub version: String,
     pub assets: Vec<Asset>,
+    /// This program is older than the version the release calls urgent.
+    pub urgent: bool,
+}
+
+/// The line `<!-- urgent-since: 0.7.13 -->` in a release's text: whoever has an
+/// older version should not wait. No such line, or an unreadable one: not urgent.
+fn urgent_since(text: &str) -> Option<&str> {
+    text.split_once("<!-- urgent-since:")?.1.split_once("-->").map(|(version, _)| version.trim())
 }
 
 /// What GitHub says about a release, as far as it is needed here.
@@ -58,7 +66,8 @@ fn read_release(body: &serde_json::Value) -> Option<Release> {
                 .collect()
         })
         .unwrap_or_default();
-    Some(Release { version, assets })
+    let urgent = body.get("body").and_then(|b| b.as_str()).and_then(urgent_since).is_some_and(|since| is_newer(since, env!("CARGO_PKG_VERSION")));
+    Some(Release { version, assets, urgent })
 }
 
 /// The newest release, when it is later than this program.
@@ -89,6 +98,17 @@ mod tests {
         assert_eq!(release.version, "1.2.3");
         assert_eq!(release.assets, vec![Asset { name: "a.dmg".into(), url: "https://example.com/a.dmg".into(), size: Some(5) }]);
         assert!(read_release(&serde_json::json!({"name": "no tag"})).is_none());
+    }
+
+    #[test]
+    fn only_an_older_version_is_told_to_hurry() {
+        let urgent = |text: &str| read_release(&serde_json::json!({"tag_name": "v9.9.9", "body": text})).unwrap().urgent;
+        assert!(urgent("Notes\n\n<!-- urgent-since: 9.0.0 -->"));
+        assert!(!urgent(concat!("<!-- urgent-since: ", env!("CARGO_PKG_VERSION"), " -->")));
+        assert!(!urgent("<!-- urgent-since: 0.0.1 -->"));
+        assert!(!urgent("Notes only"));
+        assert!(!urgent("<!-- urgent-since: soon -->"));
+        assert!(!urgent("<!-- urgent-since: 9.0.0"));
     }
 
     #[test]

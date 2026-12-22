@@ -91,6 +91,15 @@ fn listed_sum(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+/// Whose signature a release's list of checksums must carry. The other half of
+/// this key is not on GitHub, so whoever gets in there still cannot make an
+/// update that GBackup installs.
+const UPDATE_KEY: [u8; 32] = [0x64, 0x86, 0x42, 0x34, 0x59, 0x71, 0x69, 0x97, 0x6f, 0x62, 0x03, 0x92, 0xda, 0x47, 0x7b, 0xe1, 0x54, 0x94, 0xad, 0xa4, 0x6a, 0xb4, 0x80, 0x38, 0x9f, 0x8d, 0x74, 0x21, 0x08, 0x37, 0x5e, 0x35];
+
+fn signed(list: &[u8], signature: &[u8]) -> bool {
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, UPDATE_KEY).verify(list, signature).is_ok()
+}
+
 fn megabytes(bytes: u64) -> String {
     format!("{:.0} MB", bytes as f64 / 1_048_576.0)
 }
@@ -271,6 +280,7 @@ pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<Pa
     let name = asset_name(&release.version).ok_or("there is no download for this kind of computer")?;
     let asset = release.assets.iter().find(|a| a.name == name).ok_or_else(|| format!("the release has no {name}"))?;
     let sums = release.assets.iter().find(|a| a.name == "SHA256SUMS.txt").ok_or("the release has no list of checksums, so it was not installed")?;
+    let signature = release.assets.iter().find(|a| a.name == "SHA256SUMS.txt.sig").ok_or("the release is not signed, so it was not installed")?;
 
     let work = std::env::temp_dir().join(format!("gbackup-update-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&work);
@@ -279,7 +289,12 @@ pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<Pa
     std::fs::create_dir(&work).map_err(|e| e.to_string())?;
     let result = (|| {
         say("Checking the download".into());
-        let listed = client()?.get(&sums.url).send().and_then(|r| r.error_for_status()).and_then(|r| r.text()).map_err(|e| format!("the list of checksums could not be read: {e}"))?;
+        let listed = client()?.get(&sums.url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()).map_err(|e| format!("the list of checksums could not be read: {e}"))?;
+        let mark = client()?.get(&signature.url).send().and_then(|r| r.error_for_status()).and_then(|r| r.bytes()).map_err(|e| format!("the release's signature could not be read: {e}"))?;
+        if !signed(&listed, &mark) {
+            return Err("the release is not signed by GBackup's developer, so it was not installed".to_string());
+        }
+        let listed = String::from_utf8_lossy(&listed);
         let expected = listed_sum(&listed, &name).ok_or_else(|| format!("the list of checksums does not name {name}, so it was not installed"))?;
         let file = work.join(&name);
         let got = fetch(&asset.url, &file, asset.size, say)?;
@@ -329,6 +344,15 @@ mod tests {
         assert_eq!(listed_sum(&sums, "GBackup-1.2.3-Windows-x64.zip"), Some("b".repeat(64)));
         assert_eq!(listed_sum(&sums, "other"), None);
         assert_eq!(listed_sum(&sums, "missing"), None);
+    }
+
+    #[test]
+    fn only_our_own_signature_counts() {
+        // Made with the real key; one letter changed, or no signature, is refused.
+        let sig: Vec<u8> = (0..128).step_by(2).map(|i| u8::from_str_radix(&"f322d45fb0d5cc3ef6ee3764434a4ff34e31b4229deb82bcaddb92c4fce01625061df7bcf9b358b56ab39e9e079c8938df1c8caec86269b10714d1b1758d8a01"[i..i + 2], 16).unwrap()).collect();
+        assert!(signed(b"GBackup update key check\n", &sig));
+        assert!(!signed(b"GBackup update key Check\n", &sig));
+        assert!(!signed(b"GBackup update key check\n", b""));
     }
 
     #[test]

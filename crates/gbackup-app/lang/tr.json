@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "Web tarayıcıları",
 "Other apps": "Diğer uygulamalar",
-"Other files": "Diğer dosyalar"
+"Other files": "Diğer dosyalar",
+"A newer GBackup is out": "Daha yeni bir GBackup çıktı",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "Bir yedekleme sürüyor. Güncelleme bitene kadar bekler; hiçbir şey kesilmez.",
+"Version {} is ready. You have version {}.": "Sürüm {} hazır. Sizdeki sürüm {}.",
+"Later": "Sonra",
+"A daily check on your backups": "Yedekleriniz için günlük denetim",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "GBackup günde bir kez, bilgisayar açıldıktan kısa süre sonra da, pencere açmadan kısaca bakar. Zamanlanmış bir yedek 3 günden eskiyse, GBackup kapalı olsa bile size haber verir.",
+"Keep it on": "Açık kalsın",
+"Turn it off": "Kapat",
+"Check every day that backups still happen": "Yedeklemenin sürdüğünü her gün denetle",
+"This update fixes something important. Please install it soon.": "Bu güncelleme önemli bir sorunu gideriyor. Lütfen yakında yükleyin."
 }

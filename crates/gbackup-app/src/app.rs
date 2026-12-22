@@ -100,6 +100,8 @@ pub(crate) struct App {
     pub(crate) update: Arc<Mutex<Option<Update>>>,
     /// When a newer version was last looked for.
     pub(crate) update_looked: Option<Instant>,
+    /// The urgent version that has been announced in this run, so it is said once.
+    pub(crate) update_told: Option<String>,
     /// The update button was pressed: GBackup opens again by itself once the new version is in place.
     pub(crate) update_wanted: bool,
     pub(crate) update_checking: Arc<std::sync::atomic::AtomicBool>,
@@ -226,6 +228,7 @@ impl App {
             adding_share: None,
             update: Arc::new(Mutex::new(None)),
             update_looked: None,
+            update_told: None,
             update_wanted: false,
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             update_asked: false,
@@ -299,14 +302,14 @@ impl App {
         }
         // `--skipped <plan>` opens the list of what its last backup skipped, and
         // `--access-help` the helper beside System Settings, `--update-out` the
-        // button for a newer version. All for screenshots.
+        // button for a newer version (with `--urgent`, the box too). All for screenshots.
         {
             let args: Vec<String> = std::env::args().collect();
             if let Some(plan) = args.iter().position(|a| a == "--skipped").and_then(|i| args.get(i + 1)).and_then(|n| app.config.plan(n).ok().cloned()) {
                 app.open_skipped(&plan);
             }
             if args.iter().any(|a| a == "--update-out") {
-                let release = gbackup_core::update::Release { version: "9.9.9".into(), assets: Vec::new() };
+                let release = gbackup_core::update::Release { version: "9.9.9".into(), assets: Vec::new(), urgent: args.iter().any(|a| a == "--urgent") };
                 *app.update.lock().unwrap() = Some(Update { release, step: UpdateStep::Found });
             }
             if args.iter().any(|a| a == "--access-help") {

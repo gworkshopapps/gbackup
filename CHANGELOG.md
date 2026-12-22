@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- **A daily check on your backups.** Your computer's own timer starts GBackup for a moment once a day. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed or its window will not open. GBackup asks you first, and there is a switch in Settings. At a terminal: `gbackup daily-check on` or `off`.
+- **Signed updates on every system.** GBackup installs an update only when the release carries our own signature, on Windows and Linux too.
+- **An urgent update also says so in a box**, once each time GBackup opens. Any other update only shows as the button above Settings.
+
 ## 0.7.13
 
 - **GBackup opens again when a backup is overdue.** On a Mac whose last backup is more than 3 days old, version 0.7.12 and older can close right after opening. Backups stop too. Download 0.7.13 by hand from [gbackupapp.com](https://gbackupapp.com) and put it in place of the old one; your backups and settings stay as they are.

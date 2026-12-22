@@ -333,6 +333,18 @@ pub(crate) fn dialog<R>(ctx: &egui::Context, id: &'static str, content: impl FnO
     egui::Modal::new(egui::Id::new(id)).frame(dialog_frame(ctx)).show(ctx, content).inner
 }
 
+/// The X in a dialog's upper right corner. Drawn over the padding, so it takes
+/// no room from what the dialog says. True when it, or Esc, was pressed.
+pub(crate) fn dialog_x(ui: &mut egui::Ui) -> bool {
+    let corner = ui.max_rect().right_top() + egui::vec2(6.0, -6.0);
+    let place = egui::Rect::from_center_size(corner, egui::vec2(26.0, 26.0));
+    // A child of its own: `put` would push down everything after it.
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(place));
+    child.spacing_mut().button_padding = egui::Vec2::ZERO;
+    let x = child.add(egui::Button::new(RichText::new(icon::X).size(15.0).color(DIM)).frame_when_inactive(false).min_size(place.size()));
+    x.on_hover_text(tr("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
 /// The backdrop of a row in the side list: a quiet card that lights up under
 /// the pointer, and carries an accent edge and bar when it is the open one.
 pub(crate) fn row_backdrop(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: egui::Rect, selected: bool, hovered: bool) {
@@ -345,4 +357,38 @@ pub(crate) fn row_backdrop(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: eg
     };
     let shapes = vec![egui::Shape::rect_filled(rect, 8.0, fill), egui::Shape::rect_stroke(rect, 8.0, egui::Stroke::new(width, edge), egui::StrokeKind::Inside)];
     ui.painter().set(slot, egui::Shape::Vec(shapes));
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+
+    #[test]
+    fn the_x_and_esc_close_a_dialog() {
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let run = |ctx: &egui::Context, events: Vec<egui::Event>| {
+            let (mut closed, mut corner) = (false, egui::Pos2::ZERO);
+            let input = egui::RawInput { screen_rect: Some(screen), events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                dialog(ui.ctx(), "test", |ui| {
+                    ui.set_width(420.0);
+                    corner = ui.max_rect().right_top() + egui::vec2(6.0, -6.0);
+                    closed = dialog_x(ui);
+                    ui.label("words");
+                });
+            });
+            out.textures_delta.clear();
+            (closed, corner)
+        };
+        let ctx = egui::Context::default();
+        run(&ctx, vec![]);
+        let (closed, at) = run(&ctx, vec![]);
+        assert!(!closed);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        run(&ctx, vec![egui::Event::PointerMoved(at)]);
+        run(&ctx, vec![press(true)]);
+        assert!(run(&ctx, vec![press(false)]).0, "the X does not close it");
+        let esc = egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        assert!(run(&ctx, vec![esc]).0, "Esc does not close it");
+    }
 }

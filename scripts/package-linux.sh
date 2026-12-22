@@ -47,6 +47,7 @@ BIN="$HOME/.local/bin"
 APPS="$HOME/.local/share/applications"
 ICONS="$HOME/.local/share/icons/hicolor/256x256/apps"
 if [ "${1:-}" = "--remove" ]; then
+  "$BIN/gbackup" daily-check off >/dev/null 2>&1 || true
   rm -f "$BIN/gbackup" "$BIN/gbackup-app" "$APPS/gbackup.desktop" "$ICONS/gbackup.png"
   echo "GBackup was removed. Your backups and settings were not touched."
   exit 0

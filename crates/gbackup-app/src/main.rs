@@ -58,6 +58,10 @@ fn main() -> eframe::Result {
     }));
     // Only one copy of the app at a time: a second launch just exits.
     let lock_path = gbackup_core::config::home_dir().map(|d| d.join("app.lock")).unwrap_or_else(|_| std::env::temp_dir().join("gbackup-app.lock"));
+    if std::env::args().any(|a| a == gbackup_core::daily::ARG) {
+        check_overdue(&lock_path);
+        return Ok(());
+    }
     if let Some(parent) = lock_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }

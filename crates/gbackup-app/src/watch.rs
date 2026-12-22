@@ -9,6 +9,9 @@ use crate::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+/// What the daily check does, in the question and in Settings.
+pub(crate) const DAILY_CHECK: &str = "Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.";
+
 /// Seconds between two looks.
 const EVERY: u64 = 20;
 
@@ -89,20 +92,47 @@ impl App {
 
     /// Say so, once a day at most, when a scheduled backup has not succeeded for days.
     fn say_overdue(&mut self) {
-        let now = chrono::Utc::now().timestamp();
-        let overdue: Vec<String> = self
-            .config
-            .plans
-            .iter()
-            .filter(|p| p.schedule != Schedule::Off)
-            .filter(|p| self.config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400))
-            .map(|p| p.name.clone())
-            .collect();
+        let overdue = schedule::overdue(&self.config, chrono::Utc::now().timestamp());
         for name in overdue {
             if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
                 self.overdue_notified.insert(name.clone(), Instant::now());
                 self.notify(&tr("Backup is overdue"), &tf("\"{}\" has not been backed up for more than 3 days.", &[&name]));
             }
+        }
+    }
+
+    /// Keep the system's daily check as the settings ask, away from the window's thread.
+    pub(crate) fn keep_daily_check(&self) {
+        let config = self.config.clone();
+        std::thread::spawn(move || gbackup_core::daily::keep(&config));
+    }
+
+    /// Asked once, when there is a backup with a schedule. Nothing is put in place before the answer.
+    pub(crate) fn ask_daily_check(&mut self, ctx: &egui::Context) {
+        if !gbackup_core::daily::to_ask(&self.config) || !self.config.settings.reports_notice_seen || self.form.is_some() || self.confirm_quit || self.ask_access.is_some() || self.pending_remove.is_some() || self.renaming.is_some() {
+            return;
+        }
+        let mut answer = None;
+        dialog(ctx, "daily-check", |ui| {
+            ui.set_width(460.0);
+            ui.label(RichText::new(ic(icon::SHIELD_CHECK, "A daily check on your backups")).size(18.0).strong());
+            ui.add_space(6.0);
+            ui.label(tr(DAILY_CHECK));
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr("You can change this at any time in Settings.")).color(DIM).small());
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if primary(ui, "Keep it on", true).clicked() {
+                    answer = Some(true);
+                }
+                if ui.add(egui::Button::new(tr("Turn it off")).min_size(egui::vec2(120.0, 36.0))).clicked() {
+                    answer = Some(false);
+                }
+            });
+        });
+        if answer.is_some() {
+            self.config.settings.daily_check = answer;
+            self.save_settings();
         }
     }
 
@@ -124,4 +154,33 @@ static STARTED: OnceLock<Instant> = OnceLock::new();
 /// Called first thing in `main`: the moment the app was started.
 pub(crate) fn mark_start() {
     let _ = STARTED.set(Instant::now());
+}
+
+/// The daily check, run by the system's timer: no window. Says so when backups have stopped.
+pub(crate) fn check_overdue(lock: &std::path::Path) {
+    // At login GBackup itself may be starting too: let it go first.
+    if std::env::var_os("GBACKUP_HOME").is_none() {
+        std::thread::sleep(std::time::Duration::from_secs(120));
+    }
+    // GBackup is open: it says so itself. (Held for a moment only, so an opening GBackup is not turned away.)
+    let open = std::fs::File::open(lock).is_ok_and(|f| !fs4::fs_std::FileExt::try_lock_shared(&f).unwrap_or(true));
+    let Ok(config) = Config::load() else { return };
+    if open {
+        return;
+    }
+    gbackup_core::daily::keep(&config);
+    i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
+    for name in gbackup_core::daily::to_say(&config, chrono::Utc::now().timestamp()) {
+        gbackup_core::logfile::write(&format!("[{name}] daily check: overdue, and GBackup is not open"));
+        say(&tr("Backup is overdue"), &tf("\"{}\" has not been backed up for more than 3 days.", &[&name]));
+    }
+}
+
+/// Show a notification and wait until it is delivered.
+fn say(title: &str, body: &str) {
+    #[cfg(target_os = "macos")]
+    let _ = notify_rust::set_application("io.gworkshop.gbackup");
+    if let Err(e) = notify_rust::Notification::new().appname("GBackup").summary(title).body(body).show() {
+        gbackup_core::logfile::write(&format!("the notification could not be shown: {e}"));
+    }
 }

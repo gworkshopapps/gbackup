@@ -65,6 +65,41 @@ impl App {
     }
 
     // "Watch therefore: for ye know not what hour your Lord doth come." Matthew 24:42 (KJV)
+    /// An urgent update also says so by itself, once per run; for any other the
+    /// button in the side column is enough. Held back while something else is asked.
+    pub(crate) fn update_notice(&mut self, ctx: &egui::Context) {
+        let Some(update) = self.update.lock().ok().and_then(|u| u.clone()) else { return };
+        let version = update.release.version.clone();
+        if !update.release.urgent || self.update_told.as_deref() == Some(version.as_str()) || gbackup_core::daily::to_ask(&self.config) || self.confirm_quit || self.ask_access.is_some() || self.pending_remove.is_some() || self.renaming.is_some() {
+            return;
+        }
+        let mut close = false;
+        dialog(ctx, "update-out", |ui| {
+            ui.set_width(420.0);
+            close = dialog_x(ui);
+            ui.label(RichText::new(ic(icon::ARROW_CIRCLE_UP, "A newer GBackup is out")).size(18.0).strong());
+            ui.add_space(6.0);
+            ui.label(RichText::new(tf("Version {} is ready. You have version {}.", &[&version, env!("CARGO_PKG_VERSION")])).color(DIM));
+            ui.label(tr("This update fixes something important. Please install it soon."));
+            if self.busy() {
+                ui.label(RichText::new(tr("A backup is running. Updating waits until it has finished; nothing is interrupted.")).color(DIM));
+            }
+            ui.add_space(14.0);
+            self.update_problem(ui);
+            // One row: "Later" as wide as it needs, the update button the rest, so
+            // the longest translations fit.
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 34.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close |= ui.add(egui::Button::new(tr("Later")).corner_radius(8).min_size(egui::vec2(110.0, 34.0))).clicked();
+                self.update_press(ui, ctx);
+            });
+        });
+        // Pressing the update button also puts the notice away: the side column shows how it goes.
+        let moved_on = self.update.lock().ok().and_then(|u| u.as_ref().map(|u| !matches!(u.step, UpdateStep::Found | UpdateStep::Failed(_)) && matches!(update.step, UpdateStep::Found))).unwrap_or(false);
+        if close || moved_on {
+            self.update_told = Some(version);
+        }
+    }
+
     /// The button was pressed and the new version is in place: open it. While a
     /// backup runs or something is being filled in, the button stays instead.
     pub(crate) fn finish_update(&mut self, ctx: &egui::Context) {

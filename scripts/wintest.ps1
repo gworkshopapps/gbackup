@@ -139,6 +139,18 @@ if (((& $G autostart) -join ' ') -match 'does not start by itself') {
     Check 'and off again, leaving nothing behind' ((& $G --json autostart | ConvertFrom-Json).start_at_login -eq $false)
 }
 
+# The daily check: a scheduled task, asked for and taken away. Skipped where a real one is in place.
+function DailyTask { Get-ScheduledTask -TaskName 'GBackup daily check' -ErrorAction SilentlyContinue }
+if (-not (DailyTask)) {
+    Check 'no daily check before it is asked for' ((& $G --json daily-check | ConvertFrom-Json).daily_check -eq $false)
+    & $G plan schedule docs daily@12:00 | Out-Null; & $G daily-check on | Out-Null
+    $task = DailyTask
+    Check 'the daily check can be turned on' ($task -and $task.Actions[0].Arguments -eq '--check-overdue' -and $task.Triggers[0].EndBoundary -and (& $G --json daily-check | ConvertFrom-Json).daily_check -eq $true)
+    & $G daily-check off | Out-Null
+    Check 'and off again, leaving no task behind' (-not (DailyTask))
+    & $G plan schedule docs off | Out-Null
+}
+
 # Recovery drive: a full copy that restores on another computer with nothing else.
 New-Item -ItemType Directory -Force "$T\usb" | Out-Null
 & $G -q recovery-drive hist "$T\usb" | Out-Null

@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "Webbrowsers",
 "Other apps": "Andere apps",
-"Other files": "Andere bestanden"
+"Other files": "Andere bestanden",
+"A newer GBackup is out": "Er is een nieuwere GBackup",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "Er loopt een back-up. Bijwerken wacht tot die klaar is; er wordt niets onderbroken.",
+"Version {} is ready. You have version {}.": "Versie {} staat klaar. Je hebt versie {}.",
+"Later": "Later",
+"A daily check on your backups": "Een dagelijkse controle van je back-ups",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "Eén keer per dag, ook kort nadat de computer is opgestart, kijkt GBackup even zonder een venster te openen. Is een geplande back-up ouder dan 3 dagen, dan krijg je een melding, ook als GBackup gesloten is.",
+"Keep it on": "Aan laten",
+"Turn it off": "Uitzetten",
+"Check every day that backups still happen": "Elke dag controleren of er nog back-ups worden gemaakt",
+"This update fixes something important. Please install it soon.": "Deze update verhelpt iets belangrijks. Installeer hem snel."
 }

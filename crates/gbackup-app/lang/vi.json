@@ -500,5 +500,15 @@
 "WhatsApp": "WhatsApp",
 "Web browsers": "Trình duyệt web",
 "Other apps": "Ứng dụng khác",
-"Other files": "Tệp khác"
+"Other files": "Tệp khác",
+"A newer GBackup is out": "Đã có GBackup mới hơn",
+"A backup is running. Updating waits until it has finished; nothing is interrupted.": "Đang sao lưu. Việc cập nhật sẽ chờ đến khi xong; không có gì bị gián đoạn.",
+"Version {} is ready. You have version {}.": "Phiên bản {} đã sẵn sàng. Bạn đang dùng phiên bản {}.",
+"Later": "Để sau",
+"A daily check on your backups": "Kiểm tra bản sao lưu hằng ngày",
+"Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.": "Mỗi ngày một lần, và cả ngay sau khi máy tính khởi động, GBackup kiểm tra trong chốc lát mà không mở cửa sổ. Nếu một bản sao lưu theo lịch đã cũ hơn 3 ngày, GBackup sẽ báo cho bạn, kể cả khi đang đóng.",
+"Keep it on": "Giữ bật",
+"Turn it off": "Tắt",
+"Check every day that backups still happen": "Kiểm tra mỗi ngày xem việc sao lưu có còn diễn ra không",
+"This update fixes something important. Please install it soon.": "Bản cập nhật này sửa một lỗi quan trọng. Vui lòng sớm cài đặt."
 }
