@@ -94,11 +94,14 @@ impl App {
             Some(r) => (r.outcome.is_none(), r.outcome.clone().and_then(|o| o.ok())),
             None => (false, None),
         });
-        if let Some(problem) = &state.check_problem {
+        if state.check_problem.is_some() {
             card(ui, |ui| {
                 ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
                 ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup."));
-                ui.label(RichText::new(problem.chars().take(300).collect::<String>()).color(DIM).small());
+                ui.add_space(4.0);
+                if ui.button(ic(icon::FILE_TEXT, "Open the log")).clicked() {
+                    open_log();
+                }
             });
             ui.add_space(6.0);
         } else if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some()) {
@@ -160,7 +163,7 @@ impl App {
                 let by_itself = self.config.settings.auto_check && plan.schedule != Schedule::Off;
                 let checked = state.last_check_unix.max(state.last_verified_unix);
                 // Not wanted and never done: not mentioned.
-                let show_checked = by_itself || checked.is_some();
+                let show_checked = (by_itself || checked.is_some()) && state.check_problem.is_none();
                 ui.columns(3 + usize::from(show_checked) + usize::from(skipped), |cols| {
                     cell(
                         &mut cols[0],
@@ -562,7 +565,7 @@ fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: O
                 if state.last_unreadable > 0 {
                     // Always said; in yellow when something of the person's own is among them.
                     let colour = if state.own_files_skipped() { WARN } else { DIM };
-                    let words = format!("{}  {} {}", tf("{} items skipped", &[&grouped(state.last_unreadable)]), tr("See why"), icon::CARET_RIGHT);
+                    let words = format!("{}  {} {}", if state.last_unreadable == 1 { tr("1 item skipped") } else { tf("{} items skipped", &[&grouped(state.last_unreadable)]) }, tr("See why"), icon::CARET_RIGHT);
                     see = ui.add(egui::Label::new(RichText::new(words).color(colour)).sense(egui::Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
                 }
                 if let Some(t) = state.last_check_unix.max(state.last_verified_unix) {

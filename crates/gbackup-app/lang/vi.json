@@ -528,5 +528,6 @@
 "Checking the backup": "Đang kiểm tra bản sao lưu",
 "The backup has a problem": "Bản sao lưu có vấn đề",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Một phần dữ liệu lưu ở nơi đích bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này và nhấn Xác minh để kiểm tra toàn bộ bản sao lưu.",
-"last try failed": "lần thử trước thất bại"
+"last try failed": "lần thử trước thất bại",
+"1 item skipped": "Đã bỏ qua 1 mục"
 }

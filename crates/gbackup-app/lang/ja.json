@@ -528,5 +528,6 @@
 "Checking the backup": "バックアップを確認中",
 "The backup has a problem": "バックアップに問題があります",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "保存先のデータの一部が壊れているか、見つかりません。このコンピューターのファイルはそのまま残し、「検証」を押してバックアップ全体を確認してください。",
-"last try failed": "前回は失敗"
+"last try failed": "前回は失敗",
+"1 item skipped": "1 項目をスキップしました"
 }

@@ -528,5 +528,6 @@
 "Checking the backup": "De back-up wordt gecontroleerd",
 "The backup has a problem": "De back-up heeft een probleem",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Een deel van wat op de bestemming staat is beschadigd of ontbreekt. Bewaar de bestanden op deze computer en druk op Controleren om de hele back-up te controleren.",
-"last try failed": "laatste poging mislukt"
+"last try failed": "laatste poging mislukt",
+"1 item skipped": "1 item overgeslagen"
 }

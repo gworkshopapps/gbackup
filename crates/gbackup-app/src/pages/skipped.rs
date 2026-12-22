@@ -57,7 +57,7 @@ impl App {
         let mut open = view.open;
         dialog(ctx, "skipped", |ui| {
             ui.set_width(460.0);
-            ui.label(RichText::new(tf("{} items skipped", &[&grouped(count)])).size(19.0).strong());
+            ui.label(RichText::new(if count == 1 { tr("1 item skipped") } else { tf("{} items skipped", &[&grouped(count)]) }).size(19.0).strong());
             ui.label(RichText::new(tr("Everything else is safely backed up.")).color(DIM));
             ui.add_space(8.0);
             egui::ScrollArea::vertical().max_height(330.0).show(ui, |ui| {

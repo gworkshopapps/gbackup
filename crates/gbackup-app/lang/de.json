@@ -528,5 +528,6 @@
 "Checking the backup": "Die Sicherung wird geprüft",
 "The backup has a problem": "Die Sicherung hat ein Problem",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Ein Teil dessen, was am Ziel gespeichert ist, ist beschädigt oder fehlt. Behalte die Dateien auf diesem Computer und drücke „Prüfen“, um die ganze Sicherung zu prüfen.",
-"last try failed": "letzter Versuch fehlgeschlagen"
+"last try failed": "letzter Versuch fehlgeschlagen",
+"1 item skipped": "1 Objekt übersprungen"
 }

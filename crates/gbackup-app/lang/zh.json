@@ -528,5 +528,6 @@
 "Checking the backup": "正在检查备份",
 "The backup has a problem": "备份有问题",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "目标位置保存的部分数据已损坏或丢失。请保留这台电脑上的文件，并点按“验证”检查整个备份。",
-"last try failed": "上次尝试失败"
+"last try failed": "上次尝试失败",
+"1 item skipped": "已跳过 1 个项目"
 }

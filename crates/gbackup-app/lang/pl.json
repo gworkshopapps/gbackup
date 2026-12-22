@@ -528,5 +528,6 @@
 "Checking the backup": "Sprawdzanie kopii",
 "The backup has a problem": "Kopia ma problem",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Część danych zapisanych w miejscu docelowym jest uszkodzona lub jej brakuje. Zachowaj pliki na tym komputerze i naciśnij Zweryfikuj, aby sprawdzić całą kopię.",
-"last try failed": "ostatnia próba nieudana"
+"last try failed": "ostatnia próba nieudana",
+"1 item skipped": "Pominięto 1 element"
 }

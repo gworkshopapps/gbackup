@@ -528,5 +528,6 @@
 "Checking the backup": "Vérification de la sauvegarde",
 "The backup has a problem": "La sauvegarde a un problème",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Une partie de ce qui est stocké à la destination est endommagée ou manquante. Gardez les fichiers sur cet ordinateur et cliquez sur Vérifier pour contrôler toute la sauvegarde.",
-"last try failed": "dernier essai échoué"
+"last try failed": "dernier essai échoué",
+"1 item skipped": "1 élément ignoré"
 }
