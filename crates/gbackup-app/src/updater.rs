@@ -77,6 +77,7 @@ impl App {
         let mut close = false;
         dialog(ctx, "update-out", |ui| {
             ui.set_width(420.0);
+            close = dialog_x(ui);
             ui.label(RichText::new(ic(icon::ARROW_CIRCLE_UP, "A newer GBackup is out")).size(18.0).strong());
             ui.add_space(6.0);
             ui.label(RichText::new(tf("Version {} is ready. You have version {}.", &[&version, env!("CARGO_PKG_VERSION")])).color(DIM));
@@ -84,12 +85,13 @@ impl App {
                 ui.label(RichText::new(tr("A backup is running. Updating waits until it has finished; nothing is interrupted.")).color(DIM));
             }
             ui.add_space(14.0);
-            self.update_button(ui, ctx);
-            ui.add_space(6.0);
-            let later = ui.add(egui::Button::new(tr("Later")).min_size(egui::vec2(ui.available_width(), 32.0)));
-            if later.clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                close = true;
-            }
+            self.update_problem(ui);
+            // One row: "Later" as wide as it needs, the update button the rest, so
+            // the longest translations fit.
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 34.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                close |= ui.add(egui::Button::new(tr("Later")).corner_radius(8).min_size(egui::vec2(110.0, 34.0))).clicked();
+                self.update_press(ui, ctx);
+            });
         });
         // Pressing the update button also puts the notice away: the side column shows how it goes.
         let moved_on = self.update.lock().ok().and_then(|u| u.as_ref().map(|u| !matches!(u.step, UpdateStep::Found | UpdateStep::Failed(_)) && matches!(update.step, UpdateStep::Found))).unwrap_or(false);
@@ -101,6 +103,18 @@ impl App {
     /// The update button, as wide as the room it is given. Nothing is drawn
     /// when this is the newest version.
     pub(crate) fn update_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.update_problem(ui);
+        self.update_press(ui, ctx);
+    }
+
+    /// Why the update could not be installed, when it could not.
+    fn update_problem(&self, ui: &mut egui::Ui) {
+        if let Some(UpdateStep::Failed(why)) = self.update.lock().ok().and_then(|u| u.as_ref().map(|u| u.step.clone())) {
+            ui.label(RichText::new(tf("The update could not be installed: {}", &[&tr(why)])).size(11.0).color(WARN));
+        }
+    }
+
+    fn update_press(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let Some(update) = self.update.lock().ok().and_then(|u| u.clone()) else { return };
         let version = update.release.version.clone();
         // Exactly as wide as its room; wording too long for it is cut short, never spilled.
@@ -108,9 +122,6 @@ impl App {
         let button = |text: String| egui::Button::new(RichText::new(text).size(12.5).strong().color(Color32::BLACK)).fill(ACCENT).corner_radius(8).min_size(wide).wrap_mode(egui::TextWrapMode::Truncate);
         match update.step {
             UpdateStep::Found | UpdateStep::Failed(_) => {
-                if let UpdateStep::Failed(why) = &update.step {
-                    ui.label(RichText::new(tf("The update could not be installed: {}", &[&tr(why)])).size(11.0).color(WARN));
-                }
                 if ui.add(button(ic(icon::ARROW_CIRCLE_UP, &tf("Update to version {}", &[&version])))).clicked() {
                     let here = install::target().filter(|exe| install::can_install(exe));
                     if here.is_some() && matches!(update.step, UpdateStep::Found) {

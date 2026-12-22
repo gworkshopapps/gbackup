@@ -294,11 +294,16 @@ impl App {
             app.form = None;
         }
         // `--skipped <plan>` opens the list of what its last backup skipped, and
-        // `--access-help` the helper beside System Settings. Both for screenshots.
+        // `--access-help` the helper beside System Settings, `--update-out` the
+        // notice of a newer version. All for screenshots.
         {
             let args: Vec<String> = std::env::args().collect();
             if let Some(plan) = args.iter().position(|a| a == "--skipped").and_then(|i| args.get(i + 1)).and_then(|n| app.config.plan(n).ok().cloned()) {
                 app.open_skipped(&plan);
+            }
+            if args.iter().any(|a| a == "--update-out") {
+                let release = gbackup_core::update::Release { version: "9.9.9".into(), assets: Vec::new() };
+                *app.update.lock().unwrap() = Some(Update { release, step: UpdateStep::Ready("/nowhere".into()) });
             }
             if args.iter().any(|a| a == "--access-help") {
                 app.access_help = Some(AccessHelp::new());

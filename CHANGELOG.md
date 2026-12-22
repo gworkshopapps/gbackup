@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- **The "A newer GBackup is out" box is tidier.** Its two buttons stand side by side, and an X in the corner (or Esc) closes it, the same as "Later".
+
 ## 0.7.12
 
 - **A slow network share is seen to move.** On a slow line, what has reached the destination now counts up while each piece is being sent, instead of standing still for minutes at a time.
