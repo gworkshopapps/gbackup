@@ -58,8 +58,15 @@ impl eframe::App for App {
             if let Some((plan, error)) = failed {
                 // Said once per failure, not every time the same thing fails again.
                 if self.told.get(&plan) != Some(&error) && !error.contains("already being worked on") {
-                    self.notify(&tr("Backup did not finish"), &format!("\"{plan}\": {}", tr(&error)));
+                    let checked = error.starts_with("Problems found");
+                    self.notify(&tr(if checked { "The backup has a problem" } else { "Backup did not finish" }), &format!("\"{plan}\": {}", tr(&error)));
                     self.told.insert(plan, error);
+                }
+            }
+            // A weekly check that went well says so in the page's own words.
+            if let Ok(mut r) = self.run.lock() {
+                if r.as_ref().is_some_and(|r| r.kind == CHECKING && matches!(&r.outcome, Some(Ok(_)))) {
+                    *r = None;
                 }
             }
             self.config = Config::load().unwrap_or_default();

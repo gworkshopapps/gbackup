@@ -129,6 +129,12 @@ impl App {
             );
             option(
                 ui,
+                &mut self.config.settings.auto_check,
+                "Check the backup by itself",
+                "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.",
+            );
+            option(
+                ui,
                 &mut self.config.settings.notify_on_problems,
                 "Tell me when a backup fails",
                 "A notification when an automatic backup fails, and once a day at most when one is more than three days overdue. Nothing for things that fix themselves, such as an unplugged drive.",

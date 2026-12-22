@@ -25,6 +25,18 @@ fn restore_falls_back_and_deleting_spares_other_backups() {
         engine::run_backup(&config, p, Arc::new(NullSink)).unwrap();
     }
 
+    // The weekly check: a sound backup passes and is noted; one changed byte is found.
+    assert!(engine::quick_check(&config, &two, Arc::new(NullSink)).unwrap().ok);
+    let state = config.state("two");
+    assert!(state.last_check_unix.is_some() && state.last_verified_unix.is_none());
+    let pack = std::fs::read_dir(dest.join("data")).unwrap().flatten().flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()).max_by_key(|p| p.metadata().unwrap().len()).unwrap().path();
+    let sound = std::fs::read(&pack).unwrap();
+    let mut bytes = sound.clone();
+    bytes[10] ^= 1;
+    std::fs::write(&pack, bytes).unwrap();
+    assert!(!engine::quick_check(&config, &two, Arc::new(NullSink)).unwrap().ok, "damage goes unnoticed");
+    std::fs::write(&pack, sound).unwrap();
+
     // Every piece of the fast copy is damaged: the destination is used.
     for pack in std::fs::read_dir(fast.join("data")).unwrap().flatten().flat_map(|d| std::fs::read_dir(d.path()).unwrap().flatten()) {
         let mut bytes = std::fs::read(pack.path()).unwrap();

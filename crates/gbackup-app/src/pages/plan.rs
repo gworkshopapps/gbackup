@@ -88,10 +88,21 @@ impl App {
             self.request_backup(ctx, plan.clone(), false);
         }
 
-        // Live progress / last result.
+        // The good news first: big, green, before any figures.
         let mut dismiss = false;
+        let (backing_up, news) = self.run.lock().ok().map_or((false, None), |r| match r.as_ref().filter(|r| r.plan == plan.name && r.kind == "Backing up") {
+            Some(r) => (r.outcome.is_none(), r.outcome.clone().and_then(|o| o.ok())),
+            None => (false, None),
+        });
+        if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some()) {
+            safe_card(ui, &state, news.as_deref());
+            ui.add_space(6.0);
+        }
+
+        // Live progress / last result.
         if let Ok(guard) = self.run.lock() {
-            if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name) {
+            // (A backup that went well is told by the card above.)
+            if let Some(run) = guard.as_ref().filter(|r| r.plan == plan.name && news.is_none()) {
                 card(ui, |ui| match &run.outcome {
                     None => running_ui(ui, run),
                     Some(Ok(msg)) => {
@@ -137,10 +148,11 @@ impl App {
             let mut show_skipped = false;
             card(ui, |ui| {
                 let skipped = state.last_unreadable > 0;
-                ui.columns(if skipped { 5 } else { 4 }, |cols| {
-                    if skipped {
-                        show_skipped = cell_button(&mut cols[4], "Skipped", &grouped(state.last_unreadable), "See why", WARN);
-                    }
+                let by_itself = self.config.settings.auto_check && plan.schedule != Schedule::Off;
+                let checked = state.last_check_unix.max(state.last_verified_unix);
+                // Not wanted and never done: not mentioned.
+                let show_checked = by_itself || checked.is_some();
+                ui.columns(3 + usize::from(show_checked) + usize::from(skipped), |cols| {
                     cell(
                         &mut cols[0],
                         "Last backup",
@@ -163,13 +175,17 @@ impl App {
                         &if fast > 0 { format!("{fast} with fast restore") } else { "to go back to".into() },
                         None,
                     );
-                    cell(
-                        &mut cols[3],
-                        "Last verified",
-                        &human::ago(state.last_verified_unix),
-                        &state.last_verified_unix.map(short_date).unwrap_or_else(|| "Press Verify".into()),
-                        state.last_verified_unix.is_none().then_some(WARN),
-                    );
+                    if show_checked {
+                        let (when, how) = match checked {
+                            Some(t) => (human::ago(Some(t)), if state.last_verified_unix == checked { "every byte" } else { "by itself" }),
+                            None => (tr("soon"), "by itself"),
+                        };
+                        cell(&mut cols[3], "Backup checked", &when, how, None);
+                    }
+                    if skipped {
+                        let last = cols.len() - 1;
+                        show_skipped = cell_button(&mut cols[last], "Skipped", &grouped(state.last_unreadable), "See why", if color == GOOD { TEXT } else { WARN });
+                    }
                 });
             });
             if show_skipped {
@@ -211,10 +227,9 @@ impl App {
                     }
                     row(ui, "Last backup", s);
                 }
-                row(ui, "Last verified", match state.last_verified_unix {
-                    Some(t) => RichText::new(format!("{}  ({})", date_text(t), tr(human::ago(Some(t))))),
-                    None => RichText::new(tr("never: press Verify to prove a restore would work")).color(WARN),
-                });
+                if let Some(t) = state.last_verified_unix {
+                    row(ui, "Last verified", format!("{}  ({})", date_text(t), tr(human::ago(Some(t)))));
+                }
                 ui.label(RichText::new(tr("Automatic")).color(DIM));
                 ui.horizontal(|ui| {
                     let mut chosen = plan.schedule;
@@ -506,4 +521,35 @@ impl App {
             }
         }
     }
+}
+
+/// What a person wants to know first: it worked, and this much is safe.
+/// `news` is the outcome of the backup that has just finished.
+fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: Option<&str>) {
+    egui::Frame::new().fill(GOOD.gamma_multiply(0.10)).stroke(egui::Stroke::new(1.0, GOOD.gamma_multiply(0.5))).corner_radius(12).inner_margin(16).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+            let c = rect.center();
+            ui.painter().circle_filled(c, 21.0, GOOD);
+            ui.painter().line(vec![c + egui::vec2(-9.5, 0.5), c + egui::vec2(-3.0, 7.0), c + egui::vec2(10.0, -7.5)], egui::Stroke::new(4.0, BG));
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.label(RichText::new(tr(if news.is_some() { "Backup complete" } else { "Your files are safe" })).size(21.0).strong().color(GOOD));
+                if let (Some(files), Some(bytes)) = (state.last_files, state.last_bytes_processed) {
+                    ui.label(tf("{} files ({}) are backed up.", &[&grouped(files), &human::bytes(bytes)]));
+                }
+                match news {
+                    // Already in the person's language.
+                    Some(text) if !text.is_empty() => {
+                        ui.label(RichText::new(text).color(DIM));
+                    }
+                    _ => {}
+                }
+                if let Some(t) = state.last_check_unix.max(state.last_verified_unix) {
+                    ui.label(RichText::new(tf("Checked {}: everything is there.", &[&tr(human::ago(Some(t)))])).color(DIM));
+                }
+            });
+        });
+    });
 }

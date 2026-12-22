@@ -100,6 +100,8 @@ pub(crate) struct App {
     pub(crate) update: Arc<Mutex<Option<Update>>>,
     /// When a newer version was last looked for.
     pub(crate) update_looked: Option<Instant>,
+    /// When a backup's weekly check was last tried, so one that cannot be made is not tried all day.
+    pub(crate) check_tried: BTreeMap<String, Instant>,
     /// The urgent version that has been announced in this run, so it is said once.
     pub(crate) update_told: Option<String>,
     /// The update button was pressed: GBackup opens again by itself once the new version is in place.
@@ -191,7 +193,8 @@ pub(crate) fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
         (Some(_), _) => ("Needs attention", BAD),
         (None, None) => ("Not backed up yet", WARN),
         (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => ("Backup is getting old", WARN),
-        (None, Some(_)) if s.last_unreadable > 0 || access_missing(plan) => ("Backed up, some items skipped", WARN),
+        // A few locked system files are no reason for alarm; the page still names them.
+        (None, Some(_)) if s.last_unreadable * 100 > s.last_files.unwrap_or(0) || access_missing(plan) => ("Backed up, some items skipped", WARN),
         _ => ("Protected", GOOD),
     }
 }
@@ -228,6 +231,7 @@ impl App {
             adding_share: None,
             update: Arc::new(Mutex::new(None)),
             update_looked: None,
+            check_tried: BTreeMap::new(),
             update_told: None,
             update_wanted: false,
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -353,6 +357,11 @@ impl App {
             let result = Config::load().map_err(|e| e.to_string()).and_then(|config| {
                 engine::list_snapshots(&config, &plan, Arc::new(gbackup_core::NullSink)).map_err(|e| e.to_string())
             });
+            // On show at once: adding up the sizes below can take minutes on a share.
+            if let Ok(mut map) = info.lock() {
+                map.entry(plan.name.clone()).or_default().snapshots = result.clone();
+            }
+            ctx.request_repaint();
             let fast_bytes = plan.fast_restore.as_ref().map(|p| space::dir_size(p));
             let fast_free = plan.fast_restore.as_ref().and_then(|p| space::free_space(p).ok());
             let room = Config::load().map(|config| engine::destination_space(&config, &plan, None)).unwrap_or_default();
@@ -449,14 +458,7 @@ impl App {
             // Each sentence is put into the person's language on its own, with
             // the numbers placed afterwards, so nothing in it can be mistaken
             // for part of another sentence.
-            let mut msg = tf(
-                "Backup complete. {} files checked ({}), {} of new data sent.",
-                &[&r.destination.files.to_string(), &human::bytes(r.destination.bytes_processed), &human::bytes(r.destination.bytes_added)],
-            );
-            if r.destination.unreadable > 0 {
-                msg.push(' ');
-                msg.push_str(&tf("{} items skipped", &[&grouped(r.destination.unreadable)]));
-            }
+            let mut msg = tf("{} of new data sent.", &[&human::bytes(r.destination.bytes_added)]);
             if let Some(p) = r.fast_restore_problem {
                 msg.push(' ');
                 msg.push_str(&tf("The fast-restore copy was NOT updated: {}", &[&tr(&p)]));

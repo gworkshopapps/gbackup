@@ -8,7 +8,7 @@ use std::time::Duration;
 use rustic_backend::BackendOptions;
 use rustic_core::repofile::SnapshotFile;
 use rustic_core::{
-    BackupOptions, CheckOptions, ConfigOptions, Credentials, Excludes, KeyOptions,
+    BackupOptions, CheckOptions, ReadSubsetOption, ConfigOptions, Credentials, Excludes, KeyOptions,
     LocalDestination, LocalSourceFilterOptions, LsOptions, OpenStatus, PathList, Repository, RepositoryOptions,
     KeepOptions, PruneOptions, RepairIndexOptions, RestoreOptions, RusticError, SnapshotOptions,
 };
@@ -1229,16 +1229,32 @@ pub struct CheckReport {
     pub read_data: bool,
 }
 
+/// How much of the stored data a check reads back.
+#[derive(Clone, Copy, PartialEq)]
+enum Reading {
+    Nothing,
+    /// Some, picked at random each time.
+    Part,
+    All,
+}
+
+/// What the weekly check reads back: minutes on a slow share, not hours.
+const QUICK_CHECK_BYTES: u64 = 300_000_000;
+
 fn check_one(
     config_dir: &Path,
     location: &str,
     options: &BTreeMap<String, String>,
     password: &str,
-    read_data: bool,
+    read: Reading,
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Vec<String>, Vec<String>)> {
     let repo = open(config_dir, location, options, password, sink)?;
-    let opts = CheckOptions::default().read_data(read_data);
+    let opts = match read {
+        Reading::Nothing => CheckOptions::default(),
+        Reading::Part => CheckOptions::default().read_data(true).read_data_subset(ReadSubsetOption::Size(QUICK_CHECK_BYTES)),
+        Reading::All => CheckOptions::default().read_data(true),
+    };
     let results = repo.check(opts).map_err(engine_err)?;
     let (mut errors, mut warnings) = (Vec::new(), Vec::new());
     for (level, e) in &results.0 {
@@ -1254,10 +1270,23 @@ fn check_one(
 // "Be thou diligent to know the state of thy flocks, and look well to thy herds." Proverbs 27:23 (KJV)
 /// Verify the backup is intact. `read_data` reads every stored byte back (slow, thorough).
 pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
+    check_as(config, plan, if read_data { Reading::All } else { Reading::Nothing }, sink)
+}
+
+/// The check GBackup makes by itself: is everything there, and is a part of it, read back, intact?
+pub fn quick_check(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
+    check_as(config, plan, Reading::Part, sink)
+}
+
+fn check_as(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
     let sink = crate::logfile::tee(sink, &plan.name);
     crate::logfile::record(
         &plan.name,
-        if read_data { "verify (every byte)" } else { "verify (structure)" },
+        match read {
+            Reading::All => "verify (every byte)",
+            Reading::Part => "weekly check (all there, a part read back)",
+            Reading::Nothing => "verify (structure)",
+        },
         |r: &CheckReport| {
             if r.ok {
                 format!("intact, {} notes", r.warnings.len())
@@ -1265,18 +1294,18 @@ pub fn check(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventS
                 format!("PROBLEMS: {}", [r.destination_problems.clone(), r.fast_restore_problems.clone()].concat().join("; "))
             }
         },
-        || check_inner(config, plan, read_data, sink),
+        || check_inner(config, plan, read, sink),
     )
 }
 
-fn check_inner(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
+fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
     let password = secrets::get_password(&plan.name)?;
     let (destination_problems, mut warnings) = check_one(
         config.dir(),
         &plan.destination,
         &plan.destination_options,
         &password,
-        read_data,
+        read,
         &sink,
     )?;
     let fast_restore_problems = match plan.fast_restore.as_ref().filter(|p| p.exists()) {
@@ -1286,7 +1315,7 @@ fn check_inner(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn Even
                 &path_str(local)?,
                 &BTreeMap::new(),
                 &password,
-                read_data,
+                read,
                 &sink,
             )?;
             warnings.extend(w);
@@ -1297,10 +1326,13 @@ fn check_inner(config: &Config, plan: &Plan, read_data: bool, sink: Arc<dyn Even
     let ok = destination_problems.is_empty() && fast_restore_problems.is_empty();
     if ok {
         let mut state = config.state(&plan.name);
-        state.last_verified_unix = Some(now_unix());
+        match read {
+            Reading::Part => state.last_check_unix = Some(now_unix()),
+            _ => state.last_verified_unix = Some(now_unix()),
+        }
         config.save_state(&plan.name, &state)?;
     }
-    Ok(CheckReport { ok, destination_problems, fast_restore_problems, warnings, read_data })
+    Ok(CheckReport { ok, destination_problems, fast_restore_problems, warnings, read_data: read == Reading::All })
 }
 
 // ---------------------------------------------------------------------------

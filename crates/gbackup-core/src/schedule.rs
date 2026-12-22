@@ -241,6 +241,19 @@ pub fn auto_status(config: &Config, plan: &Plan, now: i64) -> Auto {
     }
 }
 
+/// Whether GBackup should check this backup by itself now: once a week, when
+/// the last backup went well and nothing holds a backup back either.
+pub fn check_due(config: &Config, plan: &Plan, now: i64) -> bool {
+    let state = config.state(&plan.name);
+    config.settings.auto_check
+        && plan.schedule != Schedule::Off
+        && state.last_success_unix.is_some()
+        && state.last_error.is_none()
+        && !state.in_progress
+        && state.last_check_unix.max(state.last_verified_unix).is_none_or(|t| now - t > 7 * 86_400)
+        && hold_reason(config, plan).is_none()
+}
+
 /// The backups with a schedule whose last good one is more than three days old.
 pub fn overdue(config: &Config, now: i64) -> Vec<String> {
     config.plans.iter().filter(|p| p.schedule != Schedule::Off).filter(|p| config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400)).map(|p| p.name.clone()).collect()
@@ -249,6 +262,30 @@ pub fn overdue(config: &Config, now: i64) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backup_is_checked_once_a_week_and_never_when_that_is_off() {
+        let dir = std::env::temp_dir().join(format!("gbackup-check-due-{}", std::process::id()));
+        let now = 1_800_000_000;
+        let mut config = Config::load_from(&dir).unwrap();
+        let mut plan: Plan = toml::from_str(&format!("name = \"a\"\nsources = []\ndestination = {:?}", dir.display().to_string())).unwrap();
+        plan.schedule = Schedule::Every { hours: 6 };
+        let mut due = |change: &dyn Fn(&mut PlanState), config: &Config| {
+            let mut state = PlanState { last_success_unix: Some(now - 60), ..Default::default() };
+            change(&mut state);
+            config.save_state("a", &state).unwrap();
+            check_due(config, &plan, now)
+        };
+        assert!(due(&|_| (), &config));
+        assert!(due(&|s| s.last_check_unix = Some(now - 8 * 86_400), &config));
+        assert!(!due(&|s| s.last_check_unix = Some(now - 86_400), &config));
+        assert!(!due(&|s| s.last_verified_unix = Some(now - 86_400), &config), "a full verify counts too");
+        assert!(!due(&|s| s.last_error = Some("x".into()), &config));
+        assert!(!due(&|s| s.last_success_unix = None, &config));
+        config.settings.auto_check = false;
+        assert!(!due(&|_| (), &config));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn reads_a_typed_time() {

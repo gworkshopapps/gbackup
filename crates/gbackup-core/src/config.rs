@@ -203,6 +203,9 @@ pub struct PlanState {
     pub last_files: Option<u64>,
     /// When a restore from this plan was last proven to work.
     pub last_verified_unix: Option<i64>,
+    /// When GBackup last checked the backup by itself: all there, and a part read back.
+    #[serde(default)]
+    pub last_check_unix: Option<i64>,
     /// When old points in time were last cleaned up and space reclaimed.
     #[serde(default)]
     pub last_cleanup_unix: Option<i64>,
@@ -252,6 +255,9 @@ pub struct Settings {
     /// Keep the computer from sleeping while a backup runs and it is plugged in.
     #[serde(default)]
     pub keep_awake: bool,
+    /// Check each scheduled backup once a week, after a backup.
+    #[serde(default = "default_true")]
+    pub auto_check: bool,
     /// Send a short report to the team when something goes wrong.
     #[serde(default = "default_true")]
     pub problem_reports: bool,
@@ -275,7 +281,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, problem_reports: true, check_updates: true, auto_update: true, daily_check: None, reports_notice_seen: false, without_full_access: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, auto_check: true, problem_reports: true, check_updates: true, auto_update: true, daily_check: None, reports_notice_seen: false, without_full_access: false }
     }
 }
 

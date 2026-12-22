@@ -110,7 +110,7 @@ pub(crate) fn job_row_icons(ui: &mut egui::Ui, state: JobState) -> Vec<(JobAct, 
 /// Jobs that are safe to cut short: what they leave behind is picked up or
 /// simply done again. Anything else is left to finish.
 fn stoppable(kind: &str) -> bool {
-    matches!(kind, "Backing up" | "Verifying" | "Restoring")
+    matches!(kind, "Backing up" | "Verifying" | "Checking the backup" | "Restoring")
 }
 
 impl App {

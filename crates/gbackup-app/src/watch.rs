@@ -12,6 +12,9 @@ use std::sync::OnceLock;
 /// What the daily check does, in the question and in Settings.
 pub(crate) const DAILY_CHECK: &str = "Once a day, also soon after the computer starts, GBackup looks for a moment without opening a window. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed.";
 
+/// The weekly check, as a job.
+pub(crate) const CHECKING: &str = "Checking the backup";
+
 /// Seconds between two looks.
 const EVERY: u64 = 20;
 
@@ -20,6 +23,8 @@ pub(crate) struct Found {
     pub(crate) auto: BTreeMap<String, Auto>,
     /// The first plan that is due and that nobody else is working on.
     pub(crate) due: Option<String>,
+    /// The first plan whose weekly check is due.
+    pub(crate) check: Option<String>,
     /// Free space on the destination of the backup running now: (plan, bytes).
     pub(crate) free: Option<(String, u64)>,
 }
@@ -45,13 +50,16 @@ pub(crate) fn look(running: Option<String>) -> Option<Found> {
     }
     let now = chrono::Utc::now().timestamp();
     let free = running.and_then(|name| config.plan(&name).ok().and_then(engine::destination_free).map(|f| (name, f)));
-    let mut found = Found { auto: BTreeMap::new(), due: None, free };
+    let mut found = Found { auto: BTreeMap::new(), due: None, check: None, free };
     for plan in &config.plans {
         let status = schedule::auto_status(&config, plan, now);
         // Due, and nobody else (another window, the command line) is on it
         // already: in that case it is simply being done, so wait quietly.
         if status == Auto::Due && found.due.is_none() && engine::plan_lock(&config, &plan.name).is_ok() {
             found.due = Some(plan.name.clone());
+        }
+        if !busy && found.check.is_none() && status != Auto::Due && schedule::check_due(&config, plan, now) && engine::plan_lock(&config, &plan.name).is_ok() {
+            found.check = Some(plan.name.clone());
         }
         found.auto.insert(plan.name.clone(), status);
     }
@@ -87,7 +95,28 @@ impl App {
         if let (Some(plan), false) = (found.due.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
             self.request_backup(ctx, plan, true);
         }
+        if let (Some(plan), false) = (found.check.and_then(|name| self.config.plan(&name).ok().cloned()), self.busy()) {
+            if self.check_tried.get(&plan.name).is_none_or(|t| t.elapsed().as_secs() > 6 * 3600) {
+                self.check_tried.insert(plan.name.clone(), Instant::now());
+                self.check_by_itself(ctx, plan);
+            }
+        }
         self.say_overdue();
+    }
+
+    /// The weekly check. Only a fault in the backup itself is worth telling; a
+    /// check that could not be made is tried again later.
+    fn check_by_itself(&mut self, ctx: &egui::Context, plan: Plan) {
+        self.start(ctx, &plan.name.clone(), CHECKING, move |sink| {
+            let config = Config::load().map_err(|e| e.to_string())?;
+            match engine::quick_check(&config, &plan, sink) {
+                Ok(r) if !r.ok => Err(format!("Problems found: {}", [r.destination_problems, r.fast_restore_problems].concat().join("; "))),
+                _ => Ok(String::new()),
+            }
+        });
+        if let Some(run) = self.run.lock().ok().as_mut().and_then(|r| r.as_mut()) {
+            run.automatic = true;
+        }
     }
 
     /// Say so, once a day at most, when a scheduled backup has not succeeded for days.

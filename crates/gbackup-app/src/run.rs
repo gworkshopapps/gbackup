@@ -34,11 +34,18 @@ pub(crate) struct Run {
 }
 
 impl Run {
+    /// How much is done: what has been read or, in the middle of large files,
+    /// what has already arrived when that is more.
+    fn reached(&self) -> u64 {
+        let arrived = if self.kind == "Backing up" && self.bytes { gbackup_core::upload::now().arrived } else { 0 };
+        self.done.max(arrived.min(self.total.unwrap_or(0)))
+    }
+
     pub(crate) fn fraction(&self) -> Option<f32> {
         match self.total {
             // `done` counts what has been read. The last of it may still be on its
             // way, so 100% is not said before the job is over.
-            Some(t) if t > 0 => Some((self.done as f32 / t as f32).clamp(0.0, if self.outcome.is_some() { 1.0 } else { 0.99 })),
+            Some(t) if t > 0 => Some((self.reached() as f32 / t as f32).clamp(0.0, if self.outcome.is_some() { 1.0 } else { 0.99 })),
             _ => None,
         }
     }
@@ -170,6 +177,8 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
     let sending = gbackup_core::upload::now();
     let sent_speed = sending_speed(ui.ctx(), sending.arrived);
     let ending = run.ending();
+    // Reading stands still while the destination takes its time: then sending is what moves.
+    let sending_counts = ending || (sending.going > 0 && run.speed < sent_speed);
     ui.horizontal(|ui| {
         gauge(ui, frac, 150.0);
         ui.add_space(12.0);
@@ -198,8 +207,8 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     // Held still: no speed to show.
                     ui.label(RichText::new("0 B/s").size(30.0).strong().color(DIM));
                     ui.label(RichText::new(tr("current speed")).color(DIM));
-                } else if ending {
-                    // Reading is over: its speed would say nothing about what is left.
+                } else if sending_counts {
+                    // The speed of reading would say nothing about what is left.
                     ui.label(RichText::new(tr(format!("{}/s", human::bytes(sent_speed as u64)))).size(30.0).strong().color(ACCENT));
                     ui.label(RichText::new(tr("sending speed")).color(DIM));
                 } else if run.bytes {
@@ -220,14 +229,14 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     (true, Some(total)) => {
                         let left = if gbackup_core::control::paused() {
                             "Paused".to_string()
-                        } else if ending {
-                            time_to_end(total.saturating_sub(run.done), run.speed, sending.going, sent_speed).filter(|s| *s > 0).map_or("working it out".into(), |s| format!("about {}", human::duration(s)))
+                        } else if sending_counts {
+                            time_to_end(total.saturating_sub(run.done), run.speed.max(sent_speed), sending.going, sent_speed).filter(|s| *s > 0).map_or("working it out".into(), |s| format!("about {}", human::duration(s)))
                         } else if run.speed > 1.0 && total > run.done {
                             format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
                         } else {
                             "working it out".into()
                         };
-                        (format!("{} of {}", human::bytes(run.done), human::bytes(total)), left)
+                        (format!("{} of {}", human::bytes(run.reached()), human::bytes(total)), left)
                     }
                     (_, Some(total)) => (format!("{} of {}", run.done, total), "–".to_string()),
                     _ => ("–".to_string(), "–".to_string()),
