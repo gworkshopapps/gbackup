@@ -165,7 +165,11 @@ fn connect(address: &str, inside: &Path) -> Result<HomeRoad, i32> {
     std::thread::spawn(move || {
         let result = match netfs::mount(&address, &road.mount_point) {
             0 => Ok(road),
-            code => Err(code),
+            code => {
+                // Tidied before the answer goes out: the program may end right after it.
+                drop(road);
+                Err(code)
+            }
         };
         let _ = tell.send(result);
     });
@@ -241,5 +245,14 @@ mod tests {
         assert_eq!(as_same_user("smb://192.168.0.2/Backups", "smb://greg@100.79.0.1/Backups"), "smb://greg@192.168.0.2/Backups");
         assert_eq!(as_same_user("smb://other@192.168.0.2/Backups", "smb://greg@100.79.0.1/Backups"), "smb://greg@192.168.0.2/Backups");
         assert_eq!(as_same_user("smb://192.168.0.2/Backups", "smb://100.79.0.1/Backups"), "smb://192.168.0.2/Backups");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_failed_connection_leaves_no_folder() {
+        assert!(super::connect("smb://nobody@127.0.0.1:1/none", std::path::Path::new("x")).is_err());
+        let mine = format!("{}{}-", super::NAME, std::process::id());
+        let left = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(&mine));
+        assert!(!left);
     }
 }
