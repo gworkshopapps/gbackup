@@ -204,7 +204,7 @@ pub(crate) fn check_overdue(lock: &std::path::Path) {
         std::thread::sleep(std::time::Duration::from_secs(120));
     }
     // GBackup is open: it says so itself. (Held for a moment only, so an opening GBackup is not turned away.)
-    let open = std::fs::File::open(lock).is_ok_and(|f| !fs4::fs_std::FileExt::try_lock_shared(&f).unwrap_or(true));
+    let open = gbackup_core::autostart::app_open(lock);
     let Ok(config) = Config::load() else { return };
     if open {
         return;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.16
+
+- **A setup program for Windows.** `GBackup-0.7.16-Windows-setup.exe` installs GBackup for your user, with no administrator rights: Start menu entry, desktop shortcut if you want one, and an uninstaller under Installed apps. Run it over an unzipped copy and everything goes on as before: scheduled backups, starting at login, the daily check, settings and saved passwords. Uninstalling removes the program only. The `.zip` stays, as the portable version, and both update themselves.
+- **Restart to update works on Windows.** The button installed the update, but then an error box came up instead of the new GBackup. Coming from 0.7.15 or older you may see that box once more: close it and open GBackup yourself, the update is in place.
+- **GBackup has its icon on Windows**, in the taskbar, in File Explorer and on shortcuts.
+
 ## 0.7.15
 
 - **The home network when you are home (Mac).** A share that is still connected over a VPN such as Tailscale is now reached by its home address for the length of a backup, check or restore, when GBackup knows both addresses. Your own connection stays as it is, and GBackup falls back to it when the home address does not work. There is no password to save for it. A new **Check** button beside each address says whether it works.

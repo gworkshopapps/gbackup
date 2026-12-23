@@ -11,9 +11,18 @@ use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
 
+/// A path the way people and other programs write it: Windows gives back
+/// `\\?\C:\...` for a real path, which not every part of it can start.
+pub(crate) fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|p| p.strip_prefix(r"\\?\")) {
+        Some(rest) if cfg!(windows) && !rest.starts_with(r"UNC\") => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// The app (not the command line) that belongs to the running program.
 pub fn app_binary() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?.canonicalize().ok()?;
+    let exe = plain(std::env::current_exe().ok()?.canonicalize().ok()?);
     let dir = exe.parent()?;
     let name = exe.file_name()?.to_str()?.to_lowercase();
     // Asked from the app itself. (Not decided by name alone on a Mac, where the
@@ -37,9 +46,15 @@ pub fn app_binary() -> Option<PathBuf> {
     }
     candidates
         .into_iter()
-        .filter_map(|p| p.canonicalize().ok())
+        .filter_map(|p| p.canonicalize().ok().map(plain))
         // Never the running program itself: starting the command line at login does nothing.
         .find(|p| p.is_file() && *p != exe)
+}
+
+/// Whether GBackup is open (maybe only as its icon). `lock` is the file it
+/// holds locked, which this takes for a moment only.
+pub fn app_open(lock: &Path) -> bool {
+    std::fs::File::open(lock).is_ok_and(|f| !fs4::fs_std::FileExt::try_lock_shared(&f).unwrap_or(true))
 }
 
 #[cfg(target_os = "macos")]

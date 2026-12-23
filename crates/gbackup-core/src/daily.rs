@@ -132,8 +132,7 @@ fn remove() -> Result<()> {
 
 #[cfg(windows)]
 fn put(app: &Path, _mark: &Path, renew: bool) -> Result<()> {
-    // The program's path as Windows shows it, without the \\?\ in front.
-    let app = app.to_string_lossy().trim_start_matches(r"\\?\").replace('\'', "''");
+    let app = app.to_string_lossy().replace('\'', "''");
     // One the person deleted is not brought back by making it last longer.
     let only = if renew { "if (-not (Get-ScheduledTask -TaskName 'GBackup daily check' -ErrorAction SilentlyContinue)) { exit 0 }; " } else { "" };
     // StartWhenAvailable: a day missed because the computer was off is made up for.
@@ -153,6 +152,21 @@ fn put(app: &Path, _mark: &Path, renew: bool) -> Result<()> {
 #[cfg(windows)]
 fn remove() -> Result<()> {
     run(Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", "Unregister-ScheduledTask -TaskName 'GBackup daily check' -Confirm:$false -ErrorAction SilentlyContinue; exit 0"]))
+}
+
+/// GBackup is being uninstalled from `app`: its task goes too, unless it
+/// belongs to another copy. The person's answer stays in the settings, so a
+/// GBackup installed later puts the check back.
+#[cfg(windows)]
+pub fn uninstalled(config: &Config, app: &Path) -> Result<()> {
+    let mark = mark(config);
+    let ours = std::fs::read_to_string(&mark).is_ok_and(|t| t.lines().next().is_some_and(|p| Path::new(p) == app));
+    if ours {
+        remove()?;
+        std::fs::remove_file(&mark)?;
+        crate::logfile::write("daily check: taken away with the program");
+    }
+    Ok(())
 }
 
 /// The service and the timer that starts it.

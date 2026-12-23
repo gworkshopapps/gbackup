@@ -45,9 +45,13 @@ macOS keeps Photos, Mail, Messages and some other folders locked until you turn 
 
 ### Windows 10 / 11 (64-bit)
 
-Download `GBackup-<version>-Windows-x64.zip` from the [latest release](../../releases/latest) and unzip it. `gbackup.exe` is the command line; `GBackup-App.exe` is the app.
+Download `GBackup-<version>-Windows-setup.exe` from the [latest release](../../releases/latest) and open it. It installs for your user only, with no administrator rights. `/S` installs without any window. Uninstalling, under Installed apps, removes the program only: your backups, settings and saved passwords stay.
 
-The command line is tested on Windows. The Windows app is an early preview. Neither is code-signed yet, so SmartScreen may say "unknown publisher": **More info → Run anyway**.
+Already using the unzipped version? Run the setup; scheduled backups, settings and passwords carry over. Then you can delete the unzipped folder.
+
+Portable version: `GBackup-<version>-Windows-x64.zip`. Unzip it anywhere. `gbackup.exe` is the command line; `GBackup-App.exe` is the app.
+
+The command line is tested on Windows. The Windows app is an early preview. GBackup for Windows is not code-signed yet, so SmartScreen may say "unknown publisher": **More info → Run anyway**.
 
 ### Linux (x86_64 and ARM)
 

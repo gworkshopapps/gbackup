@@ -32,7 +32,7 @@ pub fn target() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("GBACKUP_UPDATE_TARGET") {
         return Some(PathBuf::from(path));
     }
-    std::env::current_exe().ok().and_then(|p| p.canonicalize().ok())
+    std::env::current_exe().ok().and_then(|p| p.canonicalize().ok()).map(crate::autostart::plain)
 }
 
 /// The .app a program sits inside, on macOS.
@@ -251,7 +251,7 @@ fn install_mac(dmg: &Path, work: &Path, exe: &Path) -> Result<PathBuf, String> {
     result.map(|()| running)
 }
 
-fn install_folder(archive: &Path, work: &Path, exe: &Path) -> Result<PathBuf, String> {
+fn install_folder(archive: &Path, work: &Path, exe: &Path, version: &str) -> Result<PathBuf, String> {
     let unpacked = work.join("unpacked");
     std::fs::create_dir_all(&unpacked).map_err(|e| e.to_string())?;
     // Windows' own tar reads zips; the Linux package is a .tar.gz.
@@ -271,6 +271,10 @@ fn install_folder(archive: &Path, work: &Path, exe: &Path) -> Result<PathBuf, St
         if folder.join(cli).exists() {
             replace_file(&folder.join(cli), &new_cli)?;
         }
+    }
+    // Put there by the Windows installer: Windows lists the version it wrote.
+    if cfg!(windows) && folder.join("uninstall.exe").exists() {
+        let _ = command("reg").args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\GBackup", "/v", "DisplayVersion", "/d", version, "/f"]).output();
     }
     Ok(app_dest)
 }
@@ -309,7 +313,7 @@ pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<Pa
         if cfg!(target_os = "macos") {
             install_mac(&file, &work, exe)
         } else {
-            install_folder(&file, &work, exe)
+            install_folder(&file, &work, exe, &release.version)
         }
     })();
     let _ = std::fs::remove_dir_all(&work);
@@ -322,11 +326,17 @@ pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<Pa
 
 /// Start the newly installed program a moment from now, so this one can close first.
 pub fn relaunch(place: &Path) {
-    let path = place.to_string_lossy().to_string();
-    if cfg!(windows) {
-        // ping is cmd's portable "wait a moment".
-        let _ = command("cmd").args(["/C", &format!("ping -n 3 127.0.0.1 >nul & start \"\" \"{path}\"")]).spawn();
-    } else {
+    #[cfg(windows)]
+    let path = place.display();
+    #[cfg(windows)]
+    {
+        // ping is cmd's portable "wait a moment". Handed over raw: Rust would
+        // put a \ before each quote, which cmd does not take away again.
+        use std::os::windows::process::CommandExt;
+        let _ = command("cmd").raw_arg(format!("/S /C \"ping -n 3 127.0.0.1 >nul & start \"\" \"{path}\"\"")).spawn();
+    }
+    #[cfg(not(windows))]
+    {
         // Once this one has closed: opening it earlier only brings the old one to
         // the front. After 30 seconds, opened all the same. The path goes in as
         // an argument, never into the command's words.
@@ -339,6 +349,22 @@ pub fn relaunch(place: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Restart to update" on Windows, from a folder with spaces in its name.
+    #[cfg(windows)]
+    #[test]
+    fn relaunch_starts_the_program() {
+        let dir = std::env::temp_dir().join(format!("gbackup relaunch test {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("go.cmd"), "@echo started> \"%~dp0started.txt\"\r\n@exit\r\n").unwrap();
+        relaunch(&dir.join("go.cmd"));
+        let began = (0..60).any(|_| {
+            std::thread::sleep(Duration::from_millis(250));
+            dir.join("started.txt").exists()
+        });
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(began);
+    }
 
     #[test]
     fn finds_a_files_checksum_in_the_list() {

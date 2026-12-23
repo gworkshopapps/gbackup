@@ -153,6 +153,14 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Used by the Windows installer: the daily check follows the program, and
+    /// `open` says by its exit code (1) whether the app is open.
+    #[cfg(windows)]
+    #[command(hide = true)]
+    Setup {
+        #[arg(value_parser = ["installed", "removed", "open"])]
+        step: String,
+    },
     /// Serve the Model Context Protocol on standard input/output, for AI assistants.
     Mcp,
     /// Local copy for restores without downloading.
@@ -1030,6 +1038,16 @@ fn run(cli: &Cli) -> Result<()> {
                 println!("Version {} is installed at {}. An open GBackup window uses it after a restart.", release.version, place.display());
             }
         }
+        #[cfg(windows)]
+        Command::Setup { step } => match step.as_str() {
+            "installed" => gbackup_core::daily::apply(&config)?,
+            "removed" => gbackup_core::daily::uninstalled(&config, &gbackup_core::autostart::app_binary().context("the GBackup app was not found")?)?,
+            _ => {
+                if gbackup_core::autostart::app_open(&config.dir().join("app.lock")) {
+                    std::process::exit(1);
+                }
+            }
+        },
         Command::Mcp => {}
         Command::Logs { lines, path } => {
             let file = gbackup_core::logfile::path();

@@ -33,6 +33,7 @@ gbackup update           # install it
 
 ## Installed another way
 
+- **Windows setup and the portable .zip:** both update themselves. Running a newer setup over the installed one works too.
 - **Homebrew (Mac):** `brew upgrade --cask gbackup` also works, and GBackup's own update is fine to use too.
 - **The .deb package (Linux):** the system's installer owns those files, so GBackup shows the download page instead of replacing them itself.
 
