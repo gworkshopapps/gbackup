@@ -83,6 +83,8 @@ pub(crate) struct Connect {
     pub(crate) error: Option<String>,
 }
 
+pub(crate) type ShareTrials = Arc<Mutex<std::collections::HashMap<(String, String), Option<gbackup_core::home_road::Trial>>>>;
+
 pub(crate) struct App {
     pub(crate) config: Config,
     pub(crate) connect: Option<Connect>,
@@ -96,6 +98,8 @@ pub(crate) struct App {
     pub(crate) renaming: Option<(String, String, Option<String>)>,
     /// Adding a network address to a backup: (backup, typed text, problem).
     pub(crate) adding_share: Option<(String, String, Option<String>)>,
+    /// What a try of a network address said: (backup, address) to the answer, None while trying.
+    pub(crate) share_trials: ShareTrials,
     /// A newer version, once the check at opening has found one.
     pub(crate) update: Arc<Mutex<Option<Update>>>,
     /// When a newer version was last looked for.
@@ -237,6 +241,7 @@ impl App {
             pending_remove: None,
             renaming: None,
             adding_share: None,
+            share_trials: Arc::default(),
             update: Arc::new(Mutex::new(None)),
             update_looked: None,
             check_tried: BTreeMap::new(),
@@ -452,6 +457,22 @@ impl App {
                 self.config = fresh;
             }
         }
+    }
+
+    /// Try a network address, away from the window's own thread.
+    pub(crate) fn try_share(&self, ctx: &egui::Context, name: &str, address: &str) {
+        let Some(plan) = self.config.plans.iter().find(|p| p.name == name).cloned() else { return };
+        let (trials, ctx, key) = (self.share_trials.clone(), ctx.clone(), (name.to_string(), address.to_string()));
+        if let Ok(mut t) = trials.lock() {
+            t.insert(key.clone(), None);
+        }
+        std::thread::spawn(move || {
+            let answer = engine::try_share_address(&plan, &key.1);
+            if let Ok(mut t) = trials.lock() {
+                t.insert(key, Some(answer));
+            }
+            ctx.request_repaint();
+        });
     }
 
     pub(crate) fn notify(&self, title: &str, body: &str) {

@@ -3,8 +3,8 @@
 //!
 //! The person's own connection is never touched. GBackup makes a second one in
 //! a private folder, hidden from Finder, and takes it away when the run ends.
-//! The sign-in comes from the keychain, where Finder saved it; nothing is ever
-//! asked on screen. Whenever anything is not as it should be, the run simply
+//! While the share is connected, macOS uses that same sign-in for the home
+//! address too, so nothing has to be saved first; nothing is ever asked on screen. Whenever anything is not as it should be, the run simply
 //! uses the connection that is already there.
 
 use std::path::{Path, PathBuf};
@@ -34,6 +34,59 @@ fn disconnect(mount_point: &Path) {
     let _ = std::fs::remove_dir(mount_point);
 }
 
+/// What a try of one address says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trial {
+    Works,
+    /// Nothing answers there from this network: normal when away from it.
+    NoAnswer,
+    /// Something answers, but it is not this backup's shared folder.
+    AnotherPlace,
+    NoSignIn,
+    /// The backup itself is not connected, so there is nothing to compare with.
+    NotConnected,
+}
+
+impl Trial {
+    /// In plain words, for the window and the command line.
+    pub fn words(self) -> &'static str {
+        match self {
+            Trial::Works => "Works. Nothing more to do.",
+            Trial::NoAnswer => "Does not answer from here. It is used when you are on its network.",
+            Trial::AnotherPlace => "Answers, but this backup is not there. Check the address.",
+            Trial::NoSignIn => "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.",
+            Trial::NotConnected => "Connect to the backup first, then check again.",
+        }
+    }
+}
+
+/// Try one address of the share that holds `folder`, changing nothing.
+#[cfg(target_os = "macos")]
+pub fn try_address(address: &str, folder: &Path) -> Trial {
+    let Some((current, mounted_at)) = crate::share::mounted_under(folder) else { return Trial::NotConnected };
+    if crate::share::same(&current, address) {
+        return Trial::Works;
+    }
+    if !crate::share::reachable(address) {
+        return Trial::NoAnswer;
+    }
+    let (Ok(inside), Ok(known)) = (folder.strip_prefix(&mounted_at), std::fs::read(folder.join("config"))) else { return Trial::NotConnected };
+    match connect(&as_same_user(address, &current), inside) {
+        Ok(road) if std::fs::read(road.folder.join("config")).is_ok_and(|c| c == known) => Trial::Works,
+        // ENOENT: the machine has no shared folder by that name.
+        Ok(_) | Err(2) => Trial::AnotherPlace,
+        Err(why) => {
+            crate::logfile::write(&format!("could not connect {} (error {why})", crate::share::without_user(address)));
+            Trial::NoSignIn
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn try_address(_address: &str, _folder: &Path) -> Trial {
+    Trial::NotConnected
+}
+
 /// Connect by the home address, when `folder` is on a share that is connected
 /// by another one. None when there is nothing to gain or it does not work.
 #[cfg(target_os = "macos")]
@@ -55,7 +108,7 @@ pub fn take(addresses: &[String], folder: &Path) -> Option<HomeRoad> {
                 return Some(road);
             }
             Ok(_) => crate::logfile::write(&format!("{shown} does not hold this backup. Staying with the connection that is there")),
-            Err(why) => crate::logfile::write(&format!("could not connect {shown} quietly ({why}). Staying with the connection that is there")),
+            Err(why) => crate::logfile::write(&format!("could not connect {shown} quietly (error {why}). Staying with the connection that is there")),
         }
     }
     None
@@ -93,16 +146,17 @@ fn clear_leftovers() {
 }
 
 #[cfg(target_os = "macos")]
-fn connect(address: &str, inside: &Path) -> Result<HomeRoad, String> {
+fn connect(address: &str, inside: &Path) -> Result<HomeRoad, i32> {
     use std::os::unix::fs::DirBuilderExt;
     use std::sync::atomic::{AtomicU32, Ordering};
+    let os = |e: std::io::Error| e.raw_os_error().unwrap_or(-1);
     static COUNT: AtomicU32 = AtomicU32::new(0);
     // The real path: macOS connects nothing through a link, and /var is one.
-    let temp = std::env::temp_dir().canonicalize().map_err(|e| e.to_string())?;
+    let temp = std::env::temp_dir().canonicalize().map_err(os)?;
     let mount_point = temp.join(format!("{NAME}{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
     // Not writable: should the share drop away, a write still on its way must
     // fail, not land on this computer's own disk.
-    std::fs::DirBuilder::new().mode(0o500).create(&mount_point).map_err(|e| e.to_string())?;
+    std::fs::DirBuilder::new().mode(0o500).create(&mount_point).map_err(os)?;
     let road = HomeRoad { folder: mount_point.join(inside), mount_point };
     let address = address.to_string();
     let (tell, hear) = std::sync::mpsc::channel();
@@ -111,12 +165,11 @@ fn connect(address: &str, inside: &Path) -> Result<HomeRoad, String> {
     std::thread::spawn(move || {
         let result = match netfs::mount(&address, &road.mount_point) {
             0 => Ok(road),
-            80 => Err("macOS has no saved sign-in for it: connect to it once in Finder and choose to remember the password".to_string()),
-            code => Err(format!("error {code}")),
+            code => Err(code),
         };
         let _ = tell.send(result);
     });
-    hear.recv_timeout(std::time::Duration::from_secs(30)).unwrap_or_else(|_| Err("no answer in 30 seconds".into()))
+    hear.recv_timeout(std::time::Duration::from_secs(30)).unwrap_or_else(|_| Err(libc::ETIMEDOUT))
 }
 
 /// Finder's own way of connecting, with every question on screen turned off.

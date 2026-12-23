@@ -34,7 +34,6 @@
 "An external drive": "외장 드라이브",
 "An external drive or a network storage box. Anything connected now is listed for you.": "외장 드라이브나 네트워크 저장 장치예요. 지금 연결된 장치가 목록에 표시돼요.",
 "And its fast-restore copy:": "그리고 빠른 복원용 사본도:",
-"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "같은 공유 폴더의 다른 주소예요. 예를 들어 집에서 쓰는 주소와 VPN으로 쓰는 주소가 있어요. Finder에서 한 번 연결하고 비밀번호를 저장해 두면, GBackup이 묻지 않고 다시 연결할 수 있어요.",
 "App caches": "앱 캐시",
 "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.": "다시 내려받을 수 있는 앱과 프로그램이에요. 문서와 각 앱의 설정은 계속 백업돼요. 앱 자체도 보관하고 싶다면 이 옵션을 끄세요.",
 "Are you sure?": "정말 제거할까요?",
@@ -530,5 +529,12 @@
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "저장 위치에 있는 데이터의 일부가 손상되었거나 없어요. 이 컴퓨터의 파일을 그대로 두고 검증을 눌러 전체 백업을 확인하세요.",
 "last try failed": "지난번 시도 실패",
 "1 item skipped": "1개 항목을 건너뛰었습니다",
-"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "일주일에 한 번 자동으로 진행되며 몇 분 걸려요. 계속 작업해도 돼요. 백업을 시작하면 백업이 먼저예요."
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "일주일에 한 번 자동으로 진행되며 몇 분 걸려요. 계속 작업해도 돼요. 백업을 시작하면 백업이 먼저예요.",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.": "같은 공유 폴더의 다른 주소예요. 예를 들어 집에서 쓰는 주소와 VPN으로 쓰는 주소가 있어요.",
+"Check": "확인",
+"Works. Nothing more to do.": "작동합니다. 더 할 일이 없습니다.",
+"Does not answer from here. It is used when you are on its network.": "여기서는 응답하지 않습니다. 해당 네트워크에 있을 때 사용됩니다.",
+"Answers, but this backup is not there. Check the address.": "응답하지만 이 백업이 그곳에 없습니다. 주소를 확인하세요.",
+"Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "응답하지만 GBackup이 연결하지 못했습니다. 폴더 이름을 확인하거나, Finder에서 한 번 연결하고 암호를 저장하세요.",
+"Connect to the backup first, then check again.": "먼저 백업 대상을 연결한 다음 다시 확인하세요."
 }

@@ -605,7 +605,12 @@ fn run(cli: &Cli) -> Result<()> {
                 for a in &addresses {
                     println!("  {a}");
                 }
-                println!("When the share drops, each one that answers is tried, the home network first.\nConnect to each address once in Finder and save the password, so GBackup can reconnect without asking.");
+                if cfg!(target_os = "macos") {
+                    for address in add {
+                        println!("Checked {address}: {}", engine::try_share_address(config.plan(name)?, address).words());
+                    }
+                }
+                println!("When the share drops, each one that answers is tried, the home network first.");
             }
         }
         Command::Plan(PlanCmd::Rename { name, new_name }) => {

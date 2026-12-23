@@ -430,6 +430,7 @@ impl App {
                     ui.label(RichText::new(tr("Network addresses")).color(DIM));
                     ui.vertical(|ui| {
                         for address in &addresses {
+                            let trial = self.share_trials.lock().ok().and_then(|t| t.get(&(plan.name.clone(), address.clone())).copied());
                             ui.horizontal(|ui| {
                                 // Shown without the user name.
                                 let shown = address.split_once("://").map(|(s, r)| format!("{s}://{}", r.rsplit('@').next().unwrap_or(r))).unwrap_or_else(|| address.clone());
@@ -438,7 +439,20 @@ impl App {
                                     let address = address.clone();
                                     self.change_share(&plan.name, |plan| plan.remove_share_address(&address));
                                 }
+                                if cfg!(target_os = "macos") && ui.add_enabled(trial != Some(None), egui::Button::new(tr("Check")).small()).clicked() {
+                                    self.try_share(ui.ctx(), &plan.name, address);
+                                }
                             });
+                            // "Checking…" stands where the answer will, so no row moves when it comes.
+                            use gbackup_core::home_road::Trial;
+                            if let Some(trial) = trial {
+                                let color = match trial {
+                                    Some(Trial::Works) => ACCENT,
+                                    Some(Trial::AnotherPlace | Trial::NoSignIn) => WARN,
+                                    _ => DIM,
+                                };
+                                ui.label(RichText::new(tr(trial.map_or("Checking…", Trial::words))).color(color).small());
+                            }
                         }
                         if ui.small_button(ic(icon::PLUS, "Add address…")).clicked() {
                             self.adding_share = Some((plan.name.clone(), String::new(), None));

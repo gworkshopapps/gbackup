@@ -34,7 +34,6 @@
 "An external drive": "An external drive",
 "An external drive or a network storage box. Anything connected now is listed for you.": "An external drive or a network storage box. Anything connected now is listed for you.",
 "And its fast-restore copy:": "And its fast-restore copy:",
-"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.",
 "App caches": "App caches",
 "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.": "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.",
 "Are you sure?": "Are you sure?",
@@ -530,5 +529,12 @@
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.",
 "last try failed": "last try failed",
 "1 item skipped": "1 item skipped",
-"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first."
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.": "Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.",
+"Check": "Check",
+"Works. Nothing more to do.": "Works. Nothing more to do.",
+"Does not answer from here. It is used when you are on its network.": "Does not answer from here. It is used when you are on its network.",
+"Answers, but this backup is not there. Check the address.": "Answers, but this backup is not there. Check the address.",
+"Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.",
+"Connect to the backup first, then check again.": "Connect to the backup first, then check again."
 }

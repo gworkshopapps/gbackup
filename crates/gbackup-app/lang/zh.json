@@ -34,7 +34,6 @@
 "An external drive": "外接硬盘",
 "An external drive or a network storage box. Anything connected now is listed for you.": "外接硬盘或网络存储设备。当前已连接的都会列在这里。",
 "And its fast-restore copy:": "以及它的快速恢复副本：",
-"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "同一个共享文件夹的另一个地址，例如它在家里的地址和通过 VPN 访问的地址。请先在 Finder 中连接一次并保存密码，这样 GBackup 就能在不询问的情况下重新连接。",
 "App caches": "应用缓存",
 "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.": "可以重新下载的应用和程序。你的文档和各个应用的设置仍会备份。如果确实想保留应用本身，请关闭此项。",
 "Are you sure?": "确定吗？",
@@ -530,5 +529,12 @@
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "目标位置保存的部分数据已损坏或丢失。请保留这台电脑上的文件，并点按“验证”检查整个备份。",
 "last try failed": "上次尝试失败",
 "1 item skipped": "已跳过 1 个项目",
-"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "每周自动进行一次，需要几分钟。你可以继续工作；你启动的备份会优先进行。"
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "每周自动进行一次，需要几分钟。你可以继续工作；你启动的备份会优先进行。",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.": "同一个共享文件夹的另一个地址，例如它在家里的地址和通过 VPN 访问的地址。",
+"Check": "检查",
+"Works. Nothing more to do.": "可以使用，无需其他操作。",
+"Does not answer from here. It is used when you are on its network.": "从这里无法连接。当您处于它所在的网络时会使用它。",
+"Answers, but this backup is not there. Check the address.": "有响应，但此备份不在那里。请检查地址。",
+"Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "有响应，但 GBackup 无法连接。请检查文件夹名称，或在“访达”中连接一次并保存密码。",
+"Connect to the backup first, then check again.": "请先连接备份目标位置，然后再检查。"
 }

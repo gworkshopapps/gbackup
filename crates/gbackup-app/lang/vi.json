@@ -34,7 +34,6 @@
 "An external drive": "Ổ đĩa ngoài",
 "An external drive or a network storage box. Anything connected now is listed for you.": "Ổ đĩa ngoài hoặc thiết bị lưu trữ mạng. Mọi thứ đang kết nối đều được liệt kê sẵn.",
 "And its fast-restore copy:": "Và bản sao khôi phục nhanh của nó:",
-"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Một địa chỉ khác của cùng thư mục chia sẻ, chẳng hạn địa chỉ ở nhà và địa chỉ qua VPN. Hãy kết nối với nó một lần trong Finder và lưu mật khẩu, để GBackup có thể tự kết nối lại mà không hỏi.",
 "App caches": "Bộ nhớ đệm ứng dụng",
 "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.": "Ứng dụng và chương trình có thể tải lại. Tài liệu và cài đặt của từng ứng dụng vẫn được sao lưu. Hãy tắt mục này nếu bạn muốn giữ cả ứng dụng.",
 "Are you sure?": "Bạn có chắc không?",
@@ -530,5 +529,12 @@
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Một phần dữ liệu lưu ở nơi đích bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này và nhấn Xác minh để kiểm tra toàn bộ bản sao lưu.",
 "last try failed": "lần thử trước thất bại",
 "1 item skipped": "Đã bỏ qua 1 mục",
-"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Việc này tự diễn ra mỗi tuần một lần và mất vài phút. Bạn cứ tiếp tục làm việc; bản sao lưu bạn bắt đầu sẽ được ưu tiên."
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Việc này tự diễn ra mỗi tuần một lần và mất vài phút. Bạn cứ tiếp tục làm việc; bản sao lưu bạn bắt đầu sẽ được ưu tiên.",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.": "Một địa chỉ khác của cùng thư mục chia sẻ, chẳng hạn địa chỉ ở nhà và địa chỉ qua VPN.",
+"Check": "Kiểm tra",
+"Works. Nothing more to do.": "Hoạt động tốt. Không cần làm gì thêm.",
+"Does not answer from here. It is used when you are on its network.": "Không trả lời từ đây. Địa chỉ này được dùng khi bạn ở trong mạng của nó.",
+"Answers, but this backup is not there. Check the address.": "Có trả lời, nhưng bản sao lưu này không nằm ở đó. Hãy kiểm tra địa chỉ.",
+"Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Có trả lời, nhưng GBackup không kết nối được. Hãy kiểm tra tên thư mục, hoặc kết nối một lần trong Finder và lưu mật khẩu.",
+"Connect to the backup first, then check again.": "Hãy kết nối nơi lưu bản sao lưu trước, rồi kiểm tra lại."
 }

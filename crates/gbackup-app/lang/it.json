@@ -34,7 +34,6 @@
 "An external drive": "Un disco esterno",
 "An external drive or a network storage box. Anything connected now is listed for you.": "Un disco esterno o un archivio di rete. Qui trovi tutto ciò che è collegato in questo momento.",
 "And its fast-restore copy:": "E la sua copia per il ripristino rapido:",
-"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Un altro indirizzo della stessa cartella condivisa, per esempio quello che ha a casa e quello che ha tramite una VPN. Collegati una volta dal Finder e salva la password, così GBackup può ricollegarsi senza chiederti nulla.",
 "App caches": "Cache delle app",
 "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.": "App e programmi che puoi scaricare di nuovo. I tuoi documenti e le impostazioni di ogni app vengono comunque salvati. Disattiva questa opzione se vuoi conservare anche le app.",
 "Are you sure?": "Sei sicuro?",
@@ -530,5 +529,12 @@
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Una parte di ciò che è salvato nella destinazione è danneggiata o manca. Conserva i file su questo computer e premi Verifica per controllare tutto il backup.",
 "last try failed": "ultimo tentativo fallito",
 "1 item skipped": "1 elemento saltato",
-"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Avviene da solo una volta alla settimana e richiede qualche minuto. Puoi continuare a lavorare; un backup avviato da te ha la precedenza."
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Avviene da solo una volta alla settimana e richiede qualche minuto. Puoi continuare a lavorare; un backup avviato da te ha la precedenza.",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.": "Un altro indirizzo della stessa cartella condivisa, per esempio quello che ha a casa e quello che ha tramite una VPN.",
+"Check": "Controlla",
+"Works. Nothing more to do.": "Funziona. Non serve altro.",
+"Does not answer from here. It is used when you are on its network.": "Non risponde da qui. Viene usato quando sei nella sua rete.",
+"Answers, but this backup is not there. Check the address.": "Risponde, ma questo backup non è lì. Controlla l'indirizzo.",
+"Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Risponde, ma GBackup non è riuscito a connettersi. Controlla il nome della cartella, oppure connettiti una volta dal Finder e salva la password.",
+"Connect to the backup first, then check again.": "Collega prima la destinazione del backup, poi controlla di nuovo."
 }

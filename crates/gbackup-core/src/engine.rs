@@ -309,6 +309,15 @@ pub fn reconnect(plan: &Plan) -> bool {
     destination_available(plan)
 }
 
+/// Try one address of a backup's share. Takes up to half a minute.
+pub fn try_share_address(plan: &Plan, address: &str) -> crate::home_road::Trial {
+    use crate::home_road::Trial;
+    match local_parent(&plan.destination) {
+        Some(folder) if destination_available(plan) => crate::home_road::try_address(address, folder),
+        _ => Trial::NotConnected,
+    }
+}
+
 /// The home network's road to this backup, when the share is connected over a
 /// VPN and its home address answers too.
 fn home_road(plan: &Plan) -> Option<crate::home_road::HomeRoad> {

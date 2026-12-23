@@ -255,7 +255,7 @@ impl eframe::App for App {
                     problem = None;
                 }
                 field.request_focus();
-                ui.label(RichText::new(tr("Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.")).color(DIM).small());
+                ui.label(RichText::new(tr("Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.")).color(DIM).small());
                 if let Some(p) = &problem {
                     ui.label(RichText::new(tr(p)).color(BAD));
                 }
@@ -282,6 +282,9 @@ impl eframe::App for App {
                     } else {
                         self.change_share(&name, |plan| plan.add_share_address(&address));
                         self.adding_share = None;
+                        if cfg!(target_os = "macos") {
+                            self.try_share(&ctx, &name, &address);
+                        }
                     }
                 }
                 None => {}

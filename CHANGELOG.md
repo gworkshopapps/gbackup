@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **The home network when you are home (Mac).** A share that is still connected over a VPN such as Tailscale is now reached by its home address for the length of a backup, check or restore, when GBackup knows both addresses. Your own connection stays as it is, and GBackup falls back to it when the home address does not work. Connect once by the home address in Finder and save the password.
+- **The home network when you are home (Mac).** A share that is still connected over a VPN such as Tailscale is now reached by its home address for the length of a backup, check or restore, when GBackup knows both addresses. Your own connection stays as it is, and GBackup falls back to it when the home address does not work. There is no password to save for it. A new **Check** button beside each address says whether it works.
 
 ## 0.7.14
 

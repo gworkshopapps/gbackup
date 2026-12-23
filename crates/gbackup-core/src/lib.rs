@@ -14,7 +14,7 @@ pub mod daily;
 pub mod engine;
 pub mod error;
 pub mod filters;
-mod home_road;
+pub mod home_road;
 pub mod human;
 pub mod install;
 pub mod logfile;

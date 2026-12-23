@@ -34,7 +34,6 @@
 "An external drive": "Een externe schijf",
 "An external drive or a network storage box. Anything connected now is listed for you.": "Een externe schijf of een netwerkopslagbox. Alles wat nu is aangesloten, staat in de lijst.",
 "And its fast-restore copy:": "En de kopie voor snel herstel:",
-"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN. Connect to it once in Finder and save the password, so GBackup can reconnect without asking.": "Nog een adres voor dezelfde gedeelde map, zoals het adres thuis en het adres via een VPN. Maak er één keer verbinding mee in de Finder en bewaar het wachtwoord, zodat GBackup opnieuw kan verbinden zonder te vragen.",
 "App caches": "App-caches",
 "Apps and programs you can download again. Your documents and each app's settings are still backed up. Turn this off if you do want the apps themselves kept.": "Apps en programma's die je opnieuw kunt downloaden. Je documenten en de instellingen van elke app worden nog wel in de back-up opgenomen. Zet dit uit als je de apps zelf wel wilt bewaren.",
 "Are you sure?": "Weet je het zeker?",
@@ -530,5 +529,12 @@
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "Een deel van wat op de bestemming staat is beschadigd of ontbreekt. Bewaar de bestanden op deze computer en druk op Controleren om de hele back-up te controleren.",
 "last try failed": "laatste poging mislukt",
 "1 item skipped": "1 item overgeslagen",
-"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Dit gebeurt één keer per week vanzelf en duurt een paar minuten. Je kunt gewoon doorwerken; een back-up die je start gaat voor."
+"This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Dit gebeurt één keer per week vanzelf en duurt een paar minuten. Je kunt gewoon doorwerken; een back-up die je start gaat voor.",
+"Another address for the same shared folder, such as the one it has at home and the one it has over a VPN.": "Nog een adres voor dezelfde gedeelde map, zoals het adres thuis en het adres via een VPN.",
+"Check": "Controleren",
+"Works. Nothing more to do.": "Werkt. Je hoeft verder niets te doen.",
+"Does not answer from here. It is used when you are on its network.": "Antwoordt niet vanaf hier. Het wordt gebruikt als je op dat netwerk zit.",
+"Answers, but this backup is not there. Check the address.": "Antwoordt, maar deze back-up staat daar niet. Controleer het adres.",
+"Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Antwoordt, maar GBackup kon geen verbinding maken. Controleer de naam van de map, of maak er één keer verbinding mee in de Finder en bewaar het wachtwoord.",
+"Connect to the backup first, then check again.": "Verbind eerst de bestemming van de back-up en controleer dan opnieuw."
 }
