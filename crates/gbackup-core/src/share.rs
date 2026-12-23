@@ -20,6 +20,10 @@ fn mounts() -> Vec<(String, String)> {
         for line in text.lines() {
             let Some((source, rest)) = line.split_once(" on ") else { continue };
             let Some((mount_point, kind)) = rest.rsplit_once(" (") else { continue };
+            // GBackup's own short-lived connections are not the person's.
+            if mount_point.contains(crate::home_road::NAME) {
+                continue;
+            }
             let address = if kind.starts_with("smbfs") {
                 format!("smb:{source}")
             } else if kind.starts_with("afpfs") {
@@ -227,7 +231,7 @@ fn mount(address: &str) -> bool {
 }
 
 /// The address without the user name, for the log.
-fn without_user(address: &str) -> String {
+pub(crate) fn without_user(address: &str) -> String {
     match address.split_once("://") {
         Some((scheme, rest)) => match rest.split_once('@') {
             Some((_, after)) => format!("{scheme}://{after}"),

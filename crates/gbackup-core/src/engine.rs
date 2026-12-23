@@ -309,6 +309,21 @@ pub fn reconnect(plan: &Plan) -> bool {
     destination_available(plan)
 }
 
+/// The home network's road to this backup, when the share is connected over a
+/// VPN and its home address answers too.
+fn home_road(plan: &Plan) -> Option<crate::home_road::HomeRoad> {
+    let addresses = plan.share_addresses();
+    if addresses.len() < 2 || !destination_available(plan) {
+        return None;
+    }
+    crate::home_road::take(&addresses, local_parent(&plan.destination)?)
+}
+
+/// Where to find the backup: by the home road if there is one.
+fn location(plan: &Plan, road: &Option<crate::home_road::HomeRoad>) -> Result<String> {
+    road.as_ref().map_or(Ok(plan.destination.clone()), |r| path_str(&r.folder))
+}
+
 pub fn init_plan(config: &Config, plan: &Plan, password: &str) -> Result<()> {
     if let Some(parent) = local_parent(&plan.destination) {
         std::fs::create_dir_all(parent)?;
@@ -482,6 +497,7 @@ fn backup_attempt(
     // copy, or GBackup's own settings and cache) must not be backed up into
     // itself: it would grow with every run.
     let mut globs = globs;
+    globs.push(format!("!**/{}*", crate::home_road::NAME));
     let own: Vec<PathBuf> = local_parent(&plan.destination)
         .map(Path::to_path_buf)
         .into_iter()
@@ -731,14 +747,16 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     let sink: Arc<dyn EventSink> = skipped.clone();
     let max_attempts = plan.retries.max(1);
     let mut attempt = 0;
+    let mut road = home_road(plan);
     let destination = loop {
         attempt += 1;
         skipped.clear();
         let result = (|| {
+            let place = location(plan, &road)?;
             if needs_recovery {
                 recover_interrupted(
                     config.dir(),
-                    &plan.destination,
+                    &place,
                     &plan.destination_options,
                     &password,
                     &sink,
@@ -747,7 +765,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
             backup_once(
                 config.dir(),
                 plan,
-                &plan.destination,
+                &place,
                 &plan.destination_options,
                 &password,
                 &run_tag,
@@ -759,7 +777,8 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
             // The person stopped it: not a failure, so nothing is marked as
             // needing attention. What was sent is recovered by the next run.
             Err(Error::Stopped) => return Err(Error::Stopped),
-            Err(e) if is_permanent(&e) || attempt >= max_attempts => {
+            // Nothing is final while only the home road was tried.
+            Err(e) if road.is_none() && (is_permanent(&e) || attempt >= max_attempts) => {
                 let err = if is_permanent(&e) {
                     e
                 } else {
@@ -774,6 +793,9 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
             }
             Err(e) => {
                 needs_recovery = true;
+                // The next attempt goes by the person's own connection, the
+                // one that also works away from home.
+                road = None;
                 let wait_secs = backoff_secs(attempt);
                 sink.emit(Event::Retrying {
                     attempt,
@@ -845,7 +867,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
 
     // Thin out old points in time according to the plan's keep rule. A failure
     // here never fails the backup that has just succeeded.
-    let cleanup = match if suspicious { Ok(CleanupReport::default()) } else { clean_up_locked(config, plan, false, sink.clone()) } {
+    let cleanup = match if suspicious { Ok(CleanupReport::default()) } else { clean_up_locked(config, &Plan { destination: location(plan, &road)?, ..plan.clone() }, false, sink.clone()) } {
         Ok(report) => Some(report),
         Err(e) => {
             sink.emit(Event::Warning { message: format!("old backups were not cleaned up: {e}") });
@@ -1153,9 +1175,10 @@ fn restore_inner(
     }
 
     sink.emit(Event::Info { message: "Restoring from the destination".into() });
+    let road = home_road(plan);
     let (id, files, dirs, bytes) = restore_from(
         config.dir(),
-        &plan.destination,
+        &location(plan, &road)?,
         &plan.destination_options,
         &password,
         snapshot,
@@ -1314,9 +1337,10 @@ fn check_as(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink
 
 fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
     let password = secrets::get_password(&plan.name)?;
+    let road = home_road(plan);
     let (destination_problems, mut warnings) = check_one(
         config.dir(),
-        &plan.destination,
+        &location(plan, &road)?,
         &plan.destination_options,
         &password,
         read,

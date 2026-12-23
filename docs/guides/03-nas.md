@@ -26,6 +26,8 @@ If you reach your NAS from outside over a VPN such as Tailscale, backups work fr
 
 The same shared folder usually has two addresses: one on your home network (`smb://192.168.0.2/Backups`) and one over the VPN (`smb://100.x.x.x/Backups`). GBackup can know both. When the share drops, it tries each address that answers, the home network first, so the backup runs wherever you are.
 
+On a Mac, GBackup also takes the faster road when the share is still connected over the VPN and you are back home. For the length of a backup, check or restore it makes its own connection by the home address, and it leaves yours as it is. If that does not work, it uses the connection that is there. The log says which one it took. This needs the password saved for the home address, as below.
+
 - Connect to the share once by each address in Finder (Go, Connect to Server) and tick "Remember this password in my keychain". GBackup notes the address by itself the next time it opens.
 - Or add one yourself: on the backup's page, under "Network addresses", press "Add address…". On the command line: `gbackup plan share <name> --add smb://192.168.0.2/Backups`.
 

@@ -2373,10 +2373,12 @@ version = "0.7.14"
 dependencies = [
  "bytes",
  "chrono",
+ "core-foundation 0.10.1",
  "directories",
  "fs4",
  "getrandom 0.3.4",
  "keyring",
+ "libc",
  "log",
  "reqwest",
  "ring",

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **The home network when you are home (Mac).** A share that is still connected over a VPN such as Tailscale is now reached by its home address for the length of a backup, check or restore, when GBackup knows both addresses. Your own connection stays as it is, and GBackup falls back to it when the home address does not work. Connect once by the home address in Finder and save the password.
+
 ## 0.7.14
 
 - **A daily check on your backups.** Your computer's own timer starts GBackup for a moment once a day. If a scheduled backup is more than 3 days old, it tells you, even when GBackup is closed or its window will not open. GBackup asks you first, and there is a switch in Settings. At a terminal: `gbackup daily-check on` or `off`.
