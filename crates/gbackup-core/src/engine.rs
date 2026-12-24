@@ -1087,7 +1087,7 @@ fn restore_from(
             }
         }
         if links > 0 && !limits.symlinks {
-            sink.emit(Event::Warning { message: format!("{links} links to other files could not be put back: this drive cannot hold links. The files themselves are restored") });
+            sink.emit(Event::Warning { message: format!("{links} links to other files could not be put back here. The files themselves are restored") });
         }
         if let Some((old, new)) = example {
             sink.emit(Event::Warning {
@@ -1168,8 +1168,9 @@ impl Limits {
         }
         #[cfg(unix)]
         let symlinks = std::os::unix::fs::symlink(&file, &soft).is_ok();
+        // The engine leaves links out on Windows, without a word, even where Windows allows them.
         #[cfg(windows)]
-        let symlinks = std::os::windows::fs::symlink_file(&file, &soft).is_ok();
+        let symlinks = false;
         let (odd, accent, long) = (name("?:"), name("\u{e9}"), name(&"\u{3042}".repeat(180)));
         // Windows takes `a:b` without a word and hides the contents, so it is not asked.
         let plain = cfg!(windows) || std::env::var_os("GBACKUP_TEST_PLAIN_NAMES").is_some() || std::fs::write(&odd, b"").is_err();

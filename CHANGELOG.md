@@ -7,6 +7,7 @@
 - **Two files whose names look the same are both restored.** The same accent can be stored in two ways. On a Mac, two such files in one folder became one, and GBackup reported success although one was lost. Now the second one gets a number. This is rare, and can only happen with a backup made on Linux or Windows.
 - **Restored a backup on another system before?** The backups themselves were always complete. If you restored a Mac backup on Windows or Linux, or a Linux or Windows backup on a Mac, restore it again with this version, into a new folder.
 - **Windows says it before a restore:** restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use the computer.
+- **Links left out on Windows are counted.** GBackup cannot restore links to other files (symbolic links) there. It now always says how many were left out.
 - **When a check has found a problem**, the red card now says what helps: press Back Up Now, then Verify.
 
 ## 0.7.17
