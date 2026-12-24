@@ -1,0 +1,42 @@
+# Known limits
+
+What GBackup does not do, and what has not been tested yet. As of version 0.7.17.
+
+## Your password
+
+- **A lost recovery password cannot be replaced.** While you still have the computer that made the backup, the backup's page has **Show recovery password**. Without that computer and without the password, nobody can open the backup, including us. Write it down and keep it away from the computer.
+
+## Damage to the backup
+
+- **Damaged data is found, not repaired.** Pieces that are missing from the backup are sent again by the next backup, as long as the files are still on your computer. Pieces that are there but damaged stay damaged. What to do then is under [What the colors mean](01-first-backup.md#what-the-colors-mean).
+- **The weekly check reads only a part of the backup.** **Verify** reads all of it.
+
+## What is in a backup
+
+- **Files, not the whole system.** GBackup cannot start a dead computer or put back Windows, macOS or Linux. See [A recovery drive, and getting going again on a new computer](12-recovery-drive.md).
+- **Some things are left out on purpose,** such as installed apps, caches and temporary files. See [What gets left out](10-filters.md).
+- **Files that are in use.** A file another program keeps locked is skipped, and shown under **Skipped**. A file that changes while it is being read, such as a database or a virtual machine, may be stored half old and half new. Close such programs before the backup.
+- **On Windows, a restore does not bring back file permissions.** The files get the permissions of the folder you restore them to.
+
+## Where a backup can go
+
+- **Give each computer its own backup folder.** Two computers sharing one is not tested.
+- **One backup goes to one place.** For a second copy, make a second backup, or a [recovery drive](12-recovery-drive.md).
+- **Cloud storage is a preview.** It is set up at the command line, and no cloud service has been tested from start to end yet. Do not let it be your only copy. See [Back up to cloud storage](04-cloud.md).
+
+## Your computer
+
+- **Mac:** Apple silicon only. There is no version for Macs with an Intel processor.
+- **Windows:** the app is an early preview; the command line is tested further. Windows may ask before the first start.
+- **Linux:** tested on Debian 13 with Xfce. The x86_64 version has not been tried on a real PC yet.
+- **The .deb package does not update itself.** GBackup shows the download page when there is a new version.
+
+## Not tested on real equipment yet
+
+Every version restores files in automatic tests and compares them with the originals. These have not been tried on real equipment:
+
+- restoring a whole folder on a different computer, or between Mac, Windows and Linux
+- restoring a whole folder from a NAS or a USB drive and comparing every file
+- losing the connection, or pulling out the drive, during a restore
+
+So try it yourself: restore a folder you know, on another computer if you can, and look through it. See [Getting files back](05-restore.md).

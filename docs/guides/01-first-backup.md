@@ -60,7 +60,14 @@ A backup with a schedule is then checked by itself once a week, see [Automatic b
 | Yellow | Backed up, some items skipped | The backup went well, but something that may be yours could not be read, if only one file. |
 | Yellow | Not backed up yet, or Backup is getting old | There is no backup yet, or the last one is more than 3 days old. |
 | Red | Needs attention | The last backup failed. The page says why. |
-| Red | The backup has a problem | A check found stored data damaged or missing. Keep your files, and press **Verify**. |
+| Red | The backup has a problem | A check found stored data damaged or missing. Keep your files, press **Back Up Now**, then **Verify**. See below. |
+
+**If the page says "The backup has a problem":**
+
+1. Keep your files on this computer. Delete nothing, neither here nor in the backup.
+2. Press **Back Up Now**. Pieces that are missing from the backup are sent again, as long as the files are still on this computer. GBackup does this since version 0.7.17.
+3. When the backup is done, press **Verify**. It reads every stored byte. The page stays red until Verify has passed.
+4. Still red? Then stored data is damaged, and GBackup cannot repair that. Make a new backup in a new folder, on another drive if you can. Keep the old backup: files that are not damaged can still be restored from it.
 
 For full confidence, also restore one file: see [Getting files back](05-restore.md).
 

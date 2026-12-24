@@ -60,6 +60,7 @@ The status dot turns amber or red only when something is actually wrong:
 
 - **Backup is getting old**: no successful backup for three days
 - **Needs attention**: the last attempt failed
+- **The backup has a problem**: a check found stored data damaged or missing. Press **Back Up Now**, then **Verify**. See [What the colors mean](01-first-backup.md#what-the-colors-mean)
 
 ## Being told when something is wrong
 

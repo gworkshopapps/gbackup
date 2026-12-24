@@ -18,6 +18,7 @@ New to backups? Start with the first guide. Each one is short and assumes no exp
 | [Command line](08-command-line.md) | You script things |
 | [Using GBackup with an AI assistant](11-ai-assistants.md) | You want an assistant to check, set up or restore backups with you |
 | [Keeping GBackup up to date](15-updates.md) | You wonder how new versions arrive |
+| [Known limits](16-known-limits.md) | You want to know what GBackup does not do, or what has not been tested yet |
 | [Problem reports and your privacy](13-problem-reports.md) | You want to know what GBackup sends to its makers, and how to turn it off |
 
 ## The three things to decide
