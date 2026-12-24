@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.18
+
+- **Restoring a Mac or Linux backup on Windows:** files whose names Windows doesn't allow now come back with a similar name. Before, the restore could stop or leave them out. A file named `Re: offer.txt` even came back looking empty, while GBackup reported success. It now becomes `Re_ offer.txt`, and GBackup says how many names had to change.
+- **Restoring on Linux or to a USB stick:** a name that is too long there, or has characters the drive does not allow, no longer stops the restore. It is changed in the same way.
+- **Two files whose names look the same are both restored.** The same accent can be stored in two ways. On a Mac, two such files in one folder became one, and GBackup reported success although one was lost. Now the second one gets a number. This is rare, and can only happen with a backup made on Linux or Windows.
+- **Restored a backup on another system before?** The backups themselves were always complete. If you restored a Mac backup on Windows or Linux, or a Linux or Windows backup on a Mac, restore it again with this version, into a new folder.
+- **Windows says it before a restore:** restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use the computer.
+- **When a check has found a problem**, the red card now says what helps: press Back Up Now, then Verify.
+
 ## 0.7.17
 
 A safety release, from a new review of the code that backs up, restores and deletes. Every fault below was tried on test folders first, and each fix has a test of its own.

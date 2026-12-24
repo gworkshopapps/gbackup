@@ -1,6 +1,6 @@
 # Known limits
 
-What GBackup does not do, and what has not been tested yet. As of version 0.7.17.
+What GBackup does not do, and what has not been tested yet. As of version 0.7.18.
 
 ## Your password
 
@@ -16,7 +16,9 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.17
 - **Files, not the whole system.** GBackup cannot start a dead computer or put back Windows, macOS or Linux. See [A recovery drive, and getting going again on a new computer](12-recovery-drive.md).
 - **Some things are left out on purpose,** such as installed apps, caches and temporary files. See [What gets left out](10-filters.md).
 - **Files that are in use.** A file another program keeps locked is skipped, and shown under **Skipped**. A file that changes while it is being read, such as a database or a virtual machine, may be stored half old and half new. Close such programs before the backup.
-- **On Windows, a restore does not bring back file permissions.** The files get the permissions of the folder you restore them to.
+- **On Windows, a restore does not bring back file permissions.** The files get the permissions of the folder you restore them to. A file only you could open may then be open to others who use the computer, so restore private files into a folder only you can open. The marks "hidden" and "read-only", and extra data some programs attach to a file (alternate data streams), are not brought back either. The contents of the files are complete.
+- **Some names change on another system.** Windows and many USB sticks do not allow names such as `Re: offer.txt`. Such a file or folder is restored under a similar name, `Re_ offer.txt`, and GBackup says how many there were. In the backup the name stays as it was.
+- **Links to other files** (symbolic links) are left out where the drive or the system does not allow them, as is usual on Windows. GBackup says how many. The files they point to are restored if they are in the backup.
 
 ## Where a backup can go
 
@@ -35,8 +37,10 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.17
 
 Every version restores files in automatic tests and compares them with the originals. These have not been tried on real equipment:
 
-- restoring a whole folder on a different computer, or between Mac, Windows and Linux
+- restoring a whole folder on a real Linux PC (a virtual one has been tried)
 - restoring a whole folder from a NAS or a USB drive and comparing every file
 - losing the connection, or pulling out the drive, during a restore
+
+What has been tried on real computers, with every file compared: restoring a whole folder from Mac to Windows and from Windows to Mac.
 
 So try it yourself: restore a folder you know, on another computer if you can, and look through it. See [Getting files back](05-restore.md).

@@ -111,7 +111,7 @@ impl App {
         self.start(ctx, &name, "Restoring", move |sink| {
             let config = Config::load().map_err(|e| e.to_string())?;
             let r = engine::restore(&config, &plan, &format!("{snapshot}:{path}"), &target, sink).map_err(|e| e.to_string())?;
-            Ok(tf("Restored {} ({}) to {}.", &[path.rsplit('/').next().unwrap_or(&path), &human::bytes(r.bytes), &r.target.display().to_string()]))
+            Ok(renamed_note(&r) + &tf("Restored {} ({}) to {}.", &[path.rsplit('/').next().unwrap_or(&path), &human::bytes(r.bytes), &r.target.display().to_string()]))
         });
     }
 
@@ -154,6 +154,7 @@ impl App {
                 search = true;
             }
         });
+        permissions_note(ui);
         ui.add_space(6.0);
 
         let (loading, listing, found, versions) = match b.data.lock() {
@@ -284,4 +285,16 @@ impl App {
             self.restore_item(ctx, plan, snap, path);
         }
     }
+}
+
+/// Windows only: said before a restore, not after it.
+pub(crate) fn permissions_note(ui: &mut egui::Ui) {
+    if cfg!(windows) {
+        ui.label(RichText::new(tr("Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.")).color(DIM).small());
+    }
+}
+
+/// What a restore says first when some names had to change.
+pub(crate) fn renamed_note(r: &engine::RestoreReport) -> String {
+    if r.renamed == 0 { String::new() } else { tf("{} files or folders got a similar name, because theirs cannot be used here.", &[&r.renamed.to_string()]) + " " }
 }

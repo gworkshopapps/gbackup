@@ -1,5 +1,5 @@
 // One file per screen of the app.
-mod browser;
+pub(crate) mod browser;
 mod filters;
 mod plan;
 mod settings;

@@ -38,6 +38,8 @@ gbackup restore documents --to ~/restored
 
 Connecting to an existing backup never erases it. A wrong password is refused and nothing is changed.
 
+Moving from a Mac or Linux to Windows? Some names are not allowed there. Those files and folders come back under a similar name, and GBackup says how many. On Windows, restored files also get the permissions of the folder you put them in. See [Known limits](16-known-limits.md).
+
 ## If GBackup itself is unavailable
 
 The backup is in the open restic format. With the free `restic` tool and your recovery password:

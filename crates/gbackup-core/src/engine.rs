@@ -6,11 +6,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rustic_backend::BackendOptions;
-use rustic_core::repofile::SnapshotFile;
+use rustic_core::repofile::{Node, SnapshotFile};
 use rustic_core::{
+    TreeId,
     BackupOptions, CheckOptions, ReadSubsetOption, ConfigOptions, Credentials, Excludes, KeyOptions,
     LocalDestination, LocalSourceFilterOptions, LsOptions, OpenStatus, PathList, Repository, RepositoryOptions,
-    KeepOptions, PruneOptions, RepairIndexOptions, RestoreOptions, RusticError, SnapshotOptions,
+    KeepOptions, PruneOptions, RepairIndexOptions, RestoreOptions, RusticError, RusticResult, SnapshotOptions,
 };
 use serde::Serialize;
 
@@ -1036,6 +1037,8 @@ pub struct RestoreReport {
     pub files: u64,
     pub dirs: u64,
     pub bytes: u64,
+    /// Files and folders that got a similar name, because theirs cannot be used there.
+    pub renamed: u64,
 }
 
 fn restore_from(
@@ -1047,7 +1050,7 @@ fn restore_from(
     tag: &str,
     target: &Path,
     sink: &Arc<dyn EventSink>,
-) -> Result<(String, u64, u64, u64)> {
+) -> Result<(String, u64, u64, u64, u64)> {
     let repo = open(config_dir, location, options, password, sink)?
         .to_indexed()
         .map_err(engine_err)?;
@@ -1067,32 +1070,28 @@ fn restore_from(
     let node = repo
         .node_from_snapshot_path(&full_path, |s| s.tags.contains(tag))
         .map_err(engine_err)?;
-    let ls = repo.ls(&node, &LsOptions::default()).map_err(engine_err)?;
     std::fs::create_dir_all(target)?;
     let was_empty = folder_is_empty(target);
     let limits = Limits::of(target);
-    let mut other_names = BTreeMap::new();
-    if node.is_dir() && (limits.one_case || !limits.symlinks) {
-        let (mut seen, mut links) = (std::collections::HashSet::new(), 0u64);
+    let open_folder = |id: &TreeId| repo.get_tree(id).map(|t| t.nodes);
+    let ls = Walk::new(&node, &open_folder, &limits).map_err(engine_err)?;
+    let mut renamed = 0u64;
+    if limits.names.any() || !limits.symlinks {
+        let (mut links, mut example) = (0u64, None);
         for item in ls.clone() {
             let (path, node) = item.map_err(engine_err)?;
             links += u64::from(node.is_symlink());
-            if limits.one_case && !seen.insert(path.to_string_lossy().to_lowercase()) && !node.is_dir() {
-                // ponytail: a folder that clashes with a file is left to fail loudly.
-                let name = (2..).map(|n| numbered(&path, n)).find(|p| seen.insert(p.to_string_lossy().to_lowercase()));
-                other_names.extend(name.map(|name| (path, name)));
+            if path.file_name().is_some_and(|n| n != node.name()) {
+                renamed += 1;
+                example.get_or_insert((node.name().to_string_lossy().into_owned(), path));
             }
         }
         if links > 0 && !limits.symlinks {
             sink.emit(Event::Warning { message: format!("{links} links to other files could not be put back: this drive cannot hold links. The files themselves are restored") });
         }
-        if let Some(name) = other_names.values().next() {
+        if let Some((old, new)) = example {
             sink.emit(Event::Warning {
-                message: format!(
-                    "{} files have the same name as another apart from capital letters, which this drive cannot keep apart. They were restored with a number added, such as {}",
-                    other_names.len(),
-                    name.display()
-                ),
+                message: format!("{renamed} files or folders have names that cannot be used here. They were restored under a similar name, such as \"{old}\" as {}", new.display()),
             });
         }
     }
@@ -1102,7 +1101,7 @@ fn restore_from(
                 // Each name gets its own copy of the contents.
                 node.meta.links = 1;
             }
-            (other_names.get(&path).cloned().unwrap_or(path), node)
+            (path, node)
         })
     });
     let dest = LocalDestination::new(&path_str(target)?, true, !node.is_dir()).map_err(engine_err)?;
@@ -1131,15 +1130,32 @@ fn restore_from(
             return Err(Error::Engine(format!("not every file could be restored: {why}")));
         }
     }
-    Ok((snap.id.to_string(), files, dirs, bytes))
+    Ok((snap.id.to_string(), files, dirs, bytes, renamed))
 }
 
 /// What the drive a restore goes to cannot do.
 struct Limits {
     hard_links: bool,
     symlinks: bool,
-    /// `Name.txt` and `name.txt` are the same file there.
-    one_case: bool,
+    names: Names,
+}
+
+/// What a drive cannot do with names.
+#[derive(Clone, Copy, Default)]
+struct Names {
+    /// `Name.txt` and `name.txt` are the same file there, or one accent
+    /// written in two ways is.
+    alike: bool,
+    /// Names such as `what?.txt` or `12:30.txt` cannot be used there.
+    plain: bool,
+    /// 255 bytes at most: about 85 Japanese characters, where a Mac takes 255.
+    short: bool,
+}
+
+impl Names {
+    fn any(&self) -> bool {
+        self.alike || self.plain || self.short
+    }
 }
 
 impl Limits {
@@ -1148,18 +1164,141 @@ impl Limits {
         let (file, hard, soft) = (name("a"), name("b"), name("c"));
         if std::fs::write(&file, b"").is_err() {
             // Not writable: the restore itself says so.
-            return Self { hard_links: true, symlinks: true, one_case: false };
+            return Self { hard_links: true, symlinks: true, names: Names { plain: cfg!(windows), ..Names::default() } };
         }
         #[cfg(unix)]
         let symlinks = std::os::unix::fs::symlink(&file, &soft).is_ok();
         #[cfg(windows)]
         let symlinks = std::os::windows::fs::symlink_file(&file, &soft).is_ok();
-        let found = Self { hard_links: std::fs::hard_link(&file, &hard).is_ok(), symlinks, one_case: name("A").exists() };
-        for path in [soft, hard, file] {
+        let (odd, accent, long) = (name("?:"), name("\u{e9}"), name(&"\u{3042}".repeat(180)));
+        // Windows takes `a:b` without a word and hides the contents, so it is not asked.
+        let plain = cfg!(windows) || std::env::var_os("GBACKUP_TEST_PLAIN_NAMES").is_some() || std::fs::write(&odd, b"").is_err();
+        let one_accent = std::fs::write(&accent, b"").is_ok() && name("e\u{301}").exists();
+        let short = std::fs::write(&long, b"").is_err();
+        let found = Self {
+            hard_links: std::fs::hard_link(&file, &hard).is_ok(),
+            symlinks,
+            names: Names { alike: one_accent || name("A").exists(), plain, short },
+        };
+        for path in [soft, hard, file, odd, accent, long] {
             let _ = std::fs::remove_file(path);
         }
         found
     }
+}
+
+type OpenFolder<'a> = dyn Fn(&TreeId) -> RusticResult<Vec<Node>> + 'a;
+
+/// Everything in a folder of the backup, folders before what is in them, each
+/// with the path it gets where it is restored. The engine's own walk joins
+/// names into a path first, and on Windows a name like `a:b` or `a\b` then
+/// changes the folder, so names are made to fit before they are joined.
+#[derive(Clone)]
+struct Walk<'a> {
+    open_folder: &'a OpenFolder<'a>,
+    limits: &'a Limits,
+    open: Vec<(PathBuf, std::vec::IntoIter<(PathBuf, Node)>)>,
+}
+
+impl<'a> Walk<'a> {
+    fn new(node: &Node, open_folder: &'a OpenFolder<'a>, limits: &'a Limits) -> RusticResult<Self> {
+        let first = match (node.is_dir(), &node.subtree) {
+            (false, _) => vec![node.clone()],
+            (true, Some(id)) => open_folder(id)?,
+            (true, None) => Vec::new(),
+        };
+        let mut walk = Self { open_folder, limits, open: Vec::new() };
+        walk.enter(PathBuf::new(), first);
+        Ok(walk)
+    }
+
+    fn enter(&mut self, folder: PathBuf, nodes: Vec<Node>) {
+        let names: Vec<_> = nodes.iter().map(|n| n.name().to_string_lossy().into_owned()).collect();
+        let new = fitting_names(&names, self.limits.names);
+        let nodes: Vec<_> = nodes.into_iter().zip(new).map(|(n, new)| (new.map_or_else(|| PathBuf::from(&*n.name()), PathBuf::from), n)).collect();
+        self.open.push((folder, nodes.into_iter()));
+    }
+}
+
+impl Iterator for Walk<'_> {
+    type Item = RusticResult<(PathBuf, Node)>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            let (folder, nodes) = self.open.last_mut()?;
+            let Some((name, node)) = nodes.next() else {
+                self.open.pop();
+                continue;
+            };
+            let path = folder.join(name);
+            if let Some(id) = &node.subtree {
+                match (self.open_folder)(id) {
+                    Ok(inside) => self.enter(path.clone(), inside),
+                    Err(e) => return Some(Err(e)),
+                }
+            }
+            return Some(Ok((path, node)));
+        }
+    }
+}
+
+/// The new name for each name in one folder that cannot be used where the
+/// folder is restored, `None` for one that stays. No two end up the same, and
+/// a name that is fine is not changed to make room for one that is not.
+fn fitting_names(names: &[String], drive: Names) -> Vec<Option<String>> {
+    let mut new = vec![None; names.len()];
+    if !drive.any() {
+        return new;
+    }
+    // Upper and then lower case, and accents apart: rather two names too many
+    // taken for the same than one too few.
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let key = |n: &str| if drive.alike { nfd.normalize(&n.to_uppercase()).to_lowercase() } else { n.to_string() };
+    let fit = |n: &str| {
+        let n = if drive.plain { plain_name(n) } else { n.to_string() };
+        if drive.short { shortened(&n, 255) } else { n }
+    };
+    let mut taken = std::collections::HashSet::new();
+    let fits: Vec<String> = names.iter().map(|n| fit(n)).collect();
+    for odd in [false, true] {
+        for i in (0..names.len()).filter(|&i| (fits[i] != names[i]) == odd) {
+            let room = Path::new(&fits[i]).with_file_name(shortened(&fits[i], 240));
+            let name = std::iter::once(fits[i].clone())
+                .chain((2..).map(|n| numbered(if drive.short { &room } else { Path::new(&fits[i]) }, n).to_string_lossy().into_owned()))
+                .find(|n| taken.insert(key(n)))
+                .unwrap_or_default();
+            new[i] = (name != names[i]).then_some(name);
+        }
+    }
+    new
+}
+
+/// The name in at most `most` bytes, its extension kept.
+fn shortened(name: &str, most: usize) -> String {
+    if name.len() <= most {
+        return name.to_string();
+    }
+    let end = Path::new(name).extension().map(|e| format!(".{}", e.to_string_lossy())).filter(|e| e.len() <= 20).unwrap_or_default();
+    let mut cut = most - end.len();
+    while !name.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}{end}", &name[..cut])
+}
+
+/// A name that Windows, and USB sticks made for it, can use.
+fn plain_name(name: &str) -> String {
+    let mut plain: String = name.chars().map(|c| if c < ' ' || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    if plain.ends_with(['.', ' ']) {
+        plain.pop();
+        plain.push('_');
+    }
+    let stem = plain.split('.').next().unwrap_or_default().trim_end().to_uppercase();
+    let port = |p: &str| stem.strip_prefix(p).is_some_and(|n| n.chars().count() == 1 && "123456789¹²³".contains(n));
+    if ["CON", "PRN", "AUX", "NUL"].contains(&stem.as_str()) || port("COM") || port("LPT") {
+        plain.insert(0, '_');
+    }
+    plain
 }
 
 /// `report.pdf` as `report (2).pdf`.
@@ -1215,7 +1354,7 @@ fn restore_inner(
                 target,
                 &sink,
             ) {
-                Ok((id, files, dirs, bytes)) => {
+                Ok((id, files, dirs, bytes, renamed)) => {
                     return Ok(RestoreReport {
                         snapshot: id,
                         source: RestoreSource::FastRestore,
@@ -1223,6 +1362,7 @@ fn restore_inner(
                         files,
                         dirs,
                         bytes,
+                        renamed,
                     })
                 }
                 Err(e @ Error::NotEnoughSpace { .. }) => return Err(e),
@@ -1235,7 +1375,7 @@ fn restore_inner(
 
     sink.emit(Event::Info { message: "Restoring from the destination".into() });
     let road = home_road(plan);
-    let (id, files, dirs, bytes) = restore_from(
+    let (id, files, dirs, bytes, renamed) = restore_from(
         config.dir(),
         &location(plan, &road)?,
         &plan.destination_options,
@@ -1252,6 +1392,7 @@ fn restore_inner(
         files,
         dirs,
         bytes,
+        renamed,
     })
 }
 
@@ -2131,6 +2272,24 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_are_made_to_fit_the_drive() {
+        let fit = |names: &[&str], alike, plain, short| -> Vec<String> {
+            let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+            fitting_names(&names, Names { alike, plain, short }).into_iter().zip(names).map(|(new, old)| new.unwrap_or(old)).collect()
+        };
+        let odd = ["a:b", "a_b", "what?.txt", "what:.txt", "end.", "sp ", "con.txt", "NUL", "COM1", "console.txt", "x\\y", ".."];
+        assert_eq!(fit(&odd, true, true, false), ["a_b (2)", "a_b", "what_.txt", "what_ (2).txt", "end_", "sp_", "_con.txt", "_NUL", "_COM1", "console.txt", "x_y", "._"]);
+        assert_eq!(fit(&odd, false, false, false), odd);
+        assert_eq!(fit(&["File.txt", "file.txt", "FILE.txt"], true, false, false), ["File.txt", "file (2).txt", "FILE (3).txt"]);
+        assert_eq!(fit(&["File.txt", "file.txt"], false, true, false), ["File.txt", "file.txt"]);
+        // One accent, written as one character and as two.
+        assert_eq!(fit(&["e\u{301}.txt", "\u{e9}.txt"], true, false, false), ["e\u{301}.txt", "\u{e9} (2).txt"]);
+        let long = |end: &str| format!("{}{end}", "\u{3042}".repeat(100));
+        let short = fit(&[&long("1.txt"), &long("2.txt"), "a.txt"], false, false, true);
+        assert!(short.iter().all(|n| n.len() <= 255 && n.ends_with(".txt")) && short[0] != short[1] && short[2] == "a.txt", "{short:?}");
+    }
 
     #[test]
     fn a_backup_is_found_from_the_drive_it_is_on() {

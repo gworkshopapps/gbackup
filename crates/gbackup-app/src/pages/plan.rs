@@ -1,4 +1,5 @@
 use crate::*;
+use super::browser::{permissions_note, renamed_note};
 
 impl App {
     pub(crate) fn plan_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, plan: Plan) {
@@ -101,7 +102,7 @@ impl App {
         if state.check_problem.is_some() {
             card(ui, |ui| {
                 ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
-                ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup."));
+                ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify."));
                 ui.add_space(4.0);
                 if ui.button(ic(icon::FILE_TEXT, "Open the log")).clicked() {
                     open_log();
@@ -476,6 +477,7 @@ impl App {
 
         card(ui, |ui| {
             ui.label(RichText::new(tr("Points in time you can restore")).strong());
+            permissions_note(ui);
             match &info.snapshots {
                 _ if info.loading => {
                     ui.horizontal(|ui| {
@@ -512,7 +514,7 @@ impl App {
                                     self.start(ctx, &plan.name, "Restoring", move |sink| {
                                         let config = Config::load().map_err(|e| e.to_string())?;
                                         let r = engine::restore(&config, &p, &id, &target, sink).map_err(|e| e.to_string())?;
-                                        Ok(tf(
+                                        Ok(renamed_note(&r) + &tf(
                                             "Restored {} files ({}) to {} {}.",
                                             &[
                                                 &r.files.to_string(),

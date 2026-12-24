@@ -151,6 +151,13 @@ check 'a backup already being worked on is not started twice' '! $G -q backup do
 perl -e 'select(undef,undef,undef,6)'
 check 'and runs again once the other has finished' '$G -q backup docs >/dev/null'
 
+# Names Windows and its USB sticks cannot use are restored under a similar one, nothing is lost.
+mkdir -p "$T/names/12:30/in" "$T/names/a:b"; echo one > "$T/names/12:30/in/what?.txt"; echo two > "$T/names/a:b/end."; echo three > "$T/names/c:d.txt"; echo four > $T/names/c_d.txt; echo five > $T/names/ok.txt
+$G -q plan add names -s $T/names --to $T/namesrepo --no-filters >/dev/null; $G -q backup names >/dev/null
+for again in '' --overwrite; do GBACKUP_TEST_PLAIN_NAMES=1 $G -q restore names --to $T/namesout ${=again} >/dev/null
+check "names a drive cannot use do not stop a restore $again" '[ $? = 0 ] && [ "$(cd $T/namesout && find . -type f | sort | xargs -I{} cat {} | tr "\n" " ")" = "one two three four five " ] && [ -f $T/namesout/12_30/in/what_.txt ] && [ "$(cat $T/namesout/c_d.txt)" = four ]'; done
+$G -q restore names --to $T/namessame >/dev/null; check 'and stay as they are where they can' 'diff -r $T/names $T/namessame'
+
 # A rule that names one exact folder or file leaves out only that one.
 mkdir -p "$T/exact/keep" "$T/exact/Old Stuff" "$T/exact/sub/Old Stuff"; echo a > $T/exact/keep/a.txt; echo b > "$T/exact/Old Stuff/b.txt"; echo c > "$T/exact/sub/Old Stuff/c.txt"; echo d > $T/exact/keep/private.key
 EX=$(cd $T/exact && pwd -P)

@@ -526,7 +526,7 @@
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "每周一次，在备份之后，GBackup 会查看所有内容是否都在，并读回其中一部分。“验证”按钮会读回全部内容，可能需要数小时。",
 "Checking the backup": "正在检查备份",
 "The backup has a problem": "备份有问题",
-"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, and press Verify to check all of the backup.": "目标位置保存的部分数据已损坏或丢失。请保留这台电脑上的文件，并点按“验证”检查整个备份。",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify.": "目标位置保存的部分数据已损坏或丢失。请保留这台电脑上的文件，先点按“立即备份”，再点按“验证”。",
 "last try failed": "上次尝试失败",
 "1 item skipped": "已跳过 1 个项目",
 "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "每周自动进行一次，需要几分钟。你可以继续工作；你启动的备份会优先进行。",
@@ -536,5 +536,7 @@
 "Does not answer from here. It is used when you are on its network.": "从这里无法连接。当您处于它所在的网络时会使用它。",
 "Answers, but this backup is not there. Check the address.": "有响应，但此备份不在那里。请检查地址。",
 "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "有响应，但 GBackup 无法连接。请检查文件夹名称，或在“访达”中连接一次并保存密码。",
-"Connect to the backup first, then check again.": "请先连接备份目标位置，然后再检查。"
+"Connect to the backup first, then check again.": "请先连接备份目标位置，然后再检查。",
+"{} files or folders got a similar name, because theirs cannot be used here.": "有 {} 个文件或文件夹改用了相近的名称，因为原来的名称在这里无法使用。",
+"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows：恢复的文件会采用所放文件夹的权限。原本只有你能打开的文件，使用这台电脑的其他人可能也能打开。"
 }
