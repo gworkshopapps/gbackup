@@ -2,6 +2,7 @@
 # End-to-end test of the gbackup CLI on macOS and Linux (needs zsh, python3, perl, nc). Uses only a temp folder; no keychain.
 cd "${0:A:h}/.."
 G=${GBACKUP_BIN:-$PWD/target/release/gbackup}   # GBACKUP_BIN tests another build, e.g. a cross-compiled one
+G=${G:A} # some tests change folder
 T=$(mktemp -d); export GBACKUP_HOME=$T/home GBACKUP_PASSWORD=test-pass-123 GBACKUP_NO_KEYCHAIN=1
 export GBACKUP_REPORT_URL=http://127.0.0.1:8794/api/error   # problem reports made by this test never leave this computer
 fail=0
@@ -30,6 +31,15 @@ check 'two versions of the changed file' '[ "$($G -q --json versions docs $SRC/s
 OLD=$($G -q --json versions docs $SRC/sub/note.txt | j 'd["versions"][1]["snapshot"]')
 $G -q restore docs "$OLD:$SRC/sub/note.txt" --to $T/oldver >/dev/null
 check 'restore the older version' '[ "$(cat $T/oldver/note.txt)" = hello ]'
+
+check 'a fast copy is not put where a backup is kept' '! $G -q fast-restore enable docs $T/repo >/dev/null 2>&1 && [ -f $T/repo/config ]'
+(cd $T && $G -q plan add rel -s $T/src --to relrepo >/dev/null)
+check 'a destination is kept by its full path' '[ -f $T/relrepo/config ] && $G plan show rel | grep -q "destination: *.*/relrepo"'
+$G -q backup rel >/dev/null; rm "$(find $T/relrepo/data -type f -size +1k | xargs ls -S | head -1)"
+check 'a missing piece is found' '! $G -q check rel >/dev/null 2>&1'
+$G -q backup rel >/dev/null
+check 'and sent again by the next backup' '$G -q check rel --full >/dev/null && $G -q restore rel --to $T/relout >/dev/null && diff -r -x node_modules $T/src $T/relout >/dev/null'
+$G -q plan remove rel >/dev/null
 
 mv $T/repo $T/repo.gone
 check 'offline restore from fast copy' '[ "$($G -q --json restore docs --to $T/out2 | j "d[\"restore\"][\"source\"]")" = fast_restore ] && diff -r -x node_modules $T/src $T/out2 >/dev/null'

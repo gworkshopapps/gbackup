@@ -196,16 +196,41 @@ pub fn delete_backup(config: &Config, plan: &Plan, folder: &Path, password: Opti
     if shared_with_another(config, &plan.name, folder) {
         return refuse("another backup is kept there too");
     }
-    // Without the password nobody can look inside, or restore from it.
-    if let Some(password) = password {
-        let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
-        let tag = plan_tag(plan.tag_name());
-        let snaps = open(config.dir(), &path_str(folder)?, &BTreeMap::new(), password, &sink)?.get_all_snapshots().map_err(engine_err)?;
-        if snaps.iter().any(|s| !s.tags.contains(&tag)) {
-            return refuse("another backup is kept there too");
-        }
+    // Without the password nobody can tell whose points in time these are.
+    let Some(password) = password else { return refuse("its password is not on this computer, so GBackup cannot look whether another backup is kept there too") };
+    let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
+    let tag = plan_tag(plan.tag_name());
+    let snaps = open(config.dir(), &path_str(folder)?, &BTreeMap::new(), password, &sink)?.get_all_snapshots().map_err(engine_err)?;
+    if snaps.iter().any(|s| !s.tags.contains(&tag)) {
+        return refuse("another backup is kept there too");
+    }
+    // Two computers may each have a backup of the same name there.
+    let here = computer(&SnapshotOptions::default().to_snapshot().map_err(engine_err)?.hostname);
+    if let Some(other) = snaps.iter().find(|s| computer(&s.hostname) != here) {
+        return refuse(&format!("it also holds points in time of another computer ({})", other.hostname));
     }
     Ok(std::fs::remove_dir_all(folder)?)
+}
+
+/// A computer's name without the network it is on (`mac.local`, `mac.lan`).
+fn computer(hostname: &str) -> String {
+    hostname.split('.').next().unwrap_or_default().to_lowercase()
+}
+
+/// A fast-restore copy has a folder of its own: never the one a backup is
+/// kept in, where switching the copy off would delete that backup.
+pub fn fast_restore_place(config: &Config, plan: &Plan, folder: &Path) -> Result<()> {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    if config.plans.iter().chain([plan]).filter_map(|p| local_parent(&p.destination)).any(|d| real(d) == real(folder)) {
+        return Err(Error::Invalid(format!("{} already holds a backup. Choose another folder for the fast-restore copy", folder.display())));
+    }
+    Ok(())
+}
+
+/// Delete the fast-restore copy a plan kept in `folder`, and only that.
+pub fn delete_fast_restore(config: &Config, plan: &Plan, folder: &Path) -> Result<()> {
+    fast_restore_place(config, plan, folder)?;
+    delete_backup(config, plan, folder, Some(&secrets::get_password(&plan.name)?))
 }
 
 /// Create the destination (and the fast-restore copy, if the plan has one).
@@ -334,6 +359,9 @@ fn location(plan: &Plan, road: &Option<crate::home_road::HomeRoad>) -> Result<St
 }
 
 pub fn init_plan(config: &Config, plan: &Plan, password: &str) -> Result<()> {
+    if let Some(local) = &plan.fast_restore {
+        fast_restore_place(config, plan, local)?;
+    }
     if let Some(parent) = local_parent(&plan.destination) {
         std::fs::create_dir_all(parent)?;
     }
@@ -409,7 +437,7 @@ pub fn destination_holds_backup(plan: &Plan) -> bool {
 }
 
 /// For plain folder destinations, the folder that must exist first.
-fn local_parent(destination: &str) -> Option<&Path> {
+pub fn local_parent(destination: &str) -> Option<&Path> {
     let is_backend = ["opendal:", "rest:", "rclone:", "local:"]
         .iter()
         .any(|p| destination.starts_with(p));
@@ -537,6 +565,10 @@ fn backup_attempt(
             .parse()
             .map_err(|e| Error::Invalid(format!("GBACKUP_TEST_SNAPSHOT_TIME: {e}")))?;
         snap_opts = snap_opts.time(time);
+    }
+    // Test hook: a backup made by another computer.
+    if let Ok(host) = std::env::var("GBACKUP_TEST_HOST") {
+        snap_opts = snap_opts.host(host);
     }
     let snap = snap_opts.to_snapshot().map_err(engine_err)?;
 
@@ -666,12 +698,25 @@ pub fn plan_lock(config: &Config, plan: &str) -> Result<PlanLock> {
     }
 }
 
+/// Save what a run did. What a check found meanwhile (it may be made while a
+/// backup runs) is newer than what the run read at its start, and is kept.
+pub fn save_run(config: &Config, plan: &str, state: &mut crate::config::PlanState) -> Result<()> {
+    let now = config.state(plan);
+    state.check_problem = now.check_problem;
+    state.last_check_error = now.last_check_error;
+    state.last_check_unix = now.last_check_unix;
+    state.last_verified_unix = now.last_verified_unix;
+    config.save_state(plan, state)
+}
+
 fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<BackupReport> {
     let mut state = config.state(&plan.name);
     // `in_progress` still set from a previous run means that run never finished
     // (crash, power loss, closed laptop): recover its uploads before continuing.
     // (The plan's lock is held, so it cannot be another program still at work.)
-    let mut needs_recovery = state.in_progress || state.unrecovered;
+    // The same look finds pieces a check missed at the destination: they are
+    // struck off the list, so this backup sends them again.
+    let mut needs_recovery = state.in_progress || state.unrecovered || state.check_problem.is_some();
     let fast_needs_recovery = needs_recovery;
     // Kept until a backup finishes: a run that ends early for another reason
     // (a folder that is not there) must not forget it.
@@ -686,19 +731,19 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         Ok(p) => p,
         Err(e) => {
             state.last_error = Some(e.to_string());
-            config.save_state(&plan.name, &state)?;
+            save_run(config, &plan.name, &mut state)?;
             return Err(e);
         }
     };
     state.in_progress = true;
-    config.save_state(&plan.name, &state)?;
+    save_run(config, &plan.name, &mut state)?;
 
     for source in &plan.sources {
         if !source.exists() {
             let msg = format!("folder not found: {}", source.display());
             state.last_error = Some(msg.clone());
             state.in_progress = false;
-            config.save_state(&plan.name, &state)?;
+            save_run(config, &plan.name, &mut state)?;
             return Err(Error::Invalid(msg));
         }
     }
@@ -797,7 +842,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
                 // so the next run recovers whatever did get through.
                 state.last_error = Some(err.to_string());
                 state.waiting_for_destination = !destination_available(plan);
-                config.save_state(&plan.name, &state)?;
+                save_run(config, &plan.name, &mut state)?;
                 return Err(err);
             }
             Err(e) => {
@@ -824,7 +869,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
                     let err = Error::Invalid("the backup destination is not connected. The backup will carry on by itself when it is back".into());
                     state.last_error = Some(err.to_string());
                     state.waiting_for_destination = true;
-                    config.save_state(&plan.name, &state)?;
+                    save_run(config, &plan.name, &mut state)?;
                     return Err(err);
                 }
             }
@@ -841,7 +886,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         );
         state.last_error = Some(msg.clone());
         state.in_progress = false;
-        config.save_state(&plan.name, &state)?;
+        save_run(config, &plan.name, &mut state)?;
         return Err(Error::Invalid(msg));
     }
     // A backup that suddenly holds far fewer files than the last one (an
@@ -872,7 +917,10 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     state.last_bytes_processed = Some(destination.bytes_processed);
     state.last_bytes_added = Some(destination.bytes_added);
     state.last_files = Some(destination.files);
-    config.save_state(&plan.name, &state)?;
+    save_run(config, &plan.name, &mut state)?;
+    if state.check_problem.is_some() {
+        sink.emit(Event::Warning { message: "an earlier check found damage in this backup. What was missing has been sent again where the files are still here; verify every byte to see whether all is well".into() });
+    }
 
     // Thin out old points in time according to the plan's keep rule. A failure
     // here never fails the backup that has just succeeded.
@@ -1058,11 +1106,13 @@ fn restore_from(
         })
     });
     let dest = LocalDestination::new(&path_str(target)?, true, !node.is_dir()).map_err(engine_err)?;
-    let opts = RestoreOptions::default();
+    // A file already there with the right size and date may still be damaged:
+    // it is read, not trusted.
+    let opts = RestoreOptions::default().verify_existing(!was_empty);
     let plan = repo
         .prepare_restore(&opts, ls.clone(), &dest, false)
         .map_err(engine_err)?;
-    let (files, dirs, bytes) = (plan.stats.files.restore, plan.stats.dirs.restore, plan.restore_size);
+    let (files, dirs, bytes) = (plan.stats.files.restore + plan.stats.files.modify, plan.stats.dirs.restore, plan.restore_size);
     let free = space::free_space(target).unwrap_or(u64::MAX);
     let no_room = || Error::NotEnoughSpace { needed: bytes, free, path: target.display().to_string() };
     if was_empty && bytes > free {
@@ -1725,7 +1775,16 @@ pub struct FileVersion {
 pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
     let password = secrets::get_password(&plan.name)?;
     let tag = plan_tag(plan.tag_name());
-    let (location, options, _) = reading_place(plan)?;
+    let (mut location, mut options, local) = reading_place(plan)?;
+    // The fast-restore copy may have been switched on later, or be behind:
+    // then the destination knows versions it does not.
+    if local && destination_available(plan) {
+        let here = fast_trees(config, plan, &password, &sink);
+        let all = snapshots_in(config.dir(), plan, &plan.destination, &plan.destination_options, &password, &sink);
+        if all.is_ok_and(|all| all.iter().any(|s| run_tag_of(s).is_none_or(|t| !here.contains(&t)))) {
+            (location, options) = (plan.destination.clone(), plan.destination_options.clone());
+        }
+    }
     let repo = open(config.dir(), &location, &options, &password, &sink)?
         .to_indexed()
         .map_err(engine_err)?;

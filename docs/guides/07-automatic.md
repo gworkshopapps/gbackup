@@ -20,7 +20,7 @@ At a terminal: `gbackup autostart on`, `gbackup autostart off`, or just `gbackup
 
 ## The weekly check
 
-Once a week, after a backup, GBackup checks each backup that has a schedule: it looks whether everything is there, and reads a part of it back, picked at random. It takes a few minutes and shows as one line on the backup's page; a backup you start meanwhile goes first. It does this only while the computer is plugged in. If it finds damage, the backup's page turns red and stays red until a full **Verify** passes. If the check could not be made, the page says so, and GBackup tries again later.
+Once a week, after a backup, GBackup checks each backup that has a schedule: it looks whether everything is there, and reads a part of it back, picked at random. It takes a few minutes and shows as one line on the backup's page; a backup you start meanwhile goes first. It does this only while the computer is plugged in. If it finds damage, the backup's page turns red and stays red until a full **Verify** passes. Pieces that are missing are sent again by the next backup, as long as the files are still on this computer, so run a backup first and then press **Verify**. If it is still red, keep your files and make a new backup in a new folder. If the check could not be made, the page says so, and GBackup tries again later.
 
 The switch is in **Settings**, under **Automatic backups**: **Check the backup by itself**. The **Verify** button is the thorough one: it reads every stored byte.
 

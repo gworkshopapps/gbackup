@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.17
+
+A safety release, from a new review of the code that backs up, restores and deletes. Every fault below was tried on test folders first, and each fix has a test of its own.
+
+- **A backup repairs itself when stored pieces are missing.** When a check had found that something was gone from the destination, the page turned red, but later backups still ended as done without sending it again, and restoring those files failed. Now the next backup sends the missing pieces again, as long as the files are still on this computer. The page stays red until **Verify** has read everything back. Is your backup red now? Run a backup, then press Verify. Pieces that are there but damaged are found and shown, but not repaired: keep your files, and make a new backup in a new folder.
+- **Switching off a fast-restore copy can no longer delete a backup.** At the command line, a fast-restore copy could be given the folder a backup is kept in. `gbackup fast-restore disable --delete` then deleted that whole backup. Such a folder is now refused, and a copy that was already set up that way is not deleted.
+- **Another computer's backup is not deleted with yours.** When two computers kept a backup of the same name in one folder, "Also delete the backed-up files" could take both. GBackup now leaves the folder alone if it holds points in time of another computer, or if it cannot look because the password is not there.
+- **All versions of a file are listed.** With a fast-restore copy that was switched on later, the Versions list showed only what that copy held. Older versions were still in the backup, but not on the list.
+- **`restore --overwrite` replaces damaged files.** A file with the right size and date was taken to be fine without a look. It is now read, and put right if it differs.
+- **What a check finds during a backup is remembered.** A backup that ended after the check could wipe the finding.
+- At the command line, a destination given as a relative path is kept as a full path.
+- **The Windows files are signed**, by Fill in the Blank, LLC. Windows may still ask before the first start, until enough people have used the signed version.
+
 ## 0.7.16
 
 - **A setup program for Windows.** `GBackup-0.7.16-Windows-setup.exe` installs GBackup for your user, with no administrator rights: Start menu entry, desktop shortcut if you want one, and an uninstaller under Installed apps. Run it over an unzipped copy and everything goes on as before: scheduled backups, starting at login, the daily check, settings and saved passwords. Uninstalling removes the program only. The `.zip` stays, as the portable version, and both update themselves.

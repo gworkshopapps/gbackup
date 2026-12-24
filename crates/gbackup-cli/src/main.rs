@@ -484,7 +484,11 @@ fn run(cli: &Cli) -> Result<()> {
                     }
                     a.filters.clone()
                 },
-                destination: a.to.clone(),
+                // A folder is kept by its full path: the next run may start elsewhere.
+                destination: match engine::local_parent(&a.to) {
+                    Some(folder) => absolute(folder.to_path_buf())?.to_str().context("the destination's path is not valid text")?.to_string(),
+                    None => a.to.clone(),
+                },
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
                 skip_build_files: !a.keep_build_files,
@@ -1083,6 +1087,7 @@ fn run(cli: &Cli) -> Result<()> {
             }
         }
         Command::Connect { folder } => {
+            let folder = &absolute(folder.clone())?;
             let there = engine::backups_in(folder);
             if there.len() > 1 {
                 bail!("there are {} backups in {}. Give the folder of the one you want: {}", there.len(), folder.display(), there.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(", "));
@@ -1262,6 +1267,7 @@ fn run(cli: &Cli) -> Result<()> {
             if !p.fits && !force {
                 bail!("not enough free space for the local copy (use --force to turn it on anyway)");
             }
+            engine::fast_restore_place(&config, &current, &path)?;
             let password = secrets::get_password(plan)?;
             engine::init_fast_restore(&config, &path, &password)?;
             config.plan_mut(plan)?.fast_restore = Some(path.clone());
@@ -1281,12 +1287,9 @@ fn run(cli: &Cli) -> Result<()> {
             let mut freed = None;
             if let (Some(path), true) = (&old, delete) {
                 // Only ever delete a folder that holds a backup and nothing else.
-                if engine::holds_only_a_backup(path) {
-                    freed = Some(space::dir_size(path));
-                    std::fs::remove_dir_all(path)?;
-                } else {
-                    bail!("{} holds other files besides the local copy, so nothing was deleted. Fast restore is off; remove the copy by hand if you want the space back", path.display());
-                }
+                let size = space::dir_size(path);
+                engine::delete_fast_restore(&config, config.plan(plan)?, path).context("fast restore is off, but its copy was not deleted; remove it by hand if you want the space back")?;
+                freed = Some(size);
             }
             if cli.json {
                 out(serde_json::json!({ "ok": true, "freed_bytes": freed }));

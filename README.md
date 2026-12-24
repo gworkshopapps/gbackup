@@ -51,7 +51,7 @@ Already using the unzipped version? Run the setup; scheduled backups, settings a
 
 Portable version: `GBackup-<version>-Windows-x64.zip`. Unzip it anywhere. `gbackup.exe` is the command line; `GBackup-App.exe` is the app.
 
-The command line is tested on Windows. The Windows app is an early preview. GBackup for Windows is not code-signed yet, so SmartScreen may say "unknown publisher": **More info → Run anyway**.
+The command line is tested on Windows. The Windows app is an early preview. The Windows files are signed by Fill in the Blank, LLC (since 0.7.17). SmartScreen may still ask before the first start: **More info → Run anyway**.
 
 ### Linux (x86_64 and ARM)
 
