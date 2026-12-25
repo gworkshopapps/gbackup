@@ -485,7 +485,7 @@ impl App {
                     // its points in time are found. It gets no schedule: this
                     // computer's folders may not be the ones it was made from.
                     engine::connect_existing(&mut config, std::path::Path::new(&plan.destination), &given).map_err(|e| e.to_string())?;
-                    return Ok(tr("Connected to the existing backup. Its points in time are listed below."));
+                    return Ok(tr("Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic."));
                 }
                 let password = if existing { given } else { secrets::generate_password() };
                 let mut plan = plan;
@@ -502,7 +502,7 @@ impl App {
                 config.save().map_err(|e| e.to_string())?;
                 gbackup_core::logfile::write(&format!("[{}] backup created, kept at {}", plan.name, plan.destination));
                 if existing {
-                    return Ok("Connected to the existing backup. Its points in time are listed below.".into());
+                    return Ok(tr("Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic."));
                 }
                 if let Ok(mut r) = recovery.lock() {
                     *r = Some((plan.name.clone(), password));

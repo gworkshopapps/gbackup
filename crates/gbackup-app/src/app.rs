@@ -139,6 +139,8 @@ pub(crate) struct App {
     /// Shown once after creating a plan.
     pub(crate) recovery: Arc<Mutex<Option<(String, String)>>>,
     pub(crate) handled_finish: bool,
+    /// The settings file is there and cannot be read: nothing is shown or saved until it is put right.
+    pub(crate) settings_problem: Option<String>,
     /// The system menu bar (macOS), and the language it was written in.
     pub(crate) menu_bar: Option<MenuBar>,
     pub(crate) menu_lang: &'static str,
@@ -216,7 +218,7 @@ pub(crate) const STOPPED: &str = "Stopped. Nothing already sent is lost, and the
 
 impl App {
     pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        let config = Config::load().unwrap_or_default();
+        let (config, settings_problem) = load_settings();
         i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
         style(&cc.egui_ctx);
         tray::watch_dock_clicks(&cc.egui_ctx);
@@ -258,6 +260,7 @@ impl App {
             overdue_notified: BTreeMap::new(),
             recovery: Arc::new(Mutex::new(None)),
             handled_finish: true,
+            settings_problem,
             menu_bar: None,
             menu_lang: "",
             tray: None,
@@ -599,6 +602,32 @@ fn job_outcome(work: impl FnOnce() -> Result<String, String>) -> (Result<String,
     // backup next (the list of points in time, browsing) without a word.
     gbackup_core::control::reset();
     (if stopped && outcome.is_err() { Err(STOPPED.to_string()) } else { outcome }, stopped)
+}
+
+/// The settings, or why they cannot be read. A file that is damaged is never
+/// taken for "no backups yet": that looked like a new installation, and the
+/// first thing saved then wrote over the person's backups list.
+fn load_settings() -> (Config, Option<String>) {
+    match Config::load() {
+        Ok(config) => (config, None),
+        Err(e) => (Config::default(), Some(e.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    #[test]
+    fn settings_that_cannot_be_read_are_a_problem_not_a_fresh_start() {
+        let dir = std::env::temp_dir().join(format!("gbackup-settings-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("GBACKUP_HOME", &dir);
+        assert!(super::load_settings().1.is_none(), "no file yet is a fresh start");
+        std::fs::write(dir.join("config.toml"), "plans = [ this is not what GBackup wrote").unwrap();
+        let (config, problem) = super::load_settings();
+        assert!(config.plans.is_empty() && problem.is_some_and(|p| p.contains("config.toml")));
+        std::env::remove_var("GBACKUP_HOME");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

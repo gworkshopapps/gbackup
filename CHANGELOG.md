@@ -4,6 +4,9 @@
 
 - **Add a folder to a backup you already have.** On the backup's page, **Add another folder** is under the list of folders. The folder is in the backup from the next one on, and older points in time stay as they are. A folder that is already protected, or lies inside one that is, is not added twice. At the command line: `gbackup plan folders <name> --add <folder>`.
 - **Browse files:** Restore and Versions now come straight after the file name, so a narrow window cuts off the date, never a button.
+- **A settings file that cannot be read is said to be so.** GBackup used to open as if it were newly installed, with no backups and no message, and connecting to a backup then wrote over the file. Now it names the file and what is wrong with it, and changes nothing until that is put right. Backups and passwords were never touched by this.
+- **Connecting to a backup that already exists** now says that automatic backup is off for it, and where to switch it on. Before, the walkthrough asked for a schedule and then dropped the answer without a word.
+- A restore or a check that you stop no longer says "the next backup picks up from here". A stopped restore says that the files in that folder are not complete.
 
 ## 0.7.19
 

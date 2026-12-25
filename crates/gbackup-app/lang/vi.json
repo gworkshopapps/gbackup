@@ -79,7 +79,6 @@
 "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.": "Kết nối máy tính này với ổ đĩa khôi phục, hoặc với ổ đĩa mà máy cũ đã sao lưu vào, rồi lấy lại tệp của bạn. Không có gì trong bản sao lưu bị thay đổi.",
 "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.": "Hãy kết nối với thư mục chia sẻ của nó trước để nó hiện ra như một ổ đĩa (Finder: Đi, Kết nối với máy chủ. Windows: Ánh xạ ổ đĩa mạng). Rất hợp với laptop: bản sao lưu sẽ chờ khi bạn đi vắng và tự bắt đầu khi bạn quay lại.",
 "Connected now": "Đang kết nối",
-"Connected to the existing backup. Its points in time are listed below.": "Đã kết nối với bản sao lưu hiện có. Các điểm thời gian của nó được liệt kê bên dưới.",
 "Connected. Choose a point in time to take files back.": "Đã kết nối. Hãy chọn một điểm thời gian để lấy lại tệp.",
 "Connection problem. Trying again in {}s (try {} of {}).": "Lỗi kết nối. Thử lại sau {} giây (lần {}/{}).",
 "Copies apps keep to load faster. They rebuild themselves and can be very large.": "Bản sao tạm mà ứng dụng giữ để tải nhanh hơn. Chúng tự tạo lại và có thể rất lớn.",
@@ -542,5 +541,11 @@
 "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup duyệt danh sách mọi thứ đã lưu. Trên ổ đĩa mạng, việc này có thể mất một lúc. Sau đó GBackup đọc lại mọi thứ và cho bạn thấy tiến độ.",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Một phần dữ liệu lưu ở đích đến bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này. Hai bước sau sẽ khắc phục:",
 "1. Back up again, so that what is missing is sent again.": "1. Sao lưu lại, để phần còn thiếu được gửi lại.",
-"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Xác minh, để mọi thứ đã lưu được đọc lại. Việc này có thể mất một giờ hoặc lâu hơn: hãy để máy tính thức và giữ kết nối."
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Xác minh, để mọi thứ đã lưu được đọc lại. Việc này có thể mất một giờ hoặc lâu hơn: hãy để máy tính thức và giữ kết nối.",
+"GBackup cannot read its settings": "GBackup không đọc được phần cài đặt của mình",
+"Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.": "Chưa có gì bị thay đổi, các bản sao lưu và mật khẩu của chúng vẫn nguyên vẹn. Cho đến khi tệp bên dưới được sửa, GBackup không hiển thị và không chạy bản sao lưu nào. Hãy sửa tệp, hoặc chuyển nó đi để bắt đầu với cài đặt trống, rồi mở lại GBackup.",
+"Show the file": "Hiển thị tệp",
+"Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Đã kết nối với bản sao lưu hiện có. Các thời điểm của nó được liệt kê bên dưới. Sao lưu tự động đang tắt cho bản này. Nếu máy tính này cần sao lưu vào đó, hãy bật trong mục Tự động.",
+"The restore was stopped. The files in the folder you chose are not complete.": "Việc khôi phục đã bị dừng. Các tệp trong thư mục bạn chọn chưa đầy đủ.",
+"The check was stopped. Nothing was changed.": "Việc kiểm tra đã bị dừng. Không có gì bị thay đổi."
 }

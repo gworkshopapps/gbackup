@@ -25,6 +25,22 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if let Some(problem) = &self.settings_problem {
+            // Nothing else is on show, so nothing can be saved over the file.
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(24)).show(ui, |ui| {
+                card(ui, |ui| {
+                    ui.label(RichText::new(ic(icon::WARNING, "GBackup cannot read its settings")).size(18.0).strong().color(BAD));
+                    ui.label(tr("Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again."));
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(problem).monospace().small());
+                    ui.add_space(4.0);
+                    if let (true, Ok(dir)) = (ui.button(ic(icon::FOLDER_OPEN, "Show the file")).clicked(), gbackup_core::config::home_dir()) {
+                        open_in_system(&dir);
+                    }
+                });
+            });
+            return;
+        }
         if let Some(name) = self.autobrowse.take() {
             if let Ok(plan) = self.config.plan(&name).cloned() {
                 self.selected = Some(name);
@@ -69,7 +85,10 @@ impl eframe::App for App {
                     *r = None;
                 }
             }
-            self.config = Config::load().unwrap_or_default();
+            // One that cannot be read just now leaves what is known in place.
+            if let Ok(fresh) = Config::load() {
+                self.config = fresh;
+            }
             if let (Some((plan, automatic)), false) = (self.after_check.take(), self.busy()) {
                 self.request_backup(&ctx, plan, automatic);
             }

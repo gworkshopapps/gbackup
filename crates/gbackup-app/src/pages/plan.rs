@@ -165,7 +165,11 @@ impl App {
                     }
                     Some(Err(msg)) if msg == STOPPED => {
                         ui.label(RichText::new(ic(icon::STOP, "Stopped")).strong());
-                        ui.label(RichText::new(tr("Nothing already sent is lost, and the next backup picks up from here.")).color(DIM));
+                        ui.label(RichText::new(tr(match run.kind {
+                            "Restoring" => "The restore was stopped. The files in the folder you chose are not complete.",
+                            "Verifying" => "The check was stopped. Nothing was changed.",
+                            _ => "Nothing already sent is lost, and the next backup picks up from here.",
+                        })).color(DIM));
                         dismiss = ui.small_button(tr("Dismiss")).clicked();
                     }
                     Some(Err(msg)) => {

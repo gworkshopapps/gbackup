@@ -79,7 +79,6 @@
 "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.": "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.",
 "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.": "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.",
 "Connected now": "Connected now",
-"Connected to the existing backup. Its points in time are listed below.": "Connected to the existing backup. Its points in time are listed below.",
 "Connected. Choose a point in time to take files back.": "Connected. Choose a point in time to take files back.",
 "Connection problem. Trying again in {}s (try {} of {}).": "Connection problem. Trying again in {}s (try {} of {}).",
 "Copies apps keep to load faster. They rebuild themselves and can be very large.": "Copies apps keep to load faster. They rebuild themselves and can be very large.",
@@ -542,5 +541,11 @@
 "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:",
 "1. Back up again, so that what is missing is sent again.": "1. Back up again, so that what is missing is sent again.",
-"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected."
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.",
+"GBackup cannot read its settings": "GBackup cannot read its settings",
+"Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.": "Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.",
+"Show the file": "Show the file",
+"Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.",
+"The restore was stopped. The files in the folder you chose are not complete.": "The restore was stopped. The files in the folder you chose are not complete.",
+"The check was stopped. Nothing was changed.": "The check was stopped. Nothing was changed."
 }

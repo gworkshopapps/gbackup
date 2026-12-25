@@ -79,7 +79,6 @@
 "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.": "Connectez cet ordinateur à un disque de récupération, ou au disque sur lequel un ancien ordinateur sauvegardait, et récupérez vos fichiers. Rien n'est modifié dans la sauvegarde.",
 "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.": "Connectez-vous d'abord à son dossier partagé pour qu'il apparaisse comme un disque (Finder : Aller, Se connecter au serveur. Windows : Connecter un lecteur réseau). Idéal pour les portables : les sauvegardes attendent pendant votre absence et démarrent à votre retour.",
 "Connected now": "Connecté actuellement",
-"Connected to the existing backup. Its points in time are listed below.": "Connecté à la sauvegarde existante. Ses points de restauration sont listés ci-dessous.",
 "Connected. Choose a point in time to take files back.": "Connecté. Choisissez un point de restauration pour récupérer vos fichiers.",
 "Connection problem. Trying again in {}s (try {} of {}).": "Problème de connexion. Nouvel essai dans {} s (essai {} sur {}).",
 "Copies apps keep to load faster. They rebuild themselves and can be very large.": "Copies que les applications gardent pour se charger plus vite. Elles se reconstituent d'elles-mêmes et peuvent être très volumineuses.",
@@ -542,5 +541,11 @@
 "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup parcourt la liste de tout ce qui est stocké. Sur un lecteur réseau, cela peut prendre un moment. Ensuite, il relit tout et l’avancement s’affiche.",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Une partie de ce qui est stocké à la destination est endommagée ou manquante. Gardez les fichiers sur cet ordinateur. Deux étapes suffisent pour y remédier :",
 "1. Back up again, so that what is missing is sent again.": "1. Sauvegardez à nouveau, pour que ce qui manque soit renvoyé.",
-"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Vérifiez, pour que tout ce qui est stocké soit relu. Cela peut prendre une heure ou plus : gardez l’ordinateur allumé et connecté."
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Vérifiez, pour que tout ce qui est stocké soit relu. Cela peut prendre une heure ou plus : gardez l’ordinateur allumé et connecté.",
+"GBackup cannot read its settings": "GBackup ne peut pas lire ses réglages",
+"Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.": "Rien n’a été modifié, et vos sauvegardes et leurs mots de passe sont intacts. Tant que le fichier ci-dessous n’est pas corrigé, GBackup n’affiche aucune sauvegarde et n’en lance aucune. Corrigez le fichier, ou déplacez-le pour repartir de réglages vides, puis rouvrez GBackup.",
+"Show the file": "Afficher le fichier",
+"Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Connecté à la sauvegarde existante. Ses points dans le temps sont listés ci-dessous. La sauvegarde automatique est désactivée pour elle. Si cet ordinateur doit y sauvegarder, activez-la sous Automatique.",
+"The restore was stopped. The files in the folder you chose are not complete.": "La restauration a été arrêtée. Les fichiers du dossier choisi ne sont pas complets.",
+"The check was stopped. Nothing was changed.": "La vérification a été arrêtée. Rien n’a été modifié."
 }

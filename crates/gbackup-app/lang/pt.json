@@ -79,7 +79,6 @@
 "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.": "Conecte este computador a um disco de recuperação, ou ao disco em que um computador antigo fazia backup, e recupere seus arquivos. Nada no backup é alterado.",
 "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.": "Conecte-se primeiro à pasta compartilhada dele para que apareça como um disco (Finder: Ir, Conectar ao Servidor. Windows: Mapear unidade de rede). Ótimo para notebooks: os backups esperam enquanto você está fora e começam quando você volta.",
 "Connected now": "Conectado agora",
-"Connected to the existing backup. Its points in time are listed below.": "Conectado ao backup existente. Os pontos de restauração dele estão listados abaixo.",
 "Connected. Choose a point in time to take files back.": "Conectado. Escolha um ponto de restauração para recuperar seus arquivos.",
 "Connection problem. Trying again in {}s (try {} of {}).": "Problema de conexão. Tentando de novo em {}s (tentativa {} de {}).",
 "Copies apps keep to load faster. They rebuild themselves and can be very large.": "Cópias que os apps guardam para carregar mais rápido. Elas se recriam sozinhas e podem ser muito grandes.",
@@ -542,5 +541,11 @@
 "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "O GBackup percorre a lista de tudo o que está guardado. Numa unidade de rede, isso pode demorar um pouco. Depois lê tudo de volta e mostra o andamento.",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Parte do que está guardado no destino está danificada ou em falta. Mantenha os ficheiros neste computador. Dois passos resolvem o problema:",
 "1. Back up again, so that what is missing is sent again.": "1. Faça a cópia de segurança de novo, para que o que falta seja enviado outra vez.",
-"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Verifique, para que tudo o que está guardado seja lido de volta. Pode demorar uma hora ou mais: mantenha o computador ligado e com ligação."
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Verifique, para que tudo o que está guardado seja lido de volta. Pode demorar uma hora ou mais: mantenha o computador ligado e com ligação.",
+"GBackup cannot read its settings": "O GBackup não consegue ler as suas definições",
+"Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.": "Nada foi alterado, e as suas cópias de segurança e as respetivas palavras-passe estão intactas. Até o ficheiro abaixo ser corrigido, o GBackup não mostra nem executa nenhuma cópia. Corrija o ficheiro, ou mova-o para começar com definições vazias, e volte a abrir o GBackup.",
+"Show the file": "Mostrar o ficheiro",
+"Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Ligado à cópia de segurança existente. Os seus pontos no tempo estão listados abaixo. A cópia automática está desligada para ela. Se este computador deve copiar para ela, ligue-a em Automático.",
+"The restore was stopped. The files in the folder you chose are not complete.": "O restauro foi interrompido. Os ficheiros na pasta escolhida não estão completos.",
+"The check was stopped. Nothing was changed.": "A verificação foi interrompida. Nada foi alterado."
 }

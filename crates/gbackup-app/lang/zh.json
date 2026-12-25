@@ -79,7 +79,6 @@
 "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.": "把这台电脑连接到恢复盘，或连接到旧电脑备份时用的磁盘，取回你的文件。备份里的内容不会被改动。",
 "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.": "请先连接它的共享文件夹，让它显示为一个磁盘（Finder：前往 > 连接服务器。Windows：映射网络驱动器）。很适合笔记本电脑：你不在时备份会等待，回来后自动开始。",
 "Connected now": "当前已连接",
-"Connected to the existing backup. Its points in time are listed below.": "已连接到现有备份。它的时间点列在下方。",
 "Connected. Choose a point in time to take files back.": "已连接。请选择一个时间点来取回文件。",
 "Connection problem. Trying again in {}s (try {} of {}).": "连接出现问题。{} 秒后重试（第 {} 次，共 {} 次）。",
 "Copies apps keep to load faster. They rebuild themselves and can be very large.": "应用为加快加载速度而保留的副本。它们会自动重建，而且可能非常大。",
@@ -542,5 +541,11 @@
 "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup 会逐一查看所有已存储内容的列表。在网络驱动器上可能需要一些时间。然后它会读回所有内容，并显示进度。",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "目的地存储的部分内容已损坏或丢失。请保留这台电脑上的文件。两个步骤即可修复:",
 "1. Back up again, so that what is missing is sent again.": "1. 再备份一次，把缺少的部分重新发送。",
-"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. 验证，把存储的所有内容读回。这可能需要一小时或更久：请保持电脑唤醒并保持连接。"
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. 验证，把存储的所有内容读回。这可能需要一小时或更久：请保持电脑唤醒并保持连接。",
+"GBackup cannot read its settings": "GBackup 无法读取其设置",
+"Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.": "没有任何更改，您的备份及其密码都完好无损。在下面的文件修好之前，GBackup 不会显示也不会运行任何备份。请修正该文件，或将其移走以从空白设置开始，然后重新打开 GBackup。",
+"Show the file": "显示文件",
+"Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "已连接到现有备份。其时间点列在下方。此备份的自动备份已关闭。如果这台电脑要备份到其中，请在“自动”中开启。",
+"The restore was stopped. The files in the folder you chose are not complete.": "恢复已停止。所选文件夹中的文件不完整。",
+"The check was stopped. Nothing was changed.": "检查已停止。没有任何更改。"
 }

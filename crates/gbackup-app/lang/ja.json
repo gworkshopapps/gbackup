@@ -79,7 +79,6 @@
 "Connect this computer to a recovery drive, or to the drive an older computer backed up to, and take your files back. Nothing in the backup is changed.": "このコンピューターを復旧用ドライブ、または以前のコンピューターのバックアップ先に接続して、ファイルを取り戻します。バックアップの内容は変更されません。",
 "Connect to its shared folder first so it shows up as a drive (Finder: Go, Connect to Server. Windows: Map network drive). Good for laptops: backups wait while you are away and start when you are back.": "まず共有フォルダーに接続して、ドライブとして表示されるようにしてください（Finder：「移動」＞「サーバへ接続」。Windows：「ネットワーク ドライブの割り当て」）。ノートパソコンに最適です。外出中はバックアップが待機し、戻ると開始されます。",
 "Connected now": "現在接続中",
-"Connected to the existing backup. Its points in time are listed below.": "既存のバックアップに接続しました。復元ポイントは下に表示されます。",
 "Connected. Choose a point in time to take files back.": "接続しました。ファイルを取り戻す時点を選んでください。",
 "Connection problem. Trying again in {}s (try {} of {}).": "接続に問題があります。{}秒後に再試行します（{}/{}回目）。",
 "Copies apps keep to load faster. They rebuild themselves and can be very large.": "アプリが起動を速くするために残しているコピーです。自動的に作り直され、とても大きくなることがあります。",
@@ -542,5 +541,11 @@
 "GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup は保存されているものの一覧を順に確認します。ネットワークドライブでは時間がかかることがあります。そのあとすべてを読み戻し、進み具合を表示します。",
 "Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "保存先に保存されているものの一部が壊れているか、なくなっています。このコンピュータのファイルはそのまま残してください。次の2つの手順で直ります:",
 "1. Back up again, so that what is missing is sent again.": "1. もう一度バックアップして、足りない分を送り直します。",
-"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. 検証して、保存されているものをすべて読み戻します。1時間以上かかることがあります。コンピュータをスリープさせず、接続したままにしてください。"
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. 検証して、保存されているものをすべて読み戻します。1時間以上かかることがあります。コンピュータをスリープさせず、接続したままにしてください。",
+"GBackup cannot read its settings": "GBackup は設定を読み込めません",
+"Nothing has been changed, and your backups and their passwords are untouched. Until the file below is put right, GBackup shows no backups and runs none. Correct the file, or move it away to start with empty settings, then open GBackup again.": "何も変更されていません。バックアップとそのパスワードはそのままです。下のファイルが直るまで、GBackup はバックアップを表示せず、実行もしません。ファイルを修正するか、別の場所に移して空の設定から始め、GBackup を開き直してください。",
+"Show the file": "ファイルを表示",
+"Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "既存のバックアップに接続しました。時点の一覧は下にあります。このバックアップの自動バックアップはオフです。このコンピュータからここにバックアップする場合は、「自動」でオンにしてください。",
+"The restore was stopped. The files in the folder you chose are not complete.": "復元は停止されました。選んだフォルダ内のファイルは完全ではありません。",
+"The check was stopped. Nothing was changed.": "確認は停止されました。何も変更されていません。"
 }
