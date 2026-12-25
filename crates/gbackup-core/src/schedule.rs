@@ -278,7 +278,7 @@ mod tests {
         // A destination that is there holds a backup.
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config"), b"x").unwrap();
-        let mut due = |change: &dyn Fn(&mut PlanState), config: &Config| {
+        let due = |change: &dyn Fn(&mut PlanState), config: &Config| {
             let mut state = PlanState { last_success_unix: Some(now - 60), ..Default::default() };
             change(&mut state);
             config.save_state("a", &state).unwrap();

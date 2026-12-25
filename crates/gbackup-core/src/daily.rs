@@ -48,6 +48,14 @@ pub fn enabled(config: &Config) -> bool {
 /// Windows cannot look whether GBackup is still there before starting it, so
 /// its task ends by itself after 30 days and is made to last longer each week.
 const RENEW_SECS: i64 = 7 * 86_400;
+const TASK_LIVES_SECS: i64 = 30 * 86_400;
+
+/// A task that is missing was deleted by the person, unless it is so long since
+/// it was last made to last longer (the computer was off, or away) that it has
+/// ended by itself. Then it is put back: the person never said no.
+fn ended_by_itself(since: i64, now: i64) -> bool {
+    now - since >= TASK_LIVES_SECS
+}
 
 /// Put the timer in place, or take it away, when what is there is not what the
 /// person asked for. Slow (it asks the system): not for the window's thread.
@@ -85,7 +93,7 @@ pub fn apply(config: &Config) -> Result<()> {
     if same && (!cfg!(windows) || now - since < RENEW_SECS) {
         return Ok(());
     }
-    put(&app, &mark, same)?;
+    put(&app, &mark, same && !ended_by_itself(since, now))?;
     std::fs::create_dir_all(config.dir().join("state"))?;
     std::fs::write(&mark, format!("{}\n{now}", app.display()))?;
     if !same {
@@ -141,7 +149,7 @@ fn put(app: &Path, _mark: &Path, renew: bool) -> Result<()> {
         "-NonInteractive",
         "-Command",
         &format!(
-            "$ErrorActionPreference='Stop'; {only}$t = New-ScheduledTaskTrigger -Daily -At '10:00'; $t.EndBoundary = (Get-Date).AddDays(30).ToString('s'); \
+            "$ErrorActionPreference='Stop'; {only}$t = New-ScheduledTaskTrigger -Daily -At '10:00'; $t.EndBoundary = (Get-Date).AddSeconds({TASK_LIVES_SECS}).ToString('s'); \
              Register-ScheduledTask -TaskName 'GBackup daily check' -Force -Trigger $t \
              -Action (New-ScheduledTaskAction -Execute '\"{app}\"' -Argument '{ARG}') \
              -Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DeleteExpiredTaskAfter (New-TimeSpan -Seconds 0)) | Out-Null"
@@ -222,4 +230,14 @@ pub fn to_say(config: &Config, now: i64) -> Vec<String> {
     }
     let _ = std::fs::write(&mark, now.to_string());
     late
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_task_that_ended_by_itself_is_not_taken_for_a_deleted_one() {
+        let day = 86_400;
+        assert!(!super::ended_by_itself(0, 8 * day), "missing after 8 days: the person deleted it");
+        assert!(super::ended_by_itself(0, 30 * day), "missing after 30 days: it ended, and comes back");
+    }
 }

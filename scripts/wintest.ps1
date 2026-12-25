@@ -146,6 +146,13 @@ if (-not (DailyTask)) {
     & $G plan schedule docs daily@12:00 | Out-Null; & $G daily-check on | Out-Null
     $task = DailyTask
     Check 'the daily check can be turned on' ($task -and $task.Actions[0].Arguments -eq '--check-overdue' -and $task.Triggers[0].EndBoundary -and (& $G --json daily-check | ConvertFrom-Json).daily_check -eq $true)
+    # A task the person deleted stays away. One that ended by itself (computer off for a month) comes back.
+    $mark = "$env:GBACKUP_HOME\state\daily-check"
+    function MarkDaysAgo($days) { $app = (Get-Content $mark)[0]; [IO.File]::WriteAllText($mark, "$app`n" + ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - $days * 86400)) }
+    Unregister-ScheduledTask -TaskName 'GBackup daily check' -Confirm:$false; MarkDaysAgo 8; & $G setup installed | Out-Null
+    Check 'a daily check the person deleted stays away' (-not (DailyTask))
+    MarkDaysAgo 31; & $G setup installed | Out-Null
+    Check 'a daily check that ended by itself comes back' ([bool](DailyTask))
     & $G daily-check off | Out-Null
     Check 'and off again, leaving no task behind' (-not (DailyTask))
     & $G plan schedule docs off | Out-Null
