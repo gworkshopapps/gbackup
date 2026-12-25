@@ -10,6 +10,7 @@ From a review of every part of GBackup for faults that could stand in the way of
 - **The red card shows the way out in two steps**, each with its own button: back up again, then Verify. The first is ticked off once it is done.
 - **Verify shows what it is doing.** It first looks whether everything is there, which has no percentage and can take a while on a network drive, and says so. The percentage is for reading everything back. Before, it ran to 99% in seconds and then only said "working".
 - **Points in time you can restore:** the buttons no longer lie over the text.
+- **Browse files: one long file name no longer hides the Restore button.** A long name pushed the size, the date and the Restore and Versions buttons of every row in that folder out of the window. Long names are now cut short, and shown in full when the pointer rests on them.
 - **Updates are put in place more safely.** The whole new version is copied beside the old one before the two change places, so a power cut during an update no longer leaves a broken program.
 - **A first backup that never finished is reported as overdue**, like any other that is more than 3 days old.
 - **Keep the computer awake** now also holds during Verify and during a restore.

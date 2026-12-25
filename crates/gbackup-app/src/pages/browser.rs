@@ -13,15 +13,22 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
         ui.label(RichText::new(tr("Nothing here.")).color(DIM));
         return acts;
     }
+    // A long name is cut short (the whole of it shows when the pointer rests on
+    // it): left to its full length, one such name pushed the size, the date and
+    // the Restore button of every row out of the window.
+    let name_room = (ui.available_width() - 520.0).max(140.0);
     egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
         for e in entries {
-            if e.is_dir {
-                if ui.button(ic_raw(icon::FOLDER, &e.name)).on_hover_text(tr("Open this folder")).clicked() {
-                    acts.push(RowAct::Open(e.path.clone()));
+            ui.scope(|ui| {
+                ui.set_max_width(name_room);
+                if e.is_dir {
+                    if ui.add(egui::Button::new(ic_raw(icon::FOLDER, &e.name)).truncate()).on_hover_text(tr("Open this folder")).clicked() {
+                        acts.push(RowAct::Open(e.path.clone()));
+                    }
+                } else {
+                    ui.add(egui::Label::new(ic_raw(icon::FILE, &e.name)).truncate()).on_hover_text(&e.name);
                 }
-            } else {
-                ui.label(ic_raw(icon::FILE, &e.name));
-            }
+            });
             ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
             ui.label(RichText::new(e.modified_unix.map(date_text).unwrap_or_default()).color(DIM));
             ui.horizontal(|ui| {

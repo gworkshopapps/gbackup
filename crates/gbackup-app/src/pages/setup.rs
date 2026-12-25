@@ -154,7 +154,7 @@ impl App {
             1 => {
                 card(ui, |ui| {
                     ui.label(RichText::new(tr("Which folders should be protected?")).size(16.0).strong());
-                    ui.label(RichText::new(tr("Pick the ones you could not re-create. You can add more later.")).color(DIM));
+                    ui.label(RichText::new(tr("Pick the ones you could not re-create.")).color(DIM));
                     ui.add_space(6.0);
                     for (label, path) in form.suggested.clone() {
                         let mut on = form.sources.contains(&path);

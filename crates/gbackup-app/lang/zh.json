@@ -236,7 +236,7 @@
 "Pause or resume": "暂停或继续",
 "Paused": "已暂停",
 "Pick the folders you care about and where to keep the copy.": "选择你在意的文件夹，以及副本的保存位置。",
-"Pick the ones you could not re-create. You can add more later.": "请选择那些无法重新创建的内容。以后还可以再添加。",
+"Pick the ones you could not re-create.": "请选择那些无法重新创建的内容。",
 "Picking up where the last backup stopped": "从上次备份停下的地方继续",
 "Points in time you can restore": "可恢复的时间点",
 "Press Check space to see how much room it needs before you turn it on.": "开启之前，先点击“检查空间”查看需要多少空间。",
