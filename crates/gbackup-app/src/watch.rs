@@ -130,6 +130,10 @@ impl App {
     fn say_overdue(&mut self) {
         let overdue = schedule::overdue(&self.config, chrono::Utc::now().timestamp());
         for name in overdue {
+            // One being made this moment is no news.
+            if self.running_plan().as_deref() == Some(name.as_str()) {
+                continue;
+            }
             if self.overdue_notified.get(&name).is_none_or(|t| t.elapsed().as_secs() > 86_400) {
                 self.overdue_notified.insert(name.clone(), Instant::now());
                 self.notify(&tr("Backup is overdue"), &tf("\"{}\" has not been backed up for more than 3 days.", &[&name]));

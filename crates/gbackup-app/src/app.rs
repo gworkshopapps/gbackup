@@ -426,16 +426,12 @@ impl App {
         }
         self.handled_finish = false;
         gbackup_core::control::reset();
+        // What the last job sent is not this one's news.
+        gbackup_core::upload::clear();
         let (run, ctx) = (self.run.clone(), ctx.clone());
         std::thread::spawn(move || {
             let sink: Arc<dyn EventSink> = Arc::new(Sink { run: run.clone(), ctx: ctx.clone() });
-            // A fault inside the job must end as an error on screen, never as a
-            // job that looks as if it is still running for ever.
-            let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(sink)))
-                .unwrap_or_else(|_| Err("GBackup hit an internal fault and stopped this job. The details are in the log.".to_string()));
-            // Stopped by the person: that is the outcome, whatever the job said on its way out.
-            let stopped = gbackup_core::control::stopping();
-            let outcome = if stopped && outcome.is_err() { Err(STOPPED.to_string()) } else { outcome };
+            let (outcome, stopped) = job_outcome(|| work(sink));
             if let (Err(problem), false) = (&outcome, stopped) {
                 // Sent only if the person allows reports, and only for faults that are ours to fix.
                 let _ = gbackup_core::report::problem(kind, problem, "desktop");
@@ -589,6 +585,37 @@ impl App {
         self.watch_access(ctx);
         self.watch_schedule(ctx);
         ctx.request_repaint_after(std::time::Duration::from_secs(if self.busy() { 1 } else { 5 }));
+    }
+}
+
+/// Run a job to its end. A fault inside it ends as an error on screen, never
+/// as a job that looks as if it is still running for ever. True when the
+/// person stopped it: that is then the outcome, whatever the job said on its way out.
+fn job_outcome(work: impl FnOnce() -> Result<String, String>) -> (Result<String, String>, bool) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
+        .unwrap_or_else(|_| Err("GBackup hit an internal fault and stopped this job. The details are in the log.".to_string()));
+    let stopped = gbackup_core::control::stopping();
+    // The switch is for this job only. Left on, it would end whatever reads the
+    // backup next (the list of points in time, browsing) without a word.
+    gbackup_core::control::reset();
+    (if stopped && outcome.is_err() { Err(STOPPED.to_string()) } else { outcome }, stopped)
+}
+
+#[cfg(test)]
+mod job_tests {
+    #[test]
+    fn a_stopped_or_paused_job_leaves_no_switch_behind() {
+        use gbackup_core::control;
+        let (outcome, stopped) = super::job_outcome(|| {
+            control::stop();
+            Err("on its way out".into())
+        });
+        assert!(stopped && outcome == Err(super::STOPPED.to_string()) && !control::stopping());
+        let _ = super::job_outcome(|| {
+            control::pause();
+            Ok(String::new())
+        });
+        assert!(!control::paused());
     }
 }
 

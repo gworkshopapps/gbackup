@@ -33,7 +33,26 @@ pub(crate) struct Run {
     pub(crate) same_files: u64,
 }
 
+/// The two halves of a verify, in words anyone can read.
+const LOOKING: &str = "Looking whether everything is there";
+const READING_BACK: &str = "Reading everything back";
+
 impl Run {
+    /// The first half of a verify: many short steps, some without an end that is
+    /// known. Shown one by one they raced to 99% and then started over.
+    fn looking(&self) -> bool {
+        self.kind == "Verifying" && self.outcome.is_none() && self.step != READING_BACK
+    }
+
+    /// The engine's name for a step, or for a verify the half it belongs to.
+    fn step_name(&self, title: String) -> String {
+        match (self.kind, title.as_str()) {
+            ("Verifying", "reading pack data...") => READING_BACK.into(),
+            ("Verifying", _) => LOOKING.into(),
+            _ => title,
+        }
+    }
+
     /// How much is done: what has been read or, in the middle of large files,
     /// what has already arrived when that is more.
     fn reached(&self) -> u64 {
@@ -52,7 +71,7 @@ impl Run {
 
     /// Everything, or as good as, has been read. What is left is sending it.
     fn ending(&self) -> bool {
-        self.bytes && self.outcome.is_none() && self.total.is_some_and(|t| t > 0 && self.done as f64 >= t as f64 * 0.995)
+        self.kind != "Verifying" && self.bytes && self.outcome.is_none() && self.total.is_some_and(|t| t > 0 && self.done as f64 >= t as f64 * 0.995)
     }
 }
 
@@ -98,7 +117,7 @@ impl EventSink for Sink {
             if let Some(run) = guard.as_mut() {
                 match event {
                     Event::Step { title } => {
-                        run.step = title;
+                        run.step = run.step_name(title);
                         run.done = 0;
                         run.total = None;
                         run.bytes = false;
@@ -107,9 +126,12 @@ impl EventSink for Sink {
                         run.speed = 0.0;
                     }
                     Event::Progress { title, done, total, bytes } => {
-                        run.step = title;
+                        run.step = run.step_name(title);
+                        // Only reading back has a percentage and a speed that mean something.
+                        let looking = run.looking();
+                        let bytes = bytes && !looking;
                         run.done = done;
-                        run.total = total;
+                        run.total = total.filter(|_| !looking);
                         run.bytes = bytes;
                         run.retry = None;
                         if bytes {
@@ -199,7 +221,7 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     ui.label(RichText::new(tr(phase)).size(16.0).strong());
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !ending {
+                    if !ending && !run.looking() {
                         ui.label(RichText::new(tr(&run.step)).color(DIM).small());
                     }
                 });
@@ -223,7 +245,11 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
                     ui.label(RichText::new(tr(&run.step)).size(22.0).strong());
                 }
             });
-            sparkline(ui, &run.speed_history, 48.0);
+            if run.looking() {
+                ui.label(RichText::new(tr("GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.")).color(DIM));
+            } else {
+                sparkline(ui, &run.speed_history, 48.0);
+            }
             // The three figures hold their places from the first moment; one
             // that is not known yet shows a dash, so nothing pops in later.
             ui.horizontal(|ui| {

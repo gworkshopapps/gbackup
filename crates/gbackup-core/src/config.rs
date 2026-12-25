@@ -212,6 +212,9 @@ pub struct PlanState {
     /// A check found stored data damaged or missing. Stays until everything has been read back and is intact.
     #[serde(default)]
     pub check_problem: Option<String>,
+    /// When it was found, so a backup made since can be told from one made before.
+    #[serde(default)]
+    pub check_problem_unix: Option<i64>,
     /// When old points in time were last cleaned up and space reclaimed.
     #[serde(default)]
     pub last_cleanup_unix: Option<i64>,

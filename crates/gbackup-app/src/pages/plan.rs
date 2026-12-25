@@ -2,6 +2,20 @@ use crate::*;
 use super::browser::{permissions_note, renamed_note};
 
 impl App {
+    /// Read everything stored back, and say what was found.
+    fn verify(&mut self, ctx: &egui::Context, plan: &Plan) {
+        let p = plan.clone();
+        self.start(ctx, &plan.name, "Verifying", move |sink| {
+            let config = Config::load().map_err(|e| e.to_string())?;
+            let r = engine::check(&config, &p, true, sink).map_err(|e| e.to_string())?;
+            if r.ok {
+                Ok(tr("Verified. Every stored byte was read back and is intact."))
+            } else {
+                Err(format!("Problems found: {}", [r.destination_problems, r.fast_restore_problems].concat().join("; ")))
+            }
+        });
+    }
+
     pub(crate) fn plan_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, plan: Plan) {
         let state = self.config.state(&plan.name);
         let (label, color) = health(&self.config, &plan);
@@ -23,16 +37,7 @@ impl App {
                     .on_hover_text(tr("Read the backup back and confirm every stored byte is intact"))
                     .clicked()
                 {
-                    let p = plan.clone();
-                    self.start(ctx, &plan.name, "Verifying", move |sink| {
-                        let config = Config::load().map_err(|e| e.to_string())?;
-                        let r = engine::check(&config, &p, true, sink).map_err(|e| e.to_string())?;
-                        if r.ok {
-                            Ok("Verified. Every stored byte was read back and is intact.".into())
-                        } else {
-                            Err(format!("Problems found: {}", [r.destination_problems, r.fast_restore_problems].concat().join("; ")))
-                        }
-                    });
+                    self.verify(ctx, &plan);
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add(egui::Label::new(RichText::new(&plan.name).heading()).truncate());
@@ -102,7 +107,27 @@ impl App {
         if state.check_problem.is_some() {
             card(ui, |ui| {
                 ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
-                ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify."));
+                ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:"));
+                ui.add_space(4.0);
+                // The way out, step by step, each with its own button. A backup made
+                // since the problem was found is ticked off: then only Verify is left.
+                let backed_up = state.check_problem_unix.zip(state.last_success_unix).is_some_and(|(found, done)| done > found);
+                ui.horizontal_wrapped(|ui| {
+                    if backed_up {
+                        ui.label(RichText::new(ic(icon::CHECK_CIRCLE, "1. Back up again, so that what is missing is sent again.")).color(GOOD));
+                    } else {
+                        ui.label(tr("1. Back up again, so that what is missing is sent again."));
+                        if ui.add_enabled(!busy, egui::Button::new(ic(icon::PLAY, "Back Up Now"))).clicked() {
+                            self.request_backup(ctx, plan.clone(), false);
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected."));
+                    if ui.add_enabled(!busy, egui::Button::new(ic(icon::SHIELD_CHECK, "Verify"))).clicked() {
+                        self.verify(ctx, &plan);
+                    }
+                });
                 ui.add_space(4.0);
                 if ui.button(ic(icon::FILE_TEXT, "Open the log")).clicked() {
                     open_log();
@@ -146,7 +171,10 @@ impl App {
                     Some(Err(msg)) => {
                         ui.label(RichText::new(tr(format!("{} did not finish", run.kind))).color(BAD).strong());
                         ui.label(tr(msg));
-                        ui.label(RichText::new(tr("Nothing already uploaded is lost. The next backup picks up where this one stopped.")).color(DIM));
+                        // True of a backup only: a restore or a check sends nothing.
+                        if run.kind == "Backing up" {
+                            ui.label(RichText::new(tr("Nothing already uploaded is lost. The next backup picks up where this one stopped.")).color(DIM));
+                        }
                         dismiss = ui.small_button(tr("Dismiss")).clicked();
                     }
                 });
@@ -492,20 +520,12 @@ impl App {
                     ui.label(RichText::new(tr("None yet. Run the first backup.")).color(DIM));
                 }
                 Ok(snaps) => {
-                    // One row per point in time: details on the left, the two buttons
-                    // against the right edge, so a row never runs past the card.
+                    // One row per point in time: details on the left in two lines, the
+                    // two buttons against the right edge, so a row never runs past the card.
                     {
                         for s in snaps.iter().rev().take(50) {
                             ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 18.0;
-                            ui.label(date_text(s.time_unix));
-                            ui.label(RichText::new(tr(s.files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default())).color(DIM));
-                            ui.label(RichText::new(s.bytes.map(human::bytes).unwrap_or_default()).color(DIM));
-                            if s.fast_restore {
-                                ui.label(RichText::new(ic(icon::LIGHTNING, "fast restore")).color(GOOD).small());
-                            } else {
-                                ui.label(RichText::new(tr("download")).color(DIM).small());
-                            }
+                            ui.set_min_height(42.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
@@ -539,6 +559,15 @@ impl App {
                                 });
                                 self.browse_load(ctx, None);
                             }
+                            // Last, so the text gets the room the buttons leave and never lies under them.
+                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.add(egui::Label::new(date_text(s.time_unix)).truncate());
+                                let files = s.files.map(|f| if f == 1 { tr("1 file") } else { tf("{} files", &[&grouped(f)]) });
+                                let fast = s.fast_restore.then(|| tr("fast restore"));
+                                let about = [files, s.bytes.map(human::bytes), fast].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+                                ui.add(egui::Label::new(RichText::new(about).color(DIM).small()).truncate());
+                            });
                             });
                             });
                         }

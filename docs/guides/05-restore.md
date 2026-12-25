@@ -10,7 +10,7 @@
 
 **A restore never writes over your current files.** If the folder you choose already has files in it, GBackup makes a new folder inside it called "Restored" with today's date and puts the files there. Look through it and copy back what you need.
 
-Rows marked **fast restore** come from the copy on this computer, with no download. Rows marked **download** are fetched from the destination.
+Rows marked **fast restore** come from the copy on this computer, with no download. All other rows are fetched from the destination.
 
 ## From the command line
 

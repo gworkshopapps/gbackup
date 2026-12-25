@@ -179,6 +179,18 @@ Check 'a renamed backup keeps backing up into the same history' ((& $G -q --json
 cmd /c "`"$G`" -q plan rename papers `"my papers`" >nul 2>nul"
 Check 'a name with spaces is refused' ($LASTEXITCODE -ne 0)
 
+# What is stored goes out of reach in the middle of a restore (a drive unplugged, a laptop that left the network) and comes back.
+& $G plan add away -s "$T\src" --to "$T\awayrepo" | Out-Null; & $G -q backup away | Out-Null
+Rename-Item "$T\awayrepo\data" 'data.away'
+$back = Start-Job { param($t) Start-Sleep 3; Rename-Item "$t\awayrepo\data.away" 'data' } -ArgumentList $T
+cmd /c "`"$G`" -q restore away --to `"$T\late`" >nul 2>nul"
+Check 'a restore waits for a backup that went out of reach and carries on' ($LASTEXITCODE -eq 0 -and -not (Compare-Object (Hashes "$T\src") (Hashes "$T\late")))
+Wait-Job $back | Out-Null; Rename-Item "$T\awayrepo\data" 'data.away'
+cmd /c "`"$G`" -q restore away --to `"$T\never`" >nul 2>`"$T\never.err`""
+$said = Get-Content "$T\never.err" -Raw
+Check 'one that cannot finish says in plain words that the files are not complete' ($LASTEXITCODE -ne 0 -and $said -match 'are not complete' -and $said -notmatch 'unwrap|panicked')
+Rename-Item "$T\awayrepo\data.away" 'data'; & $G -q plan remove away | Out-Null
+
 # A destination that stays away is reported as not connected, and the backup runs again once it is back.
 Rename-Item "$T\histrepo" 'histrepo.gone'; $env:GBACKUP_WAIT_SECS = '3'
 cmd /c "`"$G`" -q backup papers >nul 2>nul"

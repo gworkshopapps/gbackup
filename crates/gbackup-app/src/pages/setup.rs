@@ -507,7 +507,7 @@ impl App {
                 if let Ok(mut r) = recovery.lock() {
                     *r = Some((plan.name.clone(), password));
                 }
-                Ok("Ready. Save the recovery password above, then make the first backup.".into())
+                Ok(tr("Ready. Save the recovery password above, then make the first backup."))
             });
         }
     }

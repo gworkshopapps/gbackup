@@ -413,7 +413,6 @@
 "changed": "alterado",
 "complete": "concluído",
 "current speed": "velocidade atual",
-"download": "download",
 "fast restore": "restauração rápida",
 "from the fast-restore copy, no download": "da cópia de restauração rápida, sem download",
 "just now": "agora mesmo",
@@ -526,7 +525,6 @@
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Uma vez por semana, depois de um backup, o GBackup vê se está tudo lá e lê uma parte de volta. O botão Verificar lê tudo, o que pode levar horas.",
 "Checking the backup": "Verificando o backup",
 "The backup has a problem": "O backup tem um problema",
-"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify.": "Parte do que está guardado no destino está danificada ou faltando. Mantenha os arquivos neste computador, clique em Fazer backup agora e depois em Verificar.",
 "last try failed": "última tentativa falhou",
 "1 item skipped": "1 item pulado",
 "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Isso acontece sozinho uma vez por semana e leva alguns minutos. Você pode continuar trabalhando; um backup que você iniciar tem prioridade.",
@@ -538,5 +536,11 @@
 "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Responde, mas o GBackup não conseguiu se conectar. Confira o nome da pasta ou conecte-se a ela uma vez no Finder e salve a senha.",
 "Connect to the backup first, then check again.": "Conecte primeiro o destino do backup e verifique de novo.",
 "{} files or folders got a similar name, because theirs cannot be used here.": "{} arquivos ou pastas receberam um nome parecido, porque o deles não pode ser usado aqui.",
-"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows: os arquivos restaurados recebem as permissões da pasta onde você os coloca. Um arquivo que só você podia abrir pode então ficar aberto a outras pessoas que usam este computador."
+"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows: os arquivos restaurados recebem as permissões da pasta onde você os coloca. Um arquivo que só você podia abrir pode então ficar aberto a outras pessoas que usam este computador.",
+"Looking whether everything is there": "Verificando se está tudo lá",
+"Reading everything back": "Lendo tudo de volta",
+"GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "O GBackup percorre a lista de tudo o que está guardado. Numa unidade de rede, isso pode demorar um pouco. Depois lê tudo de volta e mostra o andamento.",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Parte do que está guardado no destino está danificada ou em falta. Mantenha os ficheiros neste computador. Dois passos resolvem o problema:",
+"1. Back up again, so that what is missing is sent again.": "1. Faça a cópia de segurança de novo, para que o que falta seja enviado outra vez.",
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Verifique, para que tudo o que está guardado seja lido de volta. Pode demorar uma hora ou mais: mantenha o computador ligado e com ligação."
 }

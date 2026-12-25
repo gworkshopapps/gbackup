@@ -256,9 +256,12 @@ pub fn check_due(config: &Config, plan: &Plan, now: i64) -> bool {
         && hold_reason(config, plan).is_none()
 }
 
-/// The backups with a schedule whose last good one is more than three days old.
+/// The backups with a schedule whose last good one is more than three days
+/// old. One that has never finished counts from its last try, so a first
+/// backup that was stopped or failed is not left unprotected without a word.
 pub fn overdue(config: &Config, now: i64) -> Vec<String> {
-    config.plans.iter().filter(|p| p.schedule != Schedule::Off).filter(|p| config.state(&p.name).last_success_unix.is_some_and(|t| now - t > 3 * 86_400)).map(|p| p.name.clone()).collect()
+    let since = |s: PlanState| s.last_success_unix.or(s.last_attempt_unix);
+    config.plans.iter().filter(|p| p.schedule != Schedule::Off).filter(|p| since(config.state(&p.name)).is_some_and(|t| now - t > 3 * 86_400)).map(|p| p.name.clone()).collect()
 }
 
 #[cfg(test)]
@@ -292,6 +295,26 @@ mod tests {
         assert!(!due(&|s| s.check_problem = Some("x".into()), &config), "a known problem is for the person now");
         config.settings.auto_check = false;
         assert!(!due(&|_| (), &config));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_first_backup_that_never_finished_is_overdue_too() {
+        let dir = std::env::temp_dir().join(format!("gbackup-overdue-{}", std::process::id()));
+        let now = 1_800_000_000;
+        let mut config = Config::load_from(&dir).unwrap();
+        let mut plan: Plan = toml::from_str("name = \"a\"\nsources = []\ndestination = \"/nowhere\"").unwrap();
+        plan.schedule = Schedule::Every { hours: 6 };
+        config.plans.push(plan);
+        let late = |state: PlanState| {
+            config.save_state("a", &state).unwrap();
+            !overdue(&config, now).is_empty()
+        };
+        assert!(!late(PlanState::default()), "never tried");
+        assert!(!late(PlanState { last_attempt_unix: Some(now - 86_400), ..Default::default() }));
+        assert!(late(PlanState { last_attempt_unix: Some(now - 4 * 86_400), stopped_by_person: true, ..Default::default() }));
+        assert!(!late(PlanState { last_attempt_unix: Some(now - 4 * 86_400), last_success_unix: Some(now - 60), ..Default::default() }));
+        assert!(late(PlanState { last_success_unix: Some(now - 4 * 86_400), last_attempt_unix: Some(now - 60), ..Default::default() }));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

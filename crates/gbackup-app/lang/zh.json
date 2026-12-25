@@ -413,7 +413,6 @@
 "changed": "已更改",
 "complete": "完成",
 "current speed": "当前速度",
-"download": "下载",
 "fast restore": "快速恢复",
 "from the fast-restore copy, no download": "来自快速恢复副本，无需下载",
 "just now": "刚刚",
@@ -526,7 +525,6 @@
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "每周一次，在备份之后，GBackup 会查看所有内容是否都在，并读回其中一部分。“验证”按钮会读回全部内容，可能需要数小时。",
 "Checking the backup": "正在检查备份",
 "The backup has a problem": "备份有问题",
-"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify.": "目标位置保存的部分数据已损坏或丢失。请保留这台电脑上的文件，先点按“立即备份”，再点按“验证”。",
 "last try failed": "上次尝试失败",
 "1 item skipped": "已跳过 1 个项目",
 "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "每周自动进行一次，需要几分钟。你可以继续工作；你启动的备份会优先进行。",
@@ -538,5 +536,11 @@
 "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "有响应，但 GBackup 无法连接。请检查文件夹名称，或在“访达”中连接一次并保存密码。",
 "Connect to the backup first, then check again.": "请先连接备份目标位置，然后再检查。",
 "{} files or folders got a similar name, because theirs cannot be used here.": "有 {} 个文件或文件夹改用了相近的名称，因为原来的名称在这里无法使用。",
-"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows：恢复的文件会采用所放文件夹的权限。原本只有你能打开的文件，使用这台电脑的其他人可能也能打开。"
+"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows：恢复的文件会采用所放文件夹的权限。原本只有你能打开的文件，使用这台电脑的其他人可能也能打开。",
+"Looking whether everything is there": "正在查看内容是否齐全",
+"Reading everything back": "正在读回所有内容",
+"GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup 会逐一查看所有已存储内容的列表。在网络驱动器上可能需要一些时间。然后它会读回所有内容，并显示进度。",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "目的地存储的部分内容已损坏或丢失。请保留这台电脑上的文件。两个步骤即可修复:",
+"1. Back up again, so that what is missing is sent again.": "1. 再备份一次，把缺少的部分重新发送。",
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. 验证，把存储的所有内容读回。这可能需要一小时或更久：请保持电脑唤醒并保持连接。"
 }

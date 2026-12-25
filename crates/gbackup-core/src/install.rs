@@ -166,53 +166,58 @@ fn same_signer(running: &Path, new_app: &Path) -> Result<(), String> {
     }
 }
 
-/// Put `new_app` at `dest`. The app there moves aside first and comes back if the copy fails.
+/// Put `new_app` at `dest`. The whole new app is copied beside the old one
+/// first, so what a power cut or a full disk can interrupt is two renames, not
+/// a copy: the app in place is always a whole one. The old one comes back if
+/// the last step fails.
 fn replace_app(dest: &Path, new_app: &Path) -> Result<(), String> {
-    let old = dest.with_extension("old.app");
-    let _ = std::fs::remove_dir_all(&old);
-    let had = dest.exists();
-    if had {
-        std::fs::rename(dest, &old).map_err(|e| format!("could not replace {}: {e}", dest.display()))?;
-    }
-    let copied = command("ditto").arg(new_app).arg(dest).output().map_err(|e| e.to_string())?;
+    let (old, fresh) = (dest.with_extension("old.app"), dest.with_extension("new.app"));
+    let _ = std::fs::remove_dir_all(&fresh);
+    let copied = command("ditto").arg(new_app).arg(&fresh).output().map_err(|e| e.to_string())?;
     if !copied.status.success() {
-        let _ = std::fs::remove_dir_all(dest);
-        if had {
-            let _ = std::fs::rename(&old, dest);
-        }
+        let _ = std::fs::remove_dir_all(&fresh);
         return Err(format!("the new version could not be put in place: {}", String::from_utf8_lossy(&copied.stderr).trim()));
     }
-    let _ = command("xattr").args(["-dr", "com.apple.quarantine"]).arg(dest).output();
-    let _ = std::fs::remove_dir_all(&old);
-    Ok(())
+    let _ = command("xattr").args(["-dr", "com.apple.quarantine"]).arg(&fresh).output();
+    swap_in(dest, &fresh, &old, |p| std::fs::remove_dir_all(p))
 }
 
-/// Put the file `new` at `dest`. A program that is running cannot be written
-/// over but can be renamed, so the one there steps aside to "<name>.old" (the
-/// next update clears it) and comes back if the copy fails.
+/// Put the file `new` at `dest`, in the same way. A program that is running
+/// cannot be written over but can be renamed, so the one there steps aside to
+/// "<name>.old" (the next update clears it).
 fn replace_file(dest: &Path, new: &Path) -> Result<(), String> {
-    let mut old = dest.as_os_str().to_owned();
-    old.push(".old");
-    let old = PathBuf::from(old);
-    let _ = std::fs::remove_file(&old);
-    let had = dest.exists();
-    if had {
-        std::fs::rename(dest, &old).map_err(|e| format!("could not replace {}: {e}", dest.display()))?;
-    }
-    if let Err(e) = std::fs::copy(new, dest) {
-        let _ = std::fs::remove_file(dest);
-        if had {
-            let _ = std::fs::rename(&old, dest);
-        }
+    let beside = |end: &str| {
+        let mut name = dest.as_os_str().to_owned();
+        name.push(end);
+        PathBuf::from(name)
+    };
+    let (old, fresh) = (beside(".old"), beside(".new"));
+    if let Err(e) = std::fs::copy(new, &fresh) {
+        let _ = std::fs::remove_file(&fresh);
         return Err(format!("the new version could not be put in place: {e}"));
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(dest, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::set_permissions(&fresh, std::fs::Permissions::from_mode(0o755));
+    }
+    swap_in(dest, &fresh, &old, |p| std::fs::remove_file(p))
+}
+
+/// `fresh`, whole and beside `dest`, takes its place; what was there steps aside to `old`.
+fn swap_in(dest: &Path, fresh: &Path, old: &Path, remove: impl Fn(&Path) -> std::io::Result<()>) -> Result<(), String> {
+    let _ = remove(old);
+    let had = dest.exists();
+    let moved = if had { std::fs::rename(dest, old) } else { Ok(()) };
+    if let Err(e) = moved.and_then(|()| std::fs::rename(fresh, dest)) {
+        if had && !dest.exists() {
+            let _ = std::fs::rename(old, dest);
+        }
+        let _ = remove(fresh);
+        return Err(format!("could not replace {}: {e}", dest.display()));
     }
     // Gone at once where the system allows it; otherwise at the next update.
-    let _ = std::fs::remove_file(&old);
+    let _ = remove(old);
     Ok(())
 }
 
@@ -418,6 +423,10 @@ mod tests {
         std::fs::write(&new, b"new").unwrap();
         replace_file(&dest, &new).unwrap();
         assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        // Nothing is left beside it, and a first install has nothing to move aside.
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        replace_file(&dir.join("first"), &new).unwrap();
+        assert_eq!(std::fs::read(dir.join("first")).unwrap(), b"new");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -53,7 +53,10 @@ fn main() -> eframe::Result {
     // A crash is written to the log, and reported if the person allows reports.
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        default_hook(info);
+        // The engine giving up where that is expected ends as a plain error, not as a wall of text.
+        if !gbackup_core::report::expected() {
+            default_hook(info);
+        }
         gbackup_core::report::crash(info, "desktop");
     }));
     #[cfg(target_os = "macos")]

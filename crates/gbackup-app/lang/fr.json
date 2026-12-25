@@ -413,7 +413,6 @@
 "changed": "modifié",
 "complete": "terminé",
 "current speed": "vitesse actuelle",
-"download": "téléchargement",
 "fast restore": "restauration rapide",
 "from the fast-restore copy, no download": "depuis la copie de restauration rapide, sans téléchargement",
 "just now": "à l'instant",
@@ -526,7 +525,6 @@
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Une fois par semaine, après une sauvegarde, GBackup regarde si tout est là et en relit une partie. Le bouton Vérifier relit tout, ce qui peut prendre des heures.",
 "Checking the backup": "Vérification de la sauvegarde",
 "The backup has a problem": "La sauvegarde a un problème",
-"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify.": "Une partie de ce qui est stocké à la destination est endommagée ou manquante. Gardez les fichiers sur cet ordinateur, cliquez sur Sauvegarder maintenant, puis sur Vérifier.",
 "last try failed": "dernier essai échoué",
 "1 item skipped": "1 élément ignoré",
 "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Cela se fait tout seul une fois par semaine et prend quelques minutes. Vous pouvez continuer à travailler ; une sauvegarde que vous lancez passe en premier.",
@@ -538,5 +536,11 @@
 "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Répond, mais GBackup n'a pas pu se connecter. Vérifiez le nom du dossier, ou connectez-vous-y une fois dans le Finder et enregistrez le mot de passe.",
 "Connect to the backup first, then check again.": "Connectez d'abord la destination de la sauvegarde, puis vérifiez à nouveau.",
 "{} files or folders got a similar name, because theirs cannot be used here.": "{} fichiers ou dossiers ont reçu un nom proche, car le leur n'est pas utilisable ici.",
-"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows : les fichiers restaurés prennent les autorisations du dossier où vous les mettez. Un fichier que vous seul pouviez ouvrir peut alors être accessible aux autres utilisateurs de cet ordinateur."
+"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows : les fichiers restaurés prennent les autorisations du dossier où vous les mettez. Un fichier que vous seul pouviez ouvrir peut alors être accessible aux autres utilisateurs de cet ordinateur.",
+"Looking whether everything is there": "Vérification que tout est là",
+"Reading everything back": "Relecture de toutes les données",
+"GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup parcourt la liste de tout ce qui est stocké. Sur un lecteur réseau, cela peut prendre un moment. Ensuite, il relit tout et l’avancement s’affiche.",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Une partie de ce qui est stocké à la destination est endommagée ou manquante. Gardez les fichiers sur cet ordinateur. Deux étapes suffisent pour y remédier :",
+"1. Back up again, so that what is missing is sent again.": "1. Sauvegardez à nouveau, pour que ce qui manque soit renvoyé.",
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Vérifiez, pour que tout ce qui est stocké soit relu. Cela peut prendre une heure ou plus : gardez l’ordinateur allumé et connecté."
 }

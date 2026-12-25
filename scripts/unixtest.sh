@@ -244,6 +244,13 @@ $G -q backup papers >/dev/null 2>&1; check 'a backup waits for a destination tha
 wait; mv $T/repo $T/repo-gone
 GBACKUP_WAIT_SECS=3 $G -q backup papers >/dev/null 2>&1; check 'a destination that stays away is reported as not connected' '[ $? != 0 ] && grep -q "waiting_for_destination.*true" $GBACKUP_HOME/state/papers.json'
 mv $T/repo-gone $T/repo; $G -q backup papers >/dev/null 2>&1; check 'and the backup runs again once it is back' '[ $? = 0 ] && ! grep -q "waiting_for_destination.*true" $GBACKUP_HOME/state/papers.json'
+# What is stored goes out of reach in the middle of a restore (a drive unplugged, a laptop that left the network) and comes back.
+$G -q plan add away -s $T/src --to $T/awayrepo >/dev/null; $G -q backup away >/dev/null
+mv $T/awayrepo/data $T/data-away; (sleep 3; mv $T/data-away $T/awayrepo/data) &
+$G -q restore away --to $T/late >/dev/null 2>$T/late.err; check 'a restore waits for a backup that went out of reach and carries on' '[ $? = 0 ] && diff -r -x node_modules $T/src $T/late >/dev/null'
+wait; mv $T/awayrepo/data $T/data-away
+$G -q restore away --to $T/never >/dev/null 2>$T/never.err; check 'one that cannot finish says in plain words that the files are not complete' '[ $? != 0 ] && grep -q "are not complete" $T/never.err && ! grep -q "unwrap\|panicked" $T/never.err'
+mv $T/data-away $T/awayrepo/data; $G -q plan remove away >/dev/null
 $G -q plan share papers --add smb://100.79.0.1/Backups --add smb://u@192.168.0.2/Backups >/dev/null
 check 'a share can have several addresses, the home network first' '[ "$($G -q --json plan share papers | j "d[\"addresses\"][0]")" = smb://u@192.168.0.2/Backups ] && [ "$($G -q --json plan share papers | j "len(d[\"addresses\"])")" = 2 ]'
 check 'a wrong address is refused' '! $G -q plan share papers --add nonsense >/dev/null 2>&1'

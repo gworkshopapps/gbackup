@@ -41,6 +41,45 @@ fn restore_falls_back_and_deleting_spares_other_backups() {
     assert!(config.state("two").check_problem.is_some(), "a part read back does not clear it");
     assert!(engine::check(&config, &two, true, Arc::new(NullSink)).unwrap().ok);
     assert!(config.state("two").check_problem.is_none(), "reading everything does");
+    // A piece that could not be read, because the drive went away for a while, is
+    // read again: sound is sound, and only what is then wrong or gone is a problem.
+    let sink: Arc<dyn gbackup_core::EventSink> = Arc::new(NullSink);
+    let unread = || vec![format!("error reading pack {} : the drive went away", &pack.file_name().unwrap().to_string_lossy()[..8])];
+    let sound = std::fs::read(&pack).unwrap();
+    assert!(engine::read_again(&two, unread(), &sink).unwrap().is_empty(), "a sound piece is called damaged");
+    let mut bytes = sound.clone();
+    bytes[10] ^= 1;
+    std::fs::write(&pack, bytes).unwrap();
+    assert_eq!(engine::read_again(&two, unread(), &sink).unwrap().len(), 1, "a changed piece passes");
+    std::fs::remove_file(&pack).unwrap();
+    assert_eq!(engine::read_again(&two, unread(), &sink).unwrap().len(), 1, "a missing piece passes");
+    std::fs::write(&pack, &sound).unwrap();
+    // The drive stays away: the check did not finish, which is not damage.
+    std::env::set_var("GBACKUP_WAIT_SECS", "1");
+    std::fs::rename(&dest, root.join("gone")).unwrap();
+    assert!(engine::read_again(&two, unread(), &sink).is_err_and(|e| e.to_string().contains("could not finish")));
+    std::fs::rename(root.join("gone"), &dest).unwrap();
+    std::env::remove_var("GBACKUP_WAIT_SECS");
+
+    // What is stored is out of reach while a restore runs, and comes back: the restore carries on by itself.
+    let (data, away) = (dest.join("data"), root.join("data-away"));
+    std::fs::rename(&data, &away).unwrap();
+    let back = {
+        let (away, data) = (away.clone(), data.clone());
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::fs::rename(away, data).unwrap();
+        })
+    };
+    engine::restore(&config, &two, "latest", &root.join("late"), sink.clone()).unwrap();
+    back.join().unwrap();
+    assert_eq!(std::fs::read(root.join("late/a.txt")).unwrap(), std::fs::read(source.join("a.txt")).unwrap());
+    // It stays out of reach: an error in plain words that says the files there are not whole.
+    std::fs::rename(&data, &away).unwrap();
+    let said = engine::restore(&config, &two, "latest", &root.join("never"), sink.clone()).unwrap_err().to_string();
+    assert!(said.contains("are not complete") && said.contains("Delete that folder") && !said.contains("unwrap"), "{said}");
+    std::fs::rename(&away, &data).unwrap();
+
     // One that cannot be made is no problem of the backup, but it is said.
     std::fs::rename(&dest, root.join("gone")).unwrap();
     assert!(engine::quick_check(&config, &two, Arc::new(NullSink)).is_err());

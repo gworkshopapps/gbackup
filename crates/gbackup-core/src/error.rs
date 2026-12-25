@@ -14,10 +14,12 @@ pub enum Error {
     Stopped,
     #[error("{0}")]
     Invalid(String),
-    #[error("not enough free space: need about {needed} bytes, only {free} free at {path}")]
+    #[error("not enough free space: need about {}, only {} free at {path}", crate::human::bytes(*needed), crate::human::bytes(*free))]
     NotEnoughSpace { needed: u64, free: u64, path: String },
     #[error("backup failed after {attempts} attempts: {last}")]
     RetriesExhausted { attempts: u32, last: String },
+    #[error("the restore did not finish: {0}")]
+    Unfinished(String),
     #[error("backup engine: {0}")]
     Engine(String),
     #[error("keychain: {0}")]

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.19
+
+From a review of every part of GBackup for faults that could stand in the way of version 1.0. Each fix below has a test of its own.
+
+- **A check that loses its connection no longer calls the backup damaged.** When the drive or the network went away during Verify or the weekly check (a laptop that fell asleep is enough), every piece that could not be reached was reported as "damaged or missing" and the page turned red, although nothing was wrong. Now GBackup waits for the destination, reads those pieces again and compares each with its checksum. Only what is then wrong or gone is a problem. If the destination stays away, the check says that it could not finish. Is your backup red after a Verify that was cut short? Press Verify again with the computer awake and connected.
+- **A restore carries on when the backup comes back.** If the backup's drive or the connection went away in the middle of a restore, the restore ended with a long technical message and left files that had the right size but were not complete. Now it waits for the destination and carries on by itself, and checks what is already there. If it still cannot finish, it says plainly that the files in that folder are not complete.
+- **After Stop, the list of points in time loads again.** Until the next backup started it could show "Reading the backup…" for ever, the file browser too, and removing a backup with its files could do nothing without saying so.
+- **The red card shows the way out in two steps**, each with its own button: back up again, then Verify. The first is ticked off once it is done.
+- **Verify shows what it is doing.** It first looks whether everything is there, which has no percentage and can take a while on a network drive, and says so. The percentage is for reading everything back. Before, it ran to 99% in seconds and then only said "working".
+- **Points in time you can restore:** the buttons no longer lie over the text.
+- **Updates are put in place more safely.** The whole new version is copied beside the old one before the two change places, so a power cut during an update no longer leaves a broken program.
+- **A first backup that never finished is reported as overdue**, like any other that is more than 3 days old.
+- **Keep the computer awake** now also holds during Verify and during a restore.
+- Renaming a backup while the keychain is locked is refused, instead of leaving the password under the old name.
+- A drive that is too small is named with sizes in GB, not as a long row of digits.
+- During Verify or a restore, GBackup no longer shows how much the backup before had sent.
+
 ## 0.7.18
 
 - **Restoring a Mac or Linux backup on Windows:** files whose names Windows doesn't allow now come back with a similar name. Before, the restore could stop or leave them out. A file named `Re: offer.txt` even came back looking empty, while GBackup reported success. It now becomes `Re_ offer.txt`, and GBackup says how many names had to change.

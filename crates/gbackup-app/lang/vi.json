@@ -413,7 +413,6 @@
 "changed": "đã thay đổi",
 "complete": "hoàn tất",
 "current speed": "tốc độ hiện tại",
-"download": "tải xuống",
 "fast restore": "khôi phục nhanh",
 "from the fast-restore copy, no download": "từ bản sao khôi phục nhanh, không cần tải xuống",
 "just now": "vừa xong",
@@ -526,7 +525,6 @@
 "Once a week, after a backup, GBackup looks whether everything is there and reads a part of it back. The Verify button reads all of it, which can take hours.": "Mỗi tuần một lần, sau khi sao lưu, GBackup xem mọi thứ có đủ không và đọc lại một phần. Nút Xác minh đọc lại tất cả, có thể mất hàng giờ.",
 "Checking the backup": "Đang kiểm tra bản sao lưu",
 "The backup has a problem": "Bản sao lưu có vấn đề",
-"Some of what is stored at the destination is damaged or missing. Keep the files on this computer, press Back Up Now, then Verify.": "Một phần dữ liệu lưu ở nơi đích bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này, nhấn Sao lưu ngay, rồi nhấn Xác minh.",
 "last try failed": "lần thử trước thất bại",
 "1 item skipped": "Đã bỏ qua 1 mục",
 "This happens by itself once a week and takes a few minutes. You can keep working; a backup you start goes first.": "Việc này tự diễn ra mỗi tuần một lần và mất vài phút. Bạn cứ tiếp tục làm việc; bản sao lưu bạn bắt đầu sẽ được ưu tiên.",
@@ -538,5 +536,11 @@
 "Answers, but GBackup could not connect. Check the folder's name, or connect to it once in Finder and save the password.": "Có trả lời, nhưng GBackup không kết nối được. Hãy kiểm tra tên thư mục, hoặc kết nối một lần trong Finder và lưu mật khẩu.",
 "Connect to the backup first, then check again.": "Hãy kết nối nơi lưu bản sao lưu trước, rồi kiểm tra lại.",
 "{} files or folders got a similar name, because theirs cannot be used here.": "{} tệp hoặc thư mục được đặt tên gần giống, vì tên của chúng không dùng được ở đây.",
-"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows: tệp được khôi phục sẽ nhận quyền của thư mục bạn đặt chúng vào. Tệp mà trước đây chỉ bạn mở được có thể mở được với những người khác dùng máy tính này."
+"Windows: restored files get the permissions of the folder you put them in. A file only you could open may then be open to others who use this computer.": "Windows: tệp được khôi phục sẽ nhận quyền của thư mục bạn đặt chúng vào. Tệp mà trước đây chỉ bạn mở được có thể mở được với những người khác dùng máy tính này.",
+"Looking whether everything is there": "Đang xem mọi thứ có đủ không",
+"Reading everything back": "Đang đọc lại mọi thứ",
+"GBackup goes through the list of everything stored. On a network drive this can take a while. Then it reads everything back, and you see how far it is.": "GBackup duyệt danh sách mọi thứ đã lưu. Trên ổ đĩa mạng, việc này có thể mất một lúc. Sau đó GBackup đọc lại mọi thứ và cho bạn thấy tiến độ.",
+"Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:": "Một phần dữ liệu lưu ở đích đến bị hỏng hoặc bị thiếu. Hãy giữ các tệp trên máy tính này. Hai bước sau sẽ khắc phục:",
+"1. Back up again, so that what is missing is sent again.": "1. Sao lưu lại, để phần còn thiếu được gửi lại.",
+"2. Verify, so that everything stored is read back. This can take an hour or more: keep the computer awake and connected.": "2. Xác minh, để mọi thứ đã lưu được đọc lại. Việc này có thể mất một giờ hoặc lâu hơn: hãy để máy tính thức và giữ kết nối."
 }

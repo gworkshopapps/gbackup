@@ -34,7 +34,10 @@ pub fn rename_plan(config: &mut Config, old: &str, new: &str) -> Result<()> {
             secrets::set_password(new, &p)?;
             true
         }
-        Err(_) => false,
+        // None kept there (it comes from the environment): nothing to move.
+        Err(Error::NoPassword(_)) => false,
+        // A keychain that is locked or says no: renaming now would leave the password behind.
+        Err(e) => return Err(e),
     };
     if let Err(e) = config.rename_plan(old, new).and_then(|()| config.save()) {
         if moved {
@@ -704,6 +707,7 @@ pub fn plan_lock(config: &Config, plan: &str) -> Result<PlanLock> {
 pub fn save_run(config: &Config, plan: &str, state: &mut crate::config::PlanState) -> Result<()> {
     let now = config.state(plan);
     state.check_problem = now.check_problem;
+    state.check_problem_unix = now.check_problem_unix;
     state.last_check_error = now.last_check_error;
     state.last_check_unix = now.last_check_unix;
     state.last_verified_unix = now.last_verified_unix;
@@ -1119,6 +1123,7 @@ fn restore_from(
     }
     // The engine gives up by panicking when a file cannot be written or a
     // piece of the backup is damaged. Here that is an error like any other.
+    let _own_way_out = crate::report::engine_may_give_up();
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| repo.restore(plan, &opts, ls, &dest).map_err(engine_err))) {
         Ok(done) => done?,
         Err(fault) if crate::control::stopping() => std::panic::resume_unwind(fault),
@@ -1127,11 +1132,17 @@ fn restore_from(
             if ["StorageFull", "No space left", "code: 112"].iter().any(|k| why.contains(k)) {
                 return Err(no_room());
             }
-            return Err(Error::Engine(format!("not every file could be restored: {why}")));
+            // The engine's own long words are for the log.
+            crate::logfile::write(&format!("restore ended early: {why}"));
+            let cause = why.split("message: \"").nth(1).and_then(|m| m.split('"').next()).unwrap_or("a part of the backup could not be read, or a file could not be written");
+            return Err(Error::Unfinished(cause.to_string()));
         }
     }
     Ok((snap.id.to_string(), files, dirs, bytes, renamed))
 }
+
+/// How often a restore is taken up again after the backup could not be read.
+const RESTORE_TRIES: u32 = 3;
 
 /// What the drive a restore goes to cannot do.
 struct Limits {
@@ -1340,6 +1351,8 @@ fn restore_inner(
 ) -> Result<RestoreReport> {
     let password = secrets::get_password(&plan.name)?;
     let tag = plan_tag(plan.tag_name());
+    let _awake = config.settings.keep_awake.then(crate::awake::hold);
+    let fresh = !target.exists() || folder_is_empty(target);
 
     if let Some(local) = plan.fast_restore.as_ref().filter(|p| p.exists()) {
         let local_snap = fast_equivalent(config, plan, &password, snapshot, &sink);
@@ -1375,17 +1388,40 @@ fn restore_inner(
     }
 
     sink.emit(Event::Info { message: "Restoring from the destination".into() });
-    let road = home_road(plan);
-    let (id, files, dirs, bytes, renamed) = restore_from(
-        config.dir(),
-        &location(plan, &road)?,
-        &plan.destination_options,
-        &password,
-        snapshot,
-        &tag,
-        target,
-        &sink,
-    )?;
+    let mut road = home_road(plan);
+    let mut attempt = 0;
+    let (id, files, dirs, bytes, renamed) = loop {
+        attempt += 1;
+        match restore_from(config.dir(), &location(plan, &road)?, &plan.destination_options, &password, snapshot, &tag, target, &sink) {
+            // The backup's drive or the connection went away half-way. Files that
+            // were being written look whole and are not, so the restore waits
+            // for the destination and carries on: what is there is read, not trusted.
+            Err(Error::Unfinished(why)) => {
+                let wait_secs = backoff_secs(attempt);
+                if attempt < RESTORE_TRIES && target.is_dir() {
+                    road = None;
+                    sink.emit(Event::Retrying { attempt, max_attempts: RESTORE_TRIES, wait_secs, reason: why.clone() });
+                    if crate::control::sleep(Duration::from_secs(wait_secs)) && wait_for_destination(plan, &sink) {
+                        sink.emit(Event::Info { message: "Restoring from the destination".into() });
+                        continue;
+                    }
+                }
+                if crate::control::stopping() {
+                    return Err(Error::Stopped);
+                }
+                let why = if !target.is_dir() {
+                    "the folder being restored into is no longer there".to_string()
+                } else if !destination_available(plan) {
+                    "the backup's drive or the connection went away".to_string()
+                } else {
+                    why
+                };
+                let next = if fresh { "Delete that folder and restore again" } else { "Restore again the same way to finish it" };
+                return Err(Error::Unfinished(format!("{why}. Some files in {} are not complete. {next}", target.display())));
+            }
+            other => break other?,
+        }
+    };
     Ok(RestoreReport {
         snapshot: id,
         source: RestoreSource::Destination,
@@ -1536,8 +1572,59 @@ fn check_as(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink
     )
 }
 
+/// How the engine words a piece of the backup it could not read.
+const UNREAD: &str = "error reading pack ";
+
+/// A piece that could not be read is not a damaged one: the drive or the
+/// connection may only have gone away for a while (a laptop that slept). Once
+/// the destination is back, each such piece is read again and held against its
+/// checksum, which is its name. Only what is then wrong, gone, or unreadable
+/// with the drive connected is a problem.
+#[doc(hidden)]
+pub fn read_again(plan: &Plan, problems: Vec<String>, sink: &Arc<dyn EventSink>) -> Result<Vec<String>> {
+    use rustic_core::{FileType, ReadBackend};
+    use sha2::{Digest, Sha256};
+    let (unread, mut problems): (Vec<String>, Vec<String>) = problems.into_iter().partition(|p| p.starts_with(UNREAD));
+    let unread: std::collections::BTreeSet<&str> = unread.iter().filter_map(|p| p[UNREAD.len()..].split_whitespace().next()).collect();
+    if unread.is_empty() {
+        return Ok(problems);
+    }
+    let gone = || {
+        Error::Invalid(format!(
+            "the check could not finish: {} stored pieces could not be read, because the backup's drive or the connection went away. Nothing was found damaged. Verify again when it is connected",
+            unread.len()
+        ))
+    };
+    let stopped = |e: Error| if crate::control::stopping() { Error::Stopped } else { e };
+    sink.emit(Event::Info { message: "Reading again what could not be read".into() });
+    if !wait_for_destination(plan, sink) {
+        return Err(stopped(gone()));
+    }
+    let store = open_backends(&plan.destination, &plan.destination_options)?.repository();
+    let stored = store.list(FileType::Pack).map_err(|_| gone())?;
+    let mut seen = 0;
+    for id in stored.iter().filter(|id| unread.iter().any(|short| id.to_hex().starts_with(short))) {
+        if crate::control::stopping() {
+            return Err(Error::Stopped);
+        }
+        seen += 1;
+        match store.read_full(FileType::Pack, id) {
+            Ok(data) if Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect::<String>() == &*id.to_hex() => {}
+            Ok(_) => problems.push(format!("pack {id}: what is stored is not what was written")),
+            Err(_) if !destination_available(plan) => return Err(gone()),
+            Err(e) => problems.push(format!("pack {id} cannot be read although the destination is connected: {}", e.display_log())),
+        }
+    }
+    if seen < unread.len() {
+        problems.push(format!("{} stored pieces are missing", unread.len() - seen));
+    }
+    Ok(problems)
+}
+
 fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink>) -> Result<CheckReport> {
     let password = secrets::get_password(&plan.name)?;
+    // Reading everything back takes hours: a computer that sleeps meanwhile loses the destination.
+    let _awake = (config.settings.keep_awake && read == Reading::All).then(crate::awake::hold);
     let road = home_road(plan);
     let (destination_problems, mut warnings) = check_one(
         config.dir(),
@@ -1547,6 +1634,7 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
         read,
         &sink,
     )?;
+    let destination_problems = read_again(plan, destination_problems, &sink)?;
     let fast_restore_problems = match plan.fast_restore.as_ref().filter(|p| p.exists()) {
         Some(local) => {
             let (errors, w) = check_one(
@@ -1573,8 +1661,12 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
         // Only reading everything again clears what an earlier look had found.
         if read == Reading::All {
             state.check_problem = None;
+            state.check_problem_unix = None;
         }
     } else {
+        if state.check_problem.is_none() {
+            state.check_problem_unix = Some(now_unix());
+        }
         state.check_problem = Some([destination_problems.clone(), fast_restore_problems.clone()].concat().join("; "));
     }
     config.save_state(&plan.name, &state)?;
