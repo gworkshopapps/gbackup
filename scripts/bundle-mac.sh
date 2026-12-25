@@ -2,6 +2,8 @@
 # Builds dist/GBackup.app from the release binaries.
 set -euo pipefail
 cd "${0:A:h}/.."
+# The programs should not carry the name of the account that built them.
+export RUSTFLAGS="${RUSTFLAGS:---remap-path-prefix=$HOME=~}"
 cargo build --release -p gbackup -p gbackup-app
 APP=dist/GBackup.app
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/bin"
