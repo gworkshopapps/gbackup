@@ -547,5 +547,6 @@
 "Show the file": "ファイルを表示",
 "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "既存のバックアップに接続しました。時点の一覧は下にあります。このバックアップの自動バックアップはオフです。このコンピュータからここにバックアップする場合は、「自動」でオンにしてください。",
 "The restore was stopped. The files in the folder you chose are not complete.": "復元は停止されました。選んだフォルダ内のファイルは完全ではありません。",
-"The check was stopped. Nothing was changed.": "確認は停止されました。何も変更されていません。"
+"The check was stopped. Nothing was changed.": "確認は停止されました。何も変更されていません。",
+"Trying the download again": "ダウンロードを再試行しています"
 }

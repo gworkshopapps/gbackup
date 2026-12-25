@@ -547,5 +547,6 @@
 "Show the file": "Hiển thị tệp",
 "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Đã kết nối với bản sao lưu hiện có. Các thời điểm của nó được liệt kê bên dưới. Sao lưu tự động đang tắt cho bản này. Nếu máy tính này cần sao lưu vào đó, hãy bật trong mục Tự động.",
 "The restore was stopped. The files in the folder you chose are not complete.": "Việc khôi phục đã bị dừng. Các tệp trong thư mục bạn chọn chưa đầy đủ.",
-"The check was stopped. Nothing was changed.": "Việc kiểm tra đã bị dừng. Không có gì bị thay đổi."
+"The check was stopped. Nothing was changed.": "Việc kiểm tra đã bị dừng. Không có gì bị thay đổi.",
+"Trying the download again": "Đang thử tải xuống lại"
 }

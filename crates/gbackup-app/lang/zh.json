@@ -547,5 +547,6 @@
 "Show the file": "显示文件",
 "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "已连接到现有备份。其时间点列在下方。此备份的自动备份已关闭。如果这台电脑要备份到其中，请在“自动”中开启。",
 "The restore was stopped. The files in the folder you chose are not complete.": "恢复已停止。所选文件夹中的文件不完整。",
-"The check was stopped. Nothing was changed.": "检查已停止。没有任何更改。"
+"The check was stopped. Nothing was changed.": "检查已停止。没有任何更改。",
+"Trying the download again": "正在重试下载"
 }

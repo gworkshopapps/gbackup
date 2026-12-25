@@ -547,5 +547,6 @@
 "Show the file": "Afficher le fichier",
 "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Connecté à la sauvegarde existante. Ses points dans le temps sont listés ci-dessous. La sauvegarde automatique est désactivée pour elle. Si cet ordinateur doit y sauvegarder, activez-la sous Automatique.",
 "The restore was stopped. The files in the folder you chose are not complete.": "La restauration a été arrêtée. Les fichiers du dossier choisi ne sont pas complets.",
-"The check was stopped. Nothing was changed.": "La vérification a été arrêtée. Rien n’a été modifié."
+"The check was stopped. Nothing was changed.": "La vérification a été arrêtée. Rien n’a été modifié.",
+"Trying the download again": "Nouvelle tentative de téléchargement"
 }

@@ -547,5 +547,6 @@
 "Show the file": "Dosyayı göster",
 "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "Mevcut yedeğe bağlanıldı. Zaman noktaları aşağıda listeleniyor. Bu yedek için otomatik yedekleme kapalı. Bu bilgisayar ona yedekleyecekse Otomatik bölümünden açın.",
 "The restore was stopped. The files in the folder you chose are not complete.": "Geri yükleme durduruldu. Seçtiğiniz klasördeki dosyalar eksik.",
-"The check was stopped. Nothing was changed.": "Denetim durduruldu. Hiçbir şey değiştirilmedi."
+"The check was stopped. Nothing was changed.": "Denetim durduruldu. Hiçbir şey değiştirilmedi.",
+"Trying the download again": "İndirme yeniden deneniyor"
 }

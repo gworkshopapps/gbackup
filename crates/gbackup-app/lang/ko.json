@@ -547,5 +547,6 @@
 "Show the file": "파일 보기",
 "Connected to the existing backup. Its points in time are listed below. Automatic backup is off for it. If this computer should back up into it, switch it on under Automatic.": "기존 백업에 연결했습니다. 시점 목록은 아래에 있습니다. 이 백업의 자동 백업은 꺼져 있습니다. 이 컴퓨터를 여기에 백업하려면 자동에서 켜세요.",
 "The restore was stopped. The files in the folder you chose are not complete.": "복원이 중지되었습니다. 선택한 폴더의 파일은 완전하지 않습니다.",
-"The check was stopped. Nothing was changed.": "확인이 중지되었습니다. 아무것도 변경되지 않았습니다."
+"The check was stopped. Nothing was changed.": "확인이 중지되었습니다. 아무것도 변경되지 않았습니다.",
+"Trying the download again": "다운로드를 다시 시도하는 중"
 }

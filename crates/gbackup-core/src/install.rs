@@ -136,6 +136,23 @@ fn fetch(url: &str, to: &Path, size: Option<u64>, say: &dyn Fn(String)) -> Resul
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// A download that fails is tried again by itself: a slow moment at the server
+/// should not cost the person a second press.
+fn fetch_patiently(url: &str, to: &Path, size: Option<u64>, say: &dyn Fn(String)) -> Result<String, String> {
+    let mut tries = 1;
+    loop {
+        match fetch(url, to, size, say) {
+            Err(why) if tries < 3 => {
+                log::warn!("update download, try {tries}: {why}");
+                say("Trying the download again".into());
+                std::thread::sleep(Duration::from_secs(if cfg!(test) { 0 } else { 5 * tries }));
+                tries += 1;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// The developer team an app is signed by (None: unsigned, or signed without a certificate).
 fn signing_team(app: &Path) -> Option<String> {
     let out = command("codesign").arg("-dv").arg(app).output().ok()?;
@@ -310,7 +327,7 @@ pub fn install(release: &Release, exe: &Path, say: &dyn Fn(String)) -> Result<Pa
         let listed = String::from_utf8_lossy(&listed);
         let expected = listed_sum(&listed, &name).ok_or_else(|| format!("the list of checksums does not name {name}, so it was not installed"))?;
         let file = work.join(&name);
-        let got = fetch(&asset.url, &file, asset.size, say)?;
+        let got = fetch_patiently(&asset.url, &file, asset.size, say)?;
         if got != expected {
             return Err("the download does not match its checksum, so it was not installed".to_string());
         }
@@ -354,6 +371,28 @@ pub fn relaunch(place: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that hangs up in the middle of the first download.
+    #[test]
+    fn a_download_that_breaks_off_is_tried_again() {
+        use std::net::TcpListener;
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for (n, stream) in server.incoming().enumerate() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0u8; 2048]);
+                let body: &[u8] = if n == 0 { b"half" } else { b"the whole file" };
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(body);
+            }
+        });
+        let to = std::env::temp_dir().join(format!("gbackup-fetch-test-{}", std::process::id()));
+        let sum = fetch_patiently(&url, &to, None, &|_| {}).unwrap();
+        assert_eq!(std::fs::read(&to).unwrap(), b"the whole file");
+        assert_eq!(sum.len(), 64);
+        let _ = std::fs::remove_file(&to);
+    }
 
     /// "Restart to update" on Windows, from a folder with spaces in its name.
     #[cfg(windows)]
