@@ -17,7 +17,7 @@ impl App {
     pub(crate) fn pick_existing(&mut self) {
         let Some(folder) = rfd::FileDialog::new().set_title(tr("Choose the drive or folder that holds the backup")).pick_folder() else { return };
         let error = not_found_in(&folder);
-        self.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
+        self.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error, opening: None });
     }
 
     // "And the LORD shall guide thee continually" Isaiah 58:11 (KJV)
@@ -31,9 +31,10 @@ impl App {
         ui.add_space(8.0);
         card(ui, |ui| {
             ui.label(RichText::new(tr("The backup is in")).strong());
+            // The button first: a long path must not push it out of the window.
             ui.horizontal(|ui| {
-                ui.label(c.folder.display().to_string());
                 again = ui.small_button(tr("Choose another folder…")).clicked();
+                ui.add(egui::Label::new(c.folder.display().to_string()).truncate());
             });
             if found {
                 ui.add_space(8.0);
@@ -47,18 +48,37 @@ impl App {
         if let Some(e) = &c.error {
             ui.label(RichText::new(tr(e)).color(BAD));
         }
+        let opening = c.opening.is_some();
         ui.horizontal(|ui| {
-            go |= primary(ui, "Connect", found && !c.password.is_empty()).clicked();
+            go |= primary(ui, "Connect", found && !c.password.is_empty() && !opening).clicked();
             cancel = ui.button(tr("Cancel")).clicked();
+            if opening {
+                ui.spinner();
+                ui.label(RichText::new(tr("Opening the backup…")).color(DIM));
+            }
         });
+        let answer = c.opening.as_ref().and_then(|o| o.lock().ok().and_then(|mut o| o.take()));
         if again {
             self.pick_existing();
         } else if cancel {
             self.connect = None;
-        } else if go {
-            let mut config = Config::load().unwrap_or_default();
-            match engine::connect_existing(&mut config, &c.folder, &c.password) {
-                Ok(plans) => {
+        } else if go && !opening {
+            // On a share this can take a while, and the window must not stand still.
+            let slot = Arc::new(Mutex::new(None));
+            c.error = None;
+            c.opening = Some(slot.clone());
+            let (folder, password, ctx) = (c.folder.clone(), c.password.trim().to_string(), ctx.clone());
+            std::thread::spawn(move || {
+                let answer = Config::load().and_then(|mut config| engine::connect_existing(&mut config, &folder, &password).map(|plans| (config, plans))).map_err(|e| e.to_string());
+                if let Ok(mut s) = slot.lock() {
+                    *s = Some(answer);
+                }
+                ctx.request_repaint();
+            });
+        } else if let Some(answer) = answer {
+            c.opening = None;
+            match answer {
+                Ok((config, plans)) => {
                     self.config = config;
                     self.connect = None;
                     self.form = None;
@@ -68,7 +88,7 @@ impl App {
                     }
                     self.toast = Some(("Connected. Choose a point in time to take files back.".into(), Instant::now()));
                 }
-                Err(e) => c.error = Some(e.to_string()),
+                Err(e) => c.error = Some(e),
             }
         }
     }
@@ -146,7 +166,7 @@ impl App {
         });
         ui.add_space(10.0);
 
-        let name_taken = existing_names.iter().any(|n| n == &form.name);
+        let name_taken = existing_names.iter().any(|n| n.eq_ignore_ascii_case(&form.name));
         let mut can_go_on = true;
         let mut why_not = String::new();
 
@@ -170,10 +190,10 @@ impl App {
                     let mut drop = None;
                     for (i, p) in form.sources.iter().enumerate().filter(|(_, p)| !suggested.contains(p)) {
                         ui.horizontal(|ui| {
-                            ui.label(p.display().to_string());
                             if ui.small_button(tr("Remove")).clicked() {
                                 drop = Some(i);
                             }
+                            ui.add(egui::Label::new(p.display().to_string()).truncate());
                         });
                     }
                     if let Some(i) = drop {
@@ -313,6 +333,10 @@ impl App {
                 card(ui, |ui| {
                     ui.label(RichText::new(tr("How often should it back up?")).size(16.0).strong());
                     ui.label(RichText::new(tr("It runs by itself. If the drive is not connected at that time, it waits and starts when it is.")).color(DIM));
+                    if !self.at_login {
+                        // Said here, where it matters: closed means no backups.
+                        ui.label(RichText::new(tr("This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.")).color(DIM));
+                    }
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         let daily = match form.schedule {
@@ -353,7 +377,7 @@ impl App {
                             ui.add(egui::TextEdit::singleline(&mut form.fast_path).desired_width(400.0).hint_text(tr("Folder for the local copy")));
                             if ui.button(tr("Choose…")).clicked() {
                                 if let Some(d) = rfd::FileDialog::new().pick_folder() {
-                                    form.fast_path = d.join("GBackup-fast-restore").display().to_string();
+                                    form.fast_path = d.join(format!("GBackup-fast-restore-{}", form.name)).display().to_string();
                                 }
                             }
                             if ui.add_enabled(!form.fast_path.is_empty(), egui::Button::new(tr("Check space"))).clicked() {
@@ -397,6 +421,10 @@ impl App {
             _ => {
                 card(ui, |ui| {
                     ui.label(RichText::new(tr("Ready to create")).size(16.0).strong());
+                    if form.checked_destination.1 {
+                        ui.label(RichText::new(tr("There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.")).color(WARN));
+                        ui.add_space(6.0);
+                    }
                     let value_width = (ui.available_width() - 220.0).max(280.0);
                     egui::Grid::new("review").num_columns(2).spacing([24.0, 8.0]).max_col_width(value_width).show(ui, |ui| {
                         row(ui, "Name", form.name.clone());
@@ -433,7 +461,11 @@ impl App {
                 form.step -= 1;
             }
             if form.step < PAGES.len() {
-                if primary(ui, "Next", can_go_on).clicked() {
+                // A rule typed and not yet added is meant too; one that cannot be used stays in the box.
+                if primary(ui, "Next", can_go_on).clicked() && {
+                    form.new_exclude = super::filters::add_typed(&mut form.excludes, &form.new_exclude);
+                    form.new_exclude.is_empty()
+                } {
                     form.step += 1;
                     form.error = None;
                 }

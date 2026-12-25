@@ -260,6 +260,25 @@ pub fn literal(path: &str) -> String {
     out
 }
 
+/// A folder or file the person chose, as a rule for that one alone.
+pub fn exactly(path: &std::path::Path) -> String {
+    let real = crate::autostart::plain(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
+    literal(&real.to_string_lossy().replace('\\', "/"))
+}
+
+/// Why a rule (as `normalize` gives it) cannot be used for a backup of these
+/// folders, asked of the engine's own matcher. One that cannot be read would
+/// stop every backup; one that fits everything would empty them.
+pub fn refusal(rule: &str, sources: &[std::path::PathBuf]) -> Option<String> {
+    let glob = if rule.starts_with('!') { rule.to_string() } else { format!("!{rule}") };
+    let Ok(matcher) = rustic_core::Excludes::default().globs(vec![glob]).as_override() else {
+        return Some(format!("`{rule}` is not a rule GBackup can read. A [ or {{ in it needs its closing ] or }}"));
+    };
+    let elsewhere = [std::path::PathBuf::from("/gbackup")];
+    let any = sources.iter().chain(&elsewhere).any(|s| matcher.matched(s.join("q7-no-such-name-5x"), false).is_ignore());
+    any.then(|| format!("`{rule}` would leave out everything. Name a folder, a file or a file type"))
+}
+
 /// A pattern the user typed. Accepts a plain name ("Old Stuff"), a file type
 /// ("*.psd" or ".psd"), or a full pattern, and returns the pattern to store.
 pub fn normalize(input: &str) -> Option<String> {
@@ -308,6 +327,27 @@ mod tests {
                     assert!(!p.ends_with(&format!("*.{ext}")), "{} would skip .{ext}", f.id);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_chosen_folder_is_left_out_and_no_other() {
+        let hit = |rule: &str, path: &str| rustic_core::Excludes::default().globs(vec![format!("!{rule}")]).as_override().unwrap().matched(path, true).is_ignore();
+        let rule = exactly(std::path::Path::new("/nowhere/Smith, John [2019]"));
+        assert!(hit(&rule, "/nowhere/Smith, John [2019]"), "{rule}");
+        for other in ["/nowhere/Smith", "/nowhere/John", "/nowhere/Smith, John 2"] {
+            assert!(!hit(&rule, other), "{rule} takes {other} too");
+        }
+    }
+
+    #[test]
+    fn a_rule_that_stops_or_empties_backups_is_refused() {
+        let home = [std::path::PathBuf::from("/home/sam/docs")];
+        for bad in ["*", "Old [draft", "{*}", "[!~]*", "/home/sam/docs/*", "**"] {
+            assert!(refusal(&normalize(bad).unwrap(), &home).is_some(), "{bad}");
+        }
+        for good in ["*.psd", "Old Stuff", "/home/sam/docs/old", "Photos (2019)", "~*"] {
+            assert_eq!(refusal(&normalize(good).unwrap(), &home), None);
         }
     }
 

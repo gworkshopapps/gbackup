@@ -5,7 +5,7 @@ impl App {
         // Re-read from disk first so plans changed by a running job are not overwritten.
         if let Ok(mut fresh) = Config::load() {
             fresh.settings = self.config.settings.clone();
-            let _ = fresh.save();
+            self.keep(fresh);
             self.tray_failed = false;
             self.keep_daily_check();
         }
@@ -107,6 +107,8 @@ impl App {
                     });
                 } else if checking {
                     ui.label(RichText::new(tr("Checking…")).color(DIM));
+                } else if self.update_failed.load(std::sync::atomic::Ordering::Relaxed) {
+                    ui.label(RichText::new(tr("Could not look for a newer version. Is the internet connection working?")).color(WARN));
                 } else {
                     ui.label(RichText::new(tf("This is version {}.", &[env!("CARGO_PKG_VERSION")])).color(DIM));
                 }
@@ -180,12 +182,15 @@ impl App {
                 if mac { "Show in the menu bar" } else { "Show in the system tray" },
                 "With this on, closing the window keeps GBackup running so scheduled backups still happen. The percentage shows there while a backup runs.",
             );
+            // Only the Mac's Dock can show it.
+            if mac {
             option(
                 ui,
                 &mut self.config.settings.dock_progress,
-                if mac { "Show the percentage on the Dock icon" } else { "Show progress on the taskbar icon" },
+                "Show the percentage on the Dock icon",
                 "A small number on the app's icon while a backup is running.",
             );
+            }
         });
         ui.add_space(6.0);
         card(ui, |ui| {

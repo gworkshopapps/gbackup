@@ -260,7 +260,12 @@ pub fn check_due(config: &Config, plan: &Plan, now: i64) -> bool {
 /// old. One that has never finished counts from its last try, so a first
 /// backup that was stopped or failed is not left unprotected without a word.
 pub fn overdue(config: &Config, now: i64) -> Vec<String> {
-    let since = |s: PlanState| s.last_success_unix.or(s.last_attempt_unix);
+    // One dated in the future was made with a wrong clock, and says nothing.
+    let since = |s: PlanState| match s.last_success_unix {
+        Some(t) if t > now + 3600 => Some(0),
+        Some(t) => Some(t),
+        None => s.last_attempt_unix,
+    };
     config.plans.iter().filter(|p| p.schedule != Schedule::Off).filter(|p| since(config.state(&p.name)).is_some_and(|t| now - t > 3 * 86_400)).map(|p| p.name.clone()).collect()
 }
 

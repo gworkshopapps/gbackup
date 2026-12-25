@@ -196,6 +196,12 @@ $again = & $G -q --json plan folders more --add "$T\extra" --add "$T\extra\in" |
 Check 'adding it again, or a folder inside it, changes nothing' ($again.added.Count -eq 0 -and $again.folders.Count -eq 2)
 & $G -q restore more ((& $G -q --json snapshots more | ConvertFrom-Json).snapshots[0].id) --to "$T\one" | Out-Null
 Check 'a point in time from before restores as it was' ((Test-Path "$T\one\sub\note.txt") -and @(Get-ChildItem "$T\one" -Recurse -Filter m.txt).Count -eq 0)
+Rename-Item "$T\extra" extra-gone
+$said = & $G -q backup more 2>&1 | Out-String
+Check 'a folder that is gone stops the backup and says what to do' ($said -match 'take it\s+out of this backup')
+$gone = (& $G -q --json plan folders more | ConvertFrom-Json).folders | Where-Object { $_ -match 'extra$' }
+& $G -q plan folders more --remove $gone | Out-Null; & $G -q backup more | Out-Null
+Check 'taken out, the backup goes on' ($LASTEXITCODE -eq 0)
 & $G -q plan remove more | Out-Null
 
 # What is stored goes out of reach in the middle of a restore (a drive unplugged, a laptop that left the network) and comes back.
@@ -222,6 +228,16 @@ $sh = (& $G -q --json plan share papers | ConvertFrom-Json).addresses
 Check 'a share can have several addresses, the home network first' ($sh.Count -eq 2 -and $sh[0] -eq 'smb://u@192.168.0.2/Backups')
 cmd /c "`"$G`" -q plan share papers --add nonsense >nul 2>nul"
 Check 'a wrong address is refused' ($LASTEXITCODE -ne 0)
+
+# A backup kept inside the folder it protects never backs itself up.
+New-Item -ItemType Directory -Force "$T\self" | Out-Null; Copy-Item "$T\src\f1.bin" "$T\self"
+& $G -q plan add self -s "$T\self" --to "$T\self\keep" --fast-restore "$T\self\local" | Out-Null
+1..3 | ForEach-Object { Add-Content "$T\self\n.txt" "$_"; & $G -q backup self | Out-Null }
+$st = (& $G -q --json status | ConvertFrom-Json).plans | Where-Object { $_.plan.name -eq 'self' }
+Check 'a backup inside its own folder is not backed up into itself' ($st.state.last_files -eq 2)
+# Going back up one folder, and one file, by the paths a listing gives.
+$top = (& $G -q --json ls papers | ConvertFrom-Json).listing
+Check 'a path from a listing opens the folder' ((& $G -q --json ls papers "latest:$($top.path)\sub" | ConvertFrom-Json).listing.entries.Count -ge 1)
 
 Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { 'ALL PASSED' } else { "$fail FAILED"; exit 1 }

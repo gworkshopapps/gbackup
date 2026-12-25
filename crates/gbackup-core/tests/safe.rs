@@ -25,6 +25,9 @@ fn restore_falls_back_and_deleting_spares_other_backups() {
         engine::run_backup(&config, p, Arc::new(NullSink)).unwrap();
     }
 
+    // A look whether everything is there reads nothing back, and is not shown as a check.
+    assert!(engine::check(&config, &two, false, Arc::new(NullSink)).unwrap().ok);
+    assert!(config.state("two").last_verified_unix.is_none(), "a quick look is called verified");
     // The weekly check: a sound backup passes and is noted; one changed byte is found.
     assert!(engine::quick_check(&config, &two, Arc::new(NullSink)).unwrap().ok);
     let state = config.state("two");
@@ -74,6 +77,17 @@ fn restore_falls_back_and_deleting_spares_other_backups() {
     engine::restore(&config, &two, "latest", &root.join("late"), sink.clone()).unwrap();
     back.join().unwrap();
     assert_eq!(std::fs::read(root.join("late/a.txt")).unwrap(), std::fs::read(source.join("a.txt")).unwrap());
+    // Restored over files that are there: a link is replaced, what it points to is left alone.
+    #[cfg(unix)]
+    {
+        let (over, precious) = (root.join("over"), root.join("precious"));
+        std::fs::create_dir_all(&over).unwrap();
+        std::fs::write(&precious, "not in the backup").unwrap();
+        std::os::unix::fs::symlink(&precious, over.join("a.txt")).unwrap();
+        engine::restore(&config, &two, "latest", &over, sink.clone()).unwrap();
+        assert_eq!(std::fs::read(&precious).unwrap(), b"not in the backup", "a file outside the folder was overwritten");
+        assert_eq!(std::fs::read(over.join("a.txt")).unwrap(), std::fs::read(source.join("a.txt")).unwrap());
+    }
     // It stays out of reach: an error in plain words that says the files there are not whole.
     std::fs::rename(&data, &away).unwrap();
     let said = engine::restore(&config, &two, "latest", &root.join("never"), sink.clone()).unwrap_err().to_string();

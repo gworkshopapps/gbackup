@@ -73,13 +73,19 @@ fn read_release(body: &serde_json::Value) -> Option<Release> {
 /// The newest release, when it is later than this program.
 /// `None` when this one is current, the check is off, or the network is not there.
 pub fn newer_release() -> Option<Release> {
+    look().ok().flatten()
+}
+
+/// `newer_release`, for whoever must tell "this is the newest" from "could not look".
+pub fn look() -> Result<Option<Release>, String> {
     if std::env::var_os(OFF_ENV).is_some() {
-        return None;
+        return Ok(None);
     }
     let url = std::env::var(URL_ENV).unwrap_or_else(|_| LATEST.to_string());
-    let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).user_agent("GBackup").build().ok()?;
-    let body: serde_json::Value = client.get(url).header("Accept", "application/vnd.github+json").send().ok()?.error_for_status().ok()?.json().ok()?;
-    read_release(&body).filter(|r| is_newer(&r.version, env!("CARGO_PKG_VERSION")))
+    let client = reqwest::blocking::Client::builder().timeout(Duration::from_secs(8)).user_agent("GBackup").build().map_err(|e| e.to_string())?;
+    let answer = client.get(url).header("Accept", "application/vnd.github+json").send().and_then(|r| r.error_for_status()).and_then(|r| r.json::<serde_json::Value>());
+    let release = read_release(&answer.map_err(|e| e.to_string())?).ok_or("the answer was not a release")?;
+    Ok(Some(release).filter(|r| is_newer(&r.version, env!("CARGO_PKG_VERSION"))))
 }
 
 /// The version of the newest release, when it is later than this program.

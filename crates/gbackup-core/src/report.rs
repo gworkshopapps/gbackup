@@ -53,6 +53,8 @@ pub fn scrub(message: &str) -> String {
     // contains). If neither comes, the rest of the message is dropped.
     let mut out: Vec<String> = Vec::new();
     let mut until: Option<char> = None;
+    // One whole word in backticks is a name too: `Taxes`.
+    let one_line = one_line.split(' ').map(|w| if w.matches('`').count() >= 2 { "(name)" } else { w }).collect::<Vec<_>>().join(" ");
     for word in one_line.split(' ').filter(|w| !w.is_empty()) {
         if let Some(mark) = until {
             if word.contains(mark) {
@@ -229,6 +231,8 @@ mod tests {
         assert_eq!(scrub("open /Users/sam/My Secret Project/plan.txt: denied"), "open file: denied");
         assert_eq!(scrub(r"open C:\Users\Sam\secret.docx failed"), "open file");
         assert_eq!(scrub("budget.xlsx is locked"), "file is locked");
+        assert_eq!(scrub("Node `Taxes` not found in tree."), "Node (name) not found in tree.");
+        assert_eq!(scrub("--option needs key=value, got `sEcret123`"), "--option needs key=value, got (name)");
         assert_eq!(scrub("2025.pdf is locked"), "file is locked");
         assert_eq!(scrub("stat ~/Desktop: denied"), "stat file: denied");
         assert_eq!(scrub("backup \"sam taxes\" failed after 8 attempts"), "backup (name) failed after 8 attempts");

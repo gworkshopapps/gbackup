@@ -17,11 +17,14 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
     // it): left to its full length, one such name pushed the size, the date and
     // the Restore button of every row out of the window.
     let name_room = (ui.available_width() - 520.0).max(160.0);
-    egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
+    // As high as the buttons from the start, so names, sizes and dates sit on their line.
+    let high = (ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y).max(ui.spacing().interact_size.y);
+    egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).min_row_height(high).striped(true).show(ui, |ui| {
         for e in entries {
             // Laid out like the buttons beside it, so the name sits on their line.
             ui.horizontal(|ui| {
                 ui.set_max_width(name_room);
+                ui.set_min_height(high);
                 if e.is_dir {
                     if ui.add(egui::Button::new(ic_raw(icon::FOLDER, &e.name)).truncate()).on_hover_text(tr("Open this folder")).clicked() {
                         acts.push(RowAct::Open(e.path.clone()));
@@ -39,10 +42,14 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
                     acts.push(RowAct::Versions(e.path.clone()));
                 }
             });
-            ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
-            ui.label(RichText::new(e.modified_unix.map(date_text).unwrap_or_default()).color(DIM));
+            for text in [if e.is_dir { String::new() } else { human::bytes(e.size) }, e.modified_unix.map(date_text).unwrap_or_default()] {
+                ui.horizontal(|ui| {
+                    ui.set_min_height(high);
+                    ui.label(RichText::new(text).color(DIM));
+                });
+            }
             if show_path {
-                let parent = e.path.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
+                let parent = e.path.rsplit_once(['/', '\\']).map(|(p, _)| p).unwrap_or("");
                 ui.label(RichText::new(parent).color(DIM).small());
             }
             ui.end_row();
@@ -120,7 +127,7 @@ impl App {
         self.start(ctx, &name, "Restoring", move |sink| {
             let config = Config::load().map_err(|e| e.to_string())?;
             let r = engine::restore(&config, &plan, &format!("{snapshot}:{path}"), &target, sink).map_err(|e| e.to_string())?;
-            Ok(renamed_note(&r) + &tf("Restored {} ({}) to {}.", &[path.rsplit('/').next().unwrap_or(&path), &human::bytes(r.bytes), &r.target.display().to_string()]))
+            Ok(renamed_note(&r) + &tf("Restored {} ({}) to {}.", &[path.rsplit(['/', '\\']).next().unwrap_or(&path), &human::bytes(r.bytes), &r.target.display().to_string()]))
         });
     }
 
@@ -238,14 +245,16 @@ impl App {
                         // Breadcrumb from the top of the backup down to here.
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            let top = l.root.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("Backup");
+                            let top = l.root.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or("Backup");
                             if ui.small_button(if top == "Backup" { tr(top) } else { top.to_string() }).clicked() {
                                 go = Some(None);
                             }
-                            let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches('/');
+                            let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches(['/', '\\']);
                             let mut so_far = l.root.clone();
-                            for part in below.split('/').filter(|p| !p.is_empty()) {
-                                so_far = format!("{}/{}", so_far.trim_end_matches('/'), part);
+                            // Windows writes them with the other slash. On a Mac that can be part of a name.
+                            let slash = if l.root.contains('\\') && !l.root.starts_with('/') { '\\' } else { '/' };
+                            for part in below.split(slash).filter(|p| !p.is_empty()) {
+                                so_far = format!("{}{slash}{}", so_far.trim_end_matches(slash), part);
                                 ui.label(RichText::new("/").color(DIM));
                                 if ui.small_button(part).clicked() {
                                     go = Some(Some(so_far.clone()));
@@ -306,4 +315,35 @@ pub(crate) fn permissions_note(ui: &mut egui::Ui) {
 /// What a restore says first when some names had to change.
 pub(crate) fn renamed_note(r: &engine::RestoreReport) -> String {
     if r.renamed == 0 { String::new() } else { tf("{} files or folders got a similar name, because theirs cannot be used here.", &[&r.renamed.to_string()]) + " " }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_files_name_sits_on_the_line_of_its_buttons() {
+        let ctx = egui::Context::default();
+        ctx.all_styles_mut(|s| s.spacing.button_padding = egui::vec2(14.0, 8.0));
+        let entry = Entry { name: "f1.bin".into(), path: "/f1.bin".into(), is_dir: false, size: 8_000_000, modified_unix: None };
+        let input = || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
+        let mut middle = std::collections::BTreeMap::new();
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(input(), |ui| {
+                file_rows(ui, std::slice::from_ref(&entry), false, false);
+            });
+            for shape in &out.shapes {
+                if let egui::Shape::Text(t) = &shape.shape {
+                    for what in ["f1.bin", "Versions", "8.0 MB"] {
+                        if t.galley.text().contains(what) {
+                            middle.insert(what, t.pos.y + t.galley.rect.center().y);
+                        }
+                    }
+                }
+            }
+            out.textures_delta.clear();
+        }
+        assert_eq!(middle.len(), 3, "{middle:?}");
+        assert!(middle.values().all(|y| (y - middle["Versions"]).abs() < 2.0), "not on one line: {middle:?}");
+    }
 }

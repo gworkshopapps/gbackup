@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
+use gbackup_core::logfile::without_sign_in;
 use gbackup_core::{config::Config, engine, secrets, space, Event, EventSink, Plan};
 use indicatif::{ProgressBar, ProgressStyle};
 
@@ -202,12 +203,15 @@ enum PlanCmd {
     Password { name: String },
     /// Show a backup's recovery password, so you can write it down.
     Recovery { name: String },
-    /// The folders a plan protects. With --add, protects more from the next backup on.
+    /// The folders a plan protects. --add protects more, --remove fewer, from the next backup on. Older points in time stay as they are.
     Folders {
         name: String,
         /// A folder to add. Repeatable.
         #[arg(long)]
         add: Vec<PathBuf>,
+        /// A folder to stop protecting, written as it is listed. Repeatable.
+        #[arg(long)]
+        remove: Vec<PathBuf>,
     },
     /// Set when a plan runs by itself: off, hourly, every:6h, daily@14:30.
     Schedule { name: String, when: String },
@@ -305,7 +309,11 @@ fn main() {
         }
         gbackup_core::report::crash(info, "cli");
     }));
-    let cli = Cli::parse();
+    // 2 is what a check answers when it finds damage: a typing mistake is not that.
+    let cli = Cli::try_parse().unwrap_or_else(|e| {
+        let _ = e.print();
+        std::process::exit(i32::from(e.use_stderr()));
+    });
     if let Err(e) = run(&cli) {
         if let Some(sending) = gbackup_core::report::problem("command line", &format!("{e:#}"), "cli") {
             let _ = sending.join();
@@ -467,7 +475,7 @@ fn run(cli: &Cli) -> Result<()> {
         Command::Plan(PlanCmd::Add(a)) => {
             let mut destination_options = BTreeMap::new();
             for o in &a.options {
-                let (k, v) = o.split_once('=').with_context(|| format!("--option needs key=value, got `{o}`"))?;
+                let (k, v) = o.split_once('=').context("--option needs key=value")?;
                 destination_options.insert(k.to_string(), v.to_string());
             }
             let sources = a
@@ -501,7 +509,7 @@ fn run(cli: &Cli) -> Result<()> {
                 },
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
-                skip_build_files: !a.keep_build_files,
+                skip_build_files: !a.keep_build_files && !a.no_filters,
                 retention: gbackup_core::config::Retention::parse(&a.keep)
                     .with_context(|| format!("unknown keep rule `{}` (use smart, all, recent, recent:30d:12w)", a.keep))?,
                 schedule: match &a.schedule {
@@ -511,6 +519,11 @@ fn run(cli: &Cli) -> Result<()> {
                 },
                 retries: 8,
             };
+            for rule in &plan.excludes {
+                if let Some(why) = gbackup_core::filters::refusal(rule, &plan.sources) {
+                    bail!("{why}");
+                }
+            }
             if let Some(local) = &plan.fast_restore {
                 let p = space::fast_restore_preview(&plan.sources, local)?;
                 if !p.fits {
@@ -543,6 +556,8 @@ fn run(cli: &Cli) -> Result<()> {
             }
             let mut plan = plan;
             plan.share = engine::share_of(&plan);
+            // Read again: the app may have saved something while a password was typed here.
+            config = Config::load()?;
             config.add_plan(plan.clone())?;
             // The password is kept before anything is made at the destination, so a
             // failure can never leave a backup nobody can open.
@@ -562,7 +577,7 @@ fn run(cli: &Cli) -> Result<()> {
             config.save()?;
             if cli.json {
                 out(serde_json::json!({
-                    "ok": true, "plan": plan,
+                    "ok": true, "plan": shown(&plan),
                     "password_generated": generated,
                     "password_in_keychain": stored.is_ok(),
                     "see_the_password": generated.then(|| format!("at a terminal: gbackup plan recovery {}", plan.name)),
@@ -583,19 +598,19 @@ fn run(cli: &Cli) -> Result<()> {
         }
         Command::Plan(PlanCmd::List) => {
             if cli.json {
-                out(serde_json::json!({ "ok": true, "plans": config.plans }));
+                out(serde_json::json!({ "ok": true, "plans": config.plans.iter().map(shown).collect::<Vec<_>>() }));
             } else if config.plans.is_empty() {
                 println!("No plans yet. Create one:\n  gbackup plan add documents --source ~/Documents --to /Volumes/Backup/documents");
             } else {
                 for p in &config.plans {
-                    println!("{}  ->  {}", p.name, p.destination);
+                    println!("{}  ->  {}", p.name, without_sign_in(&p.destination));
                 }
             }
         }
         Command::Plan(PlanCmd::Show { name }) => {
             let plan = config.plan(name)?;
             if cli.json {
-                out(serde_json::json!({ "ok": true, "plan": plan, "state": config.state(name) }));
+                out(serde_json::json!({ "ok": true, "plan": shown(plan), "state": config.state(name) }));
             } else {
                 print_plan(&config, plan);
             }
@@ -696,16 +711,25 @@ fn run(cli: &Cli) -> Result<()> {
             println!("Recovery password for \"{name}\":\n\n    {password}\n");
             println!("Write it down or save it in a password manager. It is the only way to open\nthis backup if this computer is lost.");
         }
-        Command::Plan(PlanCmd::Folders { name, add }) => {
+        Command::Plan(PlanCmd::Folders { name, add, remove }) => {
             let folders = add.iter().map(|s| std::fs::canonicalize(s).with_context(|| format!("folder not found: {}", s.display()))).collect::<Result<Vec<_>>>()?;
             let plan = config.plan_mut(name)?;
             let added: Vec<String> = folders.iter().filter(|f| plan.add_source(f)).map(|f| f.display().to_string()).collect();
+            for f in remove {
+                // Often it is gone from the disk, so it is taken as written too.
+                if !plan.remove_source(f) && !std::fs::canonicalize(f).is_ok_and(|real| plan.remove_source(&real)) {
+                    if plan.sources.len() == 1 {
+                        bail!("{} is not taken out: a backup needs at least one folder", f.display());
+                    }
+                    bail!("{} is not one of the folders of \"{name}\"", f.display());
+                }
+            }
             let all: Vec<String> = plan.sources.iter().map(|p| p.display().to_string()).collect();
-            if !added.is_empty() {
+            if !added.is_empty() || !remove.is_empty() {
                 config.save()?;
             }
             if cli.json {
-                out(serde_json::json!({ "ok": true, "folders": all, "added": added }));
+                out(serde_json::json!({ "ok": true, "folders": all, "added": added, "removed": remove }));
             } else {
                 for f in &all {
                     println!("{f}{}", if added.contains(f) { "   (added: in the backup from the next one on)" } else { "" });
@@ -727,13 +751,22 @@ fn run(cli: &Cli) -> Result<()> {
             }
         }
         Command::Plan(PlanCmd::Filter { name, on, off, skip, unskip }) => {
+            const BUILD: &str = "build-files"; // not in the library: a switch of its own
             for id in on.iter().chain(off.iter()) {
-                if gbackup_core::filters::get(id).is_none() {
+                if gbackup_core::filters::get(id).is_none() && id != BUILD {
                     bail!("no filter called `{id}` (see `gbackup filters`)");
                 }
             }
             let plan = config.plan_mut(name)?;
-            for id in on {
+            for rule in skip.iter().filter_map(|s| gbackup_core::filters::normalize(s)) {
+                if let Some(why) = gbackup_core::filters::refusal(&rule, &plan.sources) {
+                    bail!("{why}");
+                }
+            }
+            if on.iter().chain(off).any(|id| id == BUILD) {
+                plan.skip_build_files = on.iter().any(|id| id == BUILD);
+            }
+            for id in on.iter().filter(|id| *id != BUILD) {
                 if !plan.filters.contains(id) {
                     plan.filters.push(id.clone());
                 }
@@ -886,6 +919,13 @@ fn run(cli: &Cli) -> Result<()> {
                             }
                             results.push(serde_json::json!({ "plan": plan.name, "result": "backed_up", "report": r }));
                         }
+                        // Still being made by the app or an earlier run: that is no failure.
+                        Err(e @ gbackup_core::Error::Busy(_)) => {
+                            if !cli.json {
+                                println!("{e}");
+                            }
+                            results.push(serde_json::json!({ "plan": plan.name, "result": "running" }));
+                        }
                         Err(e) => {
                             ui.clear();
                             failed = true;
@@ -945,6 +985,10 @@ fn run(cli: &Cli) -> Result<()> {
                                 (Some(_), _) => println!("  Fast-restore copy is up to date."),
                                 (None, Some(p)) => println!("  Fast-restore copy NOT updated: {p}"),
                                 _ => {}
+                            }
+                            // The result, not progress: said with --quiet too.
+                            if cli.quiet && r.destination.unreadable > 0 {
+                                println!("  {} files or folders could not be read and are not in this backup.", r.destination.unreadable);
                             }
                         }
                         reports.push(r);
@@ -1041,11 +1085,12 @@ fn run(cli: &Cli) -> Result<()> {
             }
         }
         Command::Update { check } => {
-            let Some(release) = gbackup_core::update::newer_release() else {
+            let found = gbackup_core::update::look().map_err(|e| anyhow::anyhow!("could not look for a newer version, because the network connection to the release page failed: {e}"))?;
+            let Some(release) = found else {
                 if cli.json {
                     println!("{}", serde_json::json!({ "ok": true, "current": env!("CARGO_PKG_VERSION"), "newer": null }));
                 } else {
-                    println!("GBackup {} is the newest version (or the check could not reach the release page).", env!("CARGO_PKG_VERSION"));
+                    println!("GBackup {} is the newest version.", env!("CARGO_PKG_VERSION"));
                 }
                 return Ok(());
             };
@@ -1126,8 +1171,16 @@ fn run(cli: &Cli) -> Result<()> {
             }
             let password = match std::env::var(gbackup_core::secrets::PASSWORD_ENV) {
                 Ok(p) if !p.is_empty() => p,
-                _ => rpassword::prompt_password("Recovery password of that backup: ")?,
+                _ => {
+                    // A backup removed here left its password in the keychain, under its name (the folder's, as a rule).
+                    let kept = there[0].file_name().and_then(|n| n.to_str()).filter(|n| config.plan(n).is_err()).and_then(|n| secrets::keychain_password(n).ok());
+                    match kept.filter(|p| engine::opens(&config, &there[0], p)) {
+                        Some(p) => p,
+                        None => rpassword::prompt_password("Recovery password of that backup: ")?,
+                    }
+                }
             };
+            config = Config::load()?;
             let plans = engine::connect_existing(&mut config, folder, &password)?;
             if cli.json {
                 out(serde_json::json!({ "connected": plans.iter().map(|p| &p.name).collect::<Vec<_>>() }));
@@ -1255,7 +1308,8 @@ fn run(cli: &Cli) -> Result<()> {
                     .iter()
                     .map(|p| {
                         serde_json::json!({
-                            "plan": p,
+                            "plan": shown(p),
+                            "health": config.state(&p.name).health(chrono::Utc::now().timestamp()),
                             "state": config.state(&p.name),
                             "fast_restore_bytes": p.fast_restore.as_ref().map(|l| space::dir_size(l)),
                             "destination_space": engine::destination_space_quick(&config, p),
@@ -1299,6 +1353,8 @@ fn run(cli: &Cli) -> Result<()> {
             engine::fast_restore_place(&config, &current, &path)?;
             let password = secrets::get_password(plan)?;
             engine::init_fast_restore(&config, &path, &password)?;
+            // Read again: adding up the folders took a while, and the app may have saved something.
+            config = Config::load()?;
             config.plan_mut(plan)?.fast_restore = Some(path.clone());
             config.save()?;
             let mut state = config.state(plan);
@@ -1334,6 +1390,14 @@ fn run(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
+/// A backup as it may be printed: a storage address or option can hold a sign-in.
+pub(crate) fn shown(plan: &Plan) -> Plan {
+    let mut plan = plan.clone();
+    plan.destination = without_sign_in(&plan.destination);
+    plan.destination_options.values_mut().for_each(|v| *v = "(set)".into());
+    plan
+}
+
 fn absolute(p: PathBuf) -> Result<PathBuf> {
     Ok(std::path::absolute(&p).with_context(|| format!("bad path: {}", p.display()))?)
 }
@@ -1352,17 +1416,22 @@ fn print_preview(p: &space::FastRestorePreview) {
 
 fn print_plan(config: &Config, p: &Plan) {
     let s = config.state(&p.name);
-    let health = match (&s.last_error, s.last_success_unix) {
-        (Some(_), _) => "NEEDS ATTENTION",
-        (None, None) => "never backed up",
-        (None, Some(t)) if chrono::Utc::now().timestamp() - t > 3 * 86_400 => "getting old",
-        _ => "protected",
+    use gbackup_core::config::Health;
+    let health = match s.health(chrono::Utc::now().timestamp()) {
+        Health::Damaged => "THE BACKUP HAS A PROBLEM",
+        Health::NeedsAttention => "NEEDS ATTENTION",
+        Health::NeverBackedUp => "never backed up",
+        Health::GettingOld => "getting old",
+        Health::FarFewerFiles => "FAR FEWER FILES THAN BEFORE",
+        Health::Empty => "EMPTY: the folders held no files",
+        Health::SomeSkipped => "backed up, some items skipped",
+        Health::Protected => "protected",
     };
     println!("{}  [{health}]", p.name);
     for src in &p.sources {
         println!("  folder:        {}", src.display());
     }
-    println!("  destination:   {}", p.destination);
+    println!("  destination:   {}", without_sign_in(&p.destination));
     let shares = p.share_addresses();
     for (i, share) in shares.iter().enumerate() {
         // Shown without the user name.
@@ -1410,6 +1479,15 @@ fn print_plan(config: &Config, p: &Plan) {
             if s.fast_restore_behind { " (behind: missing the newest backup)" } else { "" }
         ),
         None => println!("  fast restore:  off (restores download from the destination)"),
+    }
+    if s.last_unreadable > 0 {
+        println!("  skipped:       {} files or folders could not be read (gbackup logs)", s.last_unreadable);
+    }
+    if let (Some(before), Some(now)) = (s.files_before, s.last_files) {
+        println!("  files:         {now} now, {before} before. Older points in time are all kept");
+    }
+    if s.check_problem.is_some() {
+        println!("  problem:       stored data is damaged or missing. Back up again, then: gbackup check {} --full", p.name);
     }
     if let Some(e) = &s.last_error {
         println!("  last error:    {e}");

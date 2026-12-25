@@ -14,30 +14,21 @@ pub(crate) fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &
     ui.label(RichText::new(tr("Your own")).strong());
     ui.label(RichText::new(tr("Leave out one folder or file by choosing it, or type a name or a file type like *.psd to leave out everywhere. Several at once: separate them with commas, or paste a list.")).color(DIM).small());
     ui.add_space(2.0);
-    let add = |excludes: &mut Vec<String>, text: &str| {
-        // One rule per line; commas and semicolons separate rules too.
-        for piece in text.split(['\n', '\r', ',', ';']) {
-            if let Some(p) = gbackup_core::filters::normalize(piece) {
-                if !excludes.contains(&p) {
-                    excludes.push(p);
-                }
-            }
-        }
-    };
     ui.horizontal_wrapped(|ui| {
         if ui.button(ic(icon::FOLDER, "Leave out a folder…")).clicked() {
             for dir in rfd::FileDialog::new().pick_folders().unwrap_or_default() {
-                add(excludes, &exact_path(&dir));
+                add_rule(excludes, gbackup_core::filters::exactly(&dir));
             }
         }
         if ui.button(ic(icon::FILE, "Leave out a file…")).clicked() {
             for file in rfd::FileDialog::new().pick_files().unwrap_or_default() {
-                add(excludes, &exact_path(&file));
+                add_rule(excludes, gbackup_core::filters::exactly(&file));
             }
         }
         if ui.button(ic(icon::CLIPBOARD_TEXT, "Paste rules")).on_hover_text(tr("Adds every line of the text you copied as a rule.")).clicked() {
             if let Ok(text) = arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                add(excludes, &text);
+                let refused = add_typed(excludes, &text);
+                new_exclude.push_str(&refused);
             }
         }
         if ui.add_enabled(!excludes.is_empty(), egui::Button::new(ic(icon::COPY, "Copy rules"))).on_hover_text(tr("Copies your rules, one per line, to paste into another backup or computer.")).clicked() {
@@ -48,10 +39,12 @@ pub(crate) fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &
         let field = ui.add(egui::TextEdit::singleline(new_exclude).desired_width(260.0).hint_text(tr("Old Stuff   or   *.psd")));
         let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         if ui.button(ic(icon::PLUS, "Add")).clicked() || enter {
-            add(excludes, new_exclude);
-            new_exclude.clear();
+            *new_exclude = add_typed(excludes, new_exclude);
         }
     });
+    if let Some(why) = typed_rules(new_exclude).iter().find_map(|r| gbackup_core::filters::refusal(r, &[])) {
+        ui.label(RichText::new(tr(why)).color(WARN).small());
+    }
     let mut remove = None;
     for (i, pattern) in excludes.iter().enumerate() {
         ui.horizontal(|ui| {
@@ -88,17 +81,33 @@ pub(crate) fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &
     );
 }
 
+/// Typed or pasted text as rules: one per line, or separated by commas and
+/// semicolons. A full path is taken whole, since its names may hold a comma.
+fn typed_rules(text: &str) -> Vec<String> {
+    let whole = |line: &str| line.starts_with('/') || line.chars().nth(1) == Some(':');
+    text.lines()
+        .map(str::trim)
+        .flat_map(|line| if whole(line) { vec![line] } else { line.split([',', ';']).collect() })
+        .filter_map(gbackup_core::filters::normalize)
+        .collect()
+}
+
+/// Add what was typed. Gives back what cannot be a rule, to stay in the box.
+pub(crate) fn add_typed(excludes: &mut Vec<String>, text: &str) -> String {
+    let (bad, good): (Vec<_>, Vec<_>) = typed_rules(text).into_iter().partition(|r| gbackup_core::filters::refusal(r, &[]).is_some());
+    good.into_iter().for_each(|r| add_rule(excludes, r));
+    bad.iter().map(|r| rule_text(r)).collect::<Vec<_>>().join(", ")
+}
+
+fn add_rule(excludes: &mut Vec<String>, rule: String) {
+    if !excludes.contains(&rule) {
+        excludes.push(rule);
+    }
+}
+
 /// A rule as the person wrote it: the stored pattern without its "anywhere" prefix.
 pub(crate) fn rule_text(pattern: &str) -> String {
     pattern.trim_start_matches("**/").to_string()
-}
-
-/// A chosen folder or file as a rule that matches only that one.
-pub(crate) fn exact_path(path: &std::path::Path) -> String {
-    let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let text = full.display().to_string();
-    // Windows spells canonical paths with a prefix the rules do not use.
-    text.strip_prefix(r"\\?\").unwrap_or(&text).to_string()
 }
 
 impl App {
@@ -121,18 +130,36 @@ impl App {
         });
         if let Some(save) = done {
             if save {
+                // A rule typed and not yet added is meant too.
+                *new_exclude = add_typed(excludes, new_exclude);
+                if !new_exclude.is_empty() {
+                    return;
+                }
                 if let Ok(mut fresh) = Config::load() {
                     if let Ok(p) = fresh.plan_mut(plan) {
                         p.skip_build_files = *skip_build;
                         p.filters = filters.clone();
                         p.excludes = excludes.clone();
                     }
-                    if fresh.save().is_ok() {
-                        self.config = fresh;
-                    }
+                    self.keep(fresh);
                 }
             }
             self.filter_edit = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_typed_becomes_the_rules_that_were_meant() {
+        let mut rules = Vec::new();
+        assert_eq!(add_typed(&mut rules, "*.psd, Old Stuff\n/Users/sam/Smith, John"), "");
+        assert_eq!(rules, ["**/*.psd", "**/Old Stuff", "/Users/sam/Smith, John"]);
+        // One that would empty the backup, or stop it, stays in the box.
+        assert_eq!(add_typed(&mut rules, "*, Old [draft, notes"), "*, Old [draft");
+        assert_eq!(rules.len(), 4);
     }
 }

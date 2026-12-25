@@ -48,7 +48,7 @@ impl App {
             let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
             ui.painter().circle_filled(rect.center(), 5.0, color);
             ui.label(RichText::new(tr(label)).color(color).strong());
-            ui.label(RichText::new(tr(format!("·  last backup {}", human::ago(state.last_success_unix)))).color(DIM));
+            ui.label(RichText::new(tf("·  last backup {}", &[&tr(human::ago(state.last_success_unix))])).color(DIM));
         });
         // One quiet line about the automatic schedule. No pop-ups, no nagging.
         match self.auto.get(&plan.name) {
@@ -66,6 +66,34 @@ impl App {
         }
         ui.add_space(10.0);
         self.access_notice(ui, ctx, &plan);
+
+        // The keychain has no password for it (a new or repaired computer): it can be typed here.
+        if state.last_error.as_deref().is_some_and(no_password) || info_error(&self.info, &plan.name).as_deref().is_some_and(no_password) {
+            card(ui, |ui| {
+                ui.label(RichText::new(tr("The recovery password is needed")).size(18.0).strong().color(WARN));
+                ui.label(tr("This computer's keychain does not have it any more. Type the one you wrote down when the backup was made."));
+                let slot = ui.id().with(("typed-password", &plan.name));
+                let mut typed: String = ui.data(|d| d.get_temp(slot)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(&mut typed).password(true).desired_width(320.0).hint_text(tr("Recovery password")));
+                    if primary(ui, "Save", !typed.trim().is_empty() && !busy).clicked() {
+                        let (p, password) = (plan.clone(), std::mem::take(&mut typed).trim().to_string());
+                        self.start(ctx, &plan.name, "Opening the backup", move |_sink| {
+                            let config = Config::load().map_err(|e| e.to_string())?;
+                            // Never one that does not open the backup.
+                            engine::open_with(&config, &p, &password).map_err(|e| e.to_string())?;
+                            secrets::set_password(&p.name, &password).map_err(|e| e.to_string())?;
+                            let mut state = config.state(&p.name);
+                            state.last_error = None;
+                            config.save_state(&p.name, &state).map_err(|e| e.to_string())?;
+                            Ok(tr("The recovery password is saved. Backups and restores work again."))
+                        });
+                    }
+                });
+                ui.data_mut(|d| d.insert_temp(slot, typed));
+            });
+            ui.add_space(6.0);
+        }
 
         let mut start_first = false;
         // Recovery password, shown once after setup.
@@ -134,7 +162,22 @@ impl App {
                 }
             });
             ui.add_space(6.0);
-        } else if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some()) {
+        } else if let (false, Some(before)) = (backing_up, state.files_before) {
+            // Never green: something may have emptied the folders.
+            card(ui, |ui| {
+                ui.label(RichText::new(ic(icon::WARNING, "Far fewer files than before")).size(18.0).strong().color(WARN));
+                ui.label(tf("The last backup holds {} files, the one before held {}. A folder may have been emptied, or its drive was not connected. Older points in time still have the files, and none are thinned out until this is settled.", &[&grouped(state.last_files.unwrap_or(0)), &grouped(before)]));
+                ui.add_space(4.0);
+                if ui.add_enabled(!busy, egui::Button::new(ic(icon::CHECK, "That is right, I removed them"))).clicked() {
+                    let mut state = state.clone();
+                    state.files_before = None;
+                    if let Err(e) = self.config.save_state(&plan.name, &state) {
+                        self.toast = Some((tf("Not saved: {}", &[&e.to_string()]), Instant::now()));
+                    }
+                }
+            });
+            ui.add_space(6.0);
+        } else if !backing_up && state.last_success_unix.is_some() && (color == GOOD || news.is_some() && state.health(chrono::Utc::now().timestamp()) == gbackup_core::config::Health::SomeSkipped) {
             told = true;
             if safe_card(ui, &state, news.as_deref()) {
                 self.open_skipped(&plan);
@@ -225,7 +268,8 @@ impl App {
                     cell(
                         &mut cols[2],
                         "Restore points",
-                        &snaps.len().to_string(),
+                        // Not read yet, or out of reach: that is not none.
+                        &if info.loading || info.snapshots.is_err() { "–".to_string() } else { grouped(snaps.len() as u64) },
                         &if fast > 0 { format!("{fast} with fast restore") } else { "to go back to".into() },
                         None,
                     );
@@ -258,17 +302,38 @@ impl App {
             // Long values wrap inside the card instead of running off its edge.
             let value_width = (ui.available_width() - 250.0).max(280.0);
             egui::Grid::new("details").num_columns(2).spacing([24.0, 9.0]).max_col_width(value_width).show(ui, |ui| {
-                let folders = plan.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
                 ui.label(RichText::new(tr(if plan.sources.len() == 1 { "Folder" } else { "Folders" })).color(DIM));
                 ui.vertical(|ui| {
-                    ui.label(folders);
+                    for folder in &plan.sources {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(folder.display().to_string());
+                            if plan.sources.len() == 1 {
+                                return;
+                            }
+                            // Asked again inside the little menu: a slip must not leave a folder unprotected.
+                            ui.add_enabled_ui(!busy, |ui| {
+                                ui.menu_button(RichText::new(tr("Remove")).small(), |ui| {
+                                    ui.set_max_width(300.0);
+                                    ui.label(RichText::new(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).color(DIM));
+                                    if ui.button(tr("Stop backing up this folder")).clicked() {
+                                        ui.close();
+                                        if let Ok(mut fresh) = Config::load() {
+                                            if fresh.plan_mut(&plan.name).is_ok_and(|p| p.remove_source(folder)) {
+                                                self.keep(fresh);
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                    }
                     // One more folder, from the next backup on. One that is already protected changes nothing.
                     let add = ui.add_enabled(!busy, egui::Button::new(ic(icon::FOLDER, "Add another folder…")).small());
                     if add.on_hover_text(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).clicked() {
                         if let (Some(folders), Ok(mut fresh)) = (rfd::FileDialog::new().pick_folders(), Config::load()) {
                             let added = fresh.plan_mut(&plan.name).map(|p| folders.iter().filter(|f| p.add_source(f)).count()).unwrap_or(0);
-                            if added > 0 && fresh.save().is_ok() {
-                                self.config = fresh;
+                            if added > 0 {
+                                self.keep(fresh);
                             }
                         }
                     }
@@ -328,8 +393,7 @@ impl App {
                             if let Ok(p) = fresh.plan_mut(&plan.name) {
                                 p.schedule = chosen;
                             }
-                            if fresh.save().is_ok() {
-                                self.config = fresh;
+                            if self.keep(fresh) {
                                 self.last_tick = None;
                             }
                         }
@@ -382,9 +446,7 @@ impl App {
                             if let Ok(p) = fresh.plan_mut(&plan.name) {
                                 p.retention = rule;
                             }
-                            if fresh.save().is_ok() {
-                                self.config = fresh;
-                            }
+                            self.keep(fresh);
                         }
                     }
                 });
@@ -533,6 +595,9 @@ impl App {
                 }
                 Err(e) if !e.is_empty() => {
                     ui.label(RichText::new(tr(e)).color(BAD));
+                    if ui.button(ic(icon::ARROWS_CLOCKWISE, "Look again")).clicked() {
+                        self.load_info(&plan.name, ctx);
+                    }
                 }
                 Ok(snaps) if snaps.is_empty() => {
                     ui.label(RichText::new(tr("None yet. Run the first backup.")).color(DIM));
@@ -541,7 +606,9 @@ impl App {
                     // One row per point in time: details on the left in two lines, the
                     // two buttons against the right edge, so a row never runs past the card.
                     {
-                        for s in snaps.iter().rev().take(50) {
+                        let more = ui.id().with(("older", &plan.name));
+                        let shown: usize = ui.data(|d| d.get_temp(more)).unwrap_or(50);
+                        for s in snaps.iter().rev().take(shown) {
                             ui.horizontal(|ui| {
                             ui.set_min_height(42.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -589,6 +656,9 @@ impl App {
                             });
                             });
                         }
+                        if snaps.len() > shown && ui.button(tf("Show older ones ({} more)", &[&grouped((snaps.len() - shown) as u64)])).clicked() {
+                            ui.data_mut(|d| d.insert_temp(more, shown + 200));
+                        }
                     }
                 }
                 Err(_) => {}
@@ -625,7 +695,7 @@ fn safe_card(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState, news: O
             ui.vertical(|ui| {
                 ui.label(RichText::new(tr(if news.is_some() { "Backup complete" } else { "Your files are safe" })).size(21.0).strong().color(GOOD));
                 if let (Some(files), Some(bytes)) = (state.last_files, state.last_bytes_processed) {
-                    ui.label(tf("{} files ({}) are backed up.", &[&grouped(files), &human::bytes(bytes)]));
+                    ui.label(if files == 1 { tf("1 file ({}) is backed up.", &[&human::bytes(bytes)]) } else { tf("{} files ({}) are backed up.", &[&grouped(files), &human::bytes(bytes)]) });
                 }
                 match news {
                     // Already in the person's language.
@@ -687,4 +757,12 @@ fn checking_ui(ui: &mut egui::Ui) -> bool {
         stop.inner
     })
     .inner
+}
+
+fn no_password(error: &str) -> bool {
+    error.contains("no password stored")
+}
+
+fn info_error(info: &Mutex<BTreeMap<String, Info>>, plan: &str) -> Option<String> {
+    info.lock().ok()?.get(plan)?.snapshots.as_ref().err().cloned()
 }

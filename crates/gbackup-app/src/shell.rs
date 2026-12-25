@@ -19,6 +19,8 @@ impl eframe::App for App {
                 self.check_for_update(ctx);
             }
         }
+        // Here and not in `ui`, which is not called while the window is closed to the menu bar.
+        self.finish_job(ctx);
         self.background(ctx);
         self.log_opening(ctx);
     }
@@ -61,70 +63,6 @@ impl eframe::App for App {
             }
         }
 
-        // A run just finished: refresh what is on screen.
-        let finished = self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_some())).unwrap_or(false);
-        if finished && !self.handled_finish {
-            self.handled_finish = true;
-            let failed = self.run.lock().ok().and_then(|r| {
-                r.as_ref().filter(|r| r.automatic).and_then(|r| match &r.outcome {
-                    Some(Err(e)) if e != STOPPED => Some((r.plan.clone(), e.clone())),
-                    _ => None,
-                })
-            });
-            if let Some((plan, error)) = failed {
-                // Said once per failure, not every time the same thing fails again.
-                if self.told.get(&plan) != Some(&error) && !error.contains("already being worked on") {
-                    let checked = error.starts_with("Problems found");
-                    self.notify(&tr(if checked { "The backup has a problem" } else { "Backup did not finish" }), &format!("\"{plan}\": {}", tr(&error)));
-                    self.told.insert(plan, error);
-                }
-            }
-            // A weekly check that went well says so in the page's own words.
-            if let Ok(mut r) = self.run.lock() {
-                if r.as_ref().is_some_and(|r| r.kind == CHECKING && matches!(&r.outcome, Some(o) if o.as_ref().err().is_none_or(|e| e == STOPPED))) {
-                    *r = None;
-                }
-            }
-            // One that cannot be read just now leaves what is known in place.
-            if let Ok(fresh) = Config::load() {
-                self.config = fresh;
-            }
-            if let (Some((plan, automatic)), false) = (self.after_check.take(), self.busy()) {
-                self.request_backup(&ctx, plan, automatic);
-            }
-            let ended = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| (r.plan.clone(), r.automatic, r.kind, r.outcome.clone())));
-            if let Some((name, automatic, kind, outcome)) = ended {
-                if matches!(outcome, Some(Ok(_))) {
-                    self.told.remove(&name);
-                }
-                if self.config.plan(&name).is_ok() {
-                    self.setting_up = None;
-                    // A job the person started shows its result; one that ran by
-                    // itself does not pull them away from what they are reading.
-                    if !automatic || self.selected.is_none() {
-                        self.selected = Some(name.clone());
-                    }
-                    self.load_info(&name, &ctx);
-                } else if kind == "Setting up" && matches!(outcome, Some(Ok(_))) {
-                    // Connected to an existing backup, which keeps its own name.
-                    self.setting_up = None;
-                    if let Some(newest) = self.config.plans.last().map(|p| p.name.clone()) {
-                        self.selected = Some(newest.clone());
-                        self.load_info(&newest, &ctx);
-                    }
-                } else if kind == "Setting up" {
-                    // Setting up failed: back to the walkthrough with every answer
-                    // still there and the reason on show.
-                    if let (Some(mut form), Some(Err(e))) = (self.setting_up.take(), outcome) {
-                        form.error = Some(e);
-                        self.form = Some(form);
-                        if let Ok(mut run) = self.run.lock() {
-                            *run = None;
-                        }
-                    }
-                }
-            }
-        }
         if self.busy() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -179,11 +117,18 @@ impl eframe::App for App {
         // Quit in the middle of a job: asked once, then done.
         if self.confirm_quit {
             let mut answer: Option<bool> = None;
+            // Only a backup carries on by itself the next time.
+            let kind = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| r.kind)).unwrap_or_default();
+            let (title, text) = match kind {
+                "Restoring" => ("A restore is running", "Quit anyway? The files in the folder you chose are then not complete, and the restore has to be started again."),
+                "Backing up" | "Setting up" => ("A backup is running", "Quit anyway? Nothing already sent is lost, and the backup carries on the next time GBackup opens."),
+                _ => ("GBackup is still working", "Quit anyway? What it is doing now is cut off and has to be started again."),
+            };
             dialog(&ctx, "quit-while-busy", |ui| {
                 ui.set_width(440.0);
-                ui.label(RichText::new(tr("A backup is running")).size(18.0).strong());
+                ui.label(RichText::new(tr(title)).size(18.0).strong());
                 ui.add_space(4.0);
-                ui.label(RichText::new(tr("Quit anyway? Nothing already sent is lost, and the backup carries on the next time GBackup opens.")).color(DIM));
+                ui.label(RichText::new(tr(text)).color(DIM));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
                     if primary(ui, "Quit GBackup", true).clicked() {
@@ -240,7 +185,7 @@ impl eframe::App for App {
             match answer {
                 Some(false) => self.renaming = None,
                 // The running job works under the old name, so the rename waits for it.
-                Some(true) if !matches!(self.job_state(&old), JobState::Idle { .. }) => {
+                Some(true) if self.running_plan().as_deref() == Some(old.as_str()) => {
                     self.renaming = Some((old, text, Some("This backup is running. It can be renamed as soon as it has finished or been stopped.".into())));
                 }
                 Some(true) => match Config::load().map_err(|e| e.to_string()).and_then(|mut fresh| engine::rename_plan(&mut fresh, &old, &text).map(|()| fresh).map_err(|e| e.to_string())) {
@@ -254,6 +199,11 @@ impl eframe::App for App {
                                 info.insert(text.clone(), i);
                             }
                         }
+                        // What was open or waiting under the old name.
+                        self.browser = None;
+                        self.filter_edit = None;
+                        self.revealed = None;
+                        self.after_check = None;
                         self.renaming = None;
                     }
                     Err(e) => self.renaming = Some((old, text, Some(e))),
@@ -318,14 +268,23 @@ impl eframe::App for App {
             // Only a folder on a drive or share can be deleted from here, and only
             // when it holds a backup and nothing else.
             let folder = plan.as_ref().map(|p| PathBuf::from(&p.destination)).filter(|p| p.is_absolute());
-            if self.remove_probe.as_ref().is_none_or(|(n, _, _)| n != &name) {
-                self.remove_probe = Some((
-                    name.clone(),
-                    folder.as_ref().is_some_and(|f| engine::holds_only_a_backup(f) && !engine::shared_with_another(&self.config, &name, f)),
-                    plan.as_ref().and_then(|p| p.fast_restore.clone()).filter(|f| engine::holds_only_a_backup(f) && !engine::shared_with_another(&self.config, &name, f)),
-                ));
+            // Looked up away from the window's thread: a drive or share that has gone can hold the answer for a minute.
+            if self.remove_probe.as_ref().is_none_or(|(n, _)| n != &name) {
+                let slot = Arc::new(Mutex::new(None));
+                self.remove_probe = Some((name.clone(), slot.clone()));
+                let (config, name, folder, fast, ctx) = (self.config.clone(), name.clone(), folder.clone(), plan.as_ref().and_then(|p| p.fast_restore.clone()), ctx.clone());
+                std::thread::spawn(move || {
+                    let ours = |f: &PathBuf| engine::holds_only_a_backup(f) && !engine::shared_with_another(&config, &name, f);
+                    let answer = (folder.as_ref().is_some_and(ours), fast.filter(ours));
+                    if let Ok(mut s) = slot.lock() {
+                        *s = Some(answer);
+                    }
+                    ctx.request_repaint();
+                });
             }
-            let (deletable, fast) = self.remove_probe.as_ref().map(|(_, d, f)| (*d, f.clone())).unwrap_or((false, None));
+            let probe = self.remove_probe.as_ref().and_then(|(_, s)| s.lock().ok().and_then(|s| s.clone()));
+            let looking = probe.is_none();
+            let (deletable, fast) = probe.unwrap_or((false, None));
             let points = self.info.lock().ok().and_then(|m| m.get(&name).and_then(|i| i.snapshots.as_ref().ok().map(|s| s.len())));
             let mut delete = self.remove_files && deletable;
             dialog(&ctx, "remove-backup", |ui| {
@@ -357,6 +316,12 @@ impl eframe::App for App {
                             } else {
                                 ui.label(RichText::new(tr("Left unticked, the backed-up files stay where they are and you can bring the backup back later with \"I already have a backup\".")).color(DIM).small());
                             }
+                        }
+                        (Some(f), false) if looking => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(f.display().to_string()).monospace());
+                            });
                         }
                         (Some(f), false) => {
                             ui.label(RichText::new(tr("The backed-up files stay where they are:")).color(DIM));
@@ -391,42 +356,35 @@ impl eframe::App for App {
                 self.pending_remove = None;
                 self.remove_files = false;
                 self.remove_probe = None;
-                if yes {
+                if let (true, true, Some(plan)) = (yes, delete, plan.clone()) {
+                    // A job like any other: seen while it runs, asked about before
+                    // quitting, and the backup stays on the list if it goes wrong.
+                    let targets: Vec<PathBuf> = fast.iter().chain(folder.iter()).cloned().collect();
+                    self.selected = Some(name.clone());
+                    self.start(&ctx, &name.clone(), DELETING, move |_sink| {
+                        let mut config = Config::load().map_err(|e| e.to_string())?;
+                        let _lock = engine::plan_lock(&config, &name).map_err(|e| e.to_string())?;
+                        let password = secrets::get_password(&name).ok();
+                        for t in &targets {
+                            // Checked again at the moment of deleting. The copy on this computer may be gone already.
+                            engine::delete_backup(&config, &plan, t, password.as_deref()).map_err(|e| e.to_string())?;
+                        }
+                        config.remove_plan(&name).and_then(|_| config.save()).map_err(|e| e.to_string())?;
+                        let _ = secrets::delete_password(&name);
+                        Ok(String::new())
+                    });
+                } else if yes {
                     // Nothing else may be working on it while it goes.
                     let lock = engine::plan_lock(&self.config, &name);
                     if let (Ok(_lock), Ok(mut fresh)) = (&lock, Config::load()) {
-                        if fresh.remove_plan(&name).is_ok() && fresh.save().is_ok() {
-                            if self.selected.as_deref() == Some(name.as_str()) {
-                                self.selected = fresh.plans.first().map(|p| p.name.clone());
-                                self.browser = None;
-                                self.filter_edit = None;
-                                self.revealed = None;
-                            }
-                            self.config = fresh;
-                            if delete {
-                                let targets: Vec<PathBuf> = folder.iter().chain(fast.iter()).cloned().collect();
-                                let (config, plan) = (self.config.clone(), plan.clone());
-                                std::thread::spawn(move || {
-                                    let Some(plan) = plan else { return };
-                                    let password = secrets::get_password(&name).ok();
-                                    let mut gone = true;
-                                    for t in targets {
-                                        // Checked again at the moment of deleting.
-                                        if let Err(e) = engine::delete_backup(&config, &plan, &t, password.as_deref()) {
-                                            gone = false;
-                                            gbackup_core::logfile::write(&format!("could not delete: {e}"));
-                                            let _ = notify_rust::Notification::new().appname("GBackup").summary(&name).body(&format!("{} {}", tr("The backed-up files stay where they are:"), t.display())).show();
-                                        }
-                                    }
-                                    // A backup that is still there still needs its password.
-                                    if gone {
-                                        let _ = secrets::delete_password(&name);
-                                    }
-                                });
-                            }
+                        if fresh.remove_plan(&name).is_ok() && self.keep(fresh) && self.selected.as_deref() == Some(name.as_str()) {
+                            self.selected = self.config.plans.first().map(|p| p.name.clone());
+                            self.browser = None;
+                            self.filter_edit = None;
+                            self.revealed = None;
                         }
                     } else {
-                        self.notify(&tr("GBackup"), &tr("This backup is working right now. Wait for it to finish first."));
+                        self.toast = Some(("This backup is working right now. Wait for it to finish first.".into(), Instant::now()));
                     }
                 }
             }
@@ -464,12 +422,87 @@ impl eframe::App for App {
                             ui.label(RichText::new(tr("Pick the folders you care about and where to keep the copy.")).color(DIM));
                             ui.add_space(12.0);
                             if primary(ui, "Set up a backup", true).clicked() {
-                                self.settings_open = false;
-                self.form = Some(new_plan_form(self.config.plans.is_empty()));
+                                self.run_cmd(&ctx, Cmd::NewBackup);
                             }
                         });
                     }
                 });
             });
+    }
+}
+
+impl App {
+    /// A job that has just ended: say what must be said, and refresh what is on screen.
+    fn finish_job(&mut self, ctx: &egui::Context) {
+        // A run just finished: refresh what is on screen.
+        let finished = self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_some())).unwrap_or(false);
+        if finished && !self.handled_finish {
+            self.handled_finish = true;
+            let failed = self.run.lock().ok().and_then(|r| {
+                r.as_ref().filter(|r| r.automatic).and_then(|r| match &r.outcome {
+                    Some(Err(e)) if e != STOPPED => Some((r.plan.clone(), e.clone())),
+                    _ => None,
+                })
+            });
+            if let Some((plan, error)) = failed {
+                // Said once per failure, not every time the same thing fails again.
+                if self.told.get(&plan) != Some(&error) && !error.contains("already being worked on") {
+                    let checked = error.starts_with("Problems found");
+                    self.notify(&tr(if checked { "The backup has a problem" } else { "Backup did not finish" }), &format!("\"{plan}\": {}", tr(&error)));
+                    self.told.insert(plan, error);
+                }
+            }
+            // A weekly check that went well says so in the page's own words.
+            if let Ok(mut r) = self.run.lock() {
+                if r.as_ref().is_some_and(|r| r.kind == CHECKING && matches!(&r.outcome, Some(o) if o.as_ref().err().is_none_or(|e| e == STOPPED))) {
+                    *r = None;
+                }
+            }
+            // One that cannot be read just now leaves what is known in place.
+            if let Ok(fresh) = Config::load() {
+                self.config = fresh;
+            }
+            if let (Some((plan, automatic)), false) = (self.after_check.take(), self.busy()) {
+                self.request_backup(ctx, plan, automatic);
+            }
+            let ended = self.run.lock().ok().and_then(|r| r.as_ref().map(|r| (r.plan.clone(), r.automatic, r.kind, r.outcome.clone())));
+            if let Some((name, automatic, kind, outcome)) = ended {
+                if matches!(outcome, Some(Ok(_))) {
+                    self.told.remove(&name);
+                }
+                if self.config.plan(&name).is_ok() {
+                    self.setting_up = None;
+                    // A job the person started shows its result; one that ran by
+                    // itself does not pull them away from what they are reading.
+                    if !automatic || self.selected.is_none() {
+                        self.selected = Some(name.clone());
+                    }
+                    self.load_info(&name, ctx);
+                } else if kind == DELETING {
+                    self.selected = self.config.plans.first().map(|p| p.name.clone());
+                    self.toast = Some(("The backup and its files were deleted.".into(), Instant::now()));
+                    if let Ok(mut run) = self.run.lock() {
+                        *run = None;
+                    }
+                } else if kind == "Setting up" && matches!(outcome, Some(Ok(_))) {
+                    // Connected to an existing backup, which keeps its own name.
+                    self.setting_up = None;
+                    if let Some(newest) = self.config.plans.last().map(|p| p.name.clone()) {
+                        self.selected = Some(newest.clone());
+                        self.load_info(&newest, ctx);
+                    }
+                } else if kind == "Setting up" {
+                    // Setting up failed: back to the walkthrough with every answer
+                    // still there and the reason on show.
+                    if let (Some(mut form), Some(Err(e))) = (self.setting_up.take(), outcome) {
+                        form.error = Some(e);
+                        self.form = Some(form);
+                        if let Ok(mut run) = self.run.lock() {
+                            *run = None;
+                        }
+                    }
+                }
+            }
+        }
     }
 }

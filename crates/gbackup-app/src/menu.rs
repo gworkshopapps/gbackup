@@ -211,10 +211,17 @@ impl App {
     /// Leave every side page and show the list of backups again.
     fn show_backups(&mut self) {
         self.settings_open = false;
-        self.form = None;
+        self.leave_form();
         self.connect = None;
         self.browser = None;
         self.filter_edit = None;
+    }
+
+    /// Put a walkthrough with something in it aside, for "New backup" to go on with.
+    pub(crate) fn leave_form(&mut self) {
+        if let Some(form) = self.form.take().filter(|f| !f.sources.is_empty()) {
+            self.draft = Some(form);
+        }
     }
 
     /// Quit. With a job running the person is asked once more, because the
@@ -239,7 +246,7 @@ impl App {
             Cmd::NewBackup => {
                 self.show_window(ctx);
                 self.show_backups();
-                self.form = Some(new_plan_form(self.config.plans.is_empty()));
+                self.form = Some(self.draft.take().unwrap_or_else(|| new_plan_form(self.config.plans.is_empty())));
             }
             Cmd::OpenExisting => {
                 self.show_window(ctx);
@@ -262,8 +269,8 @@ impl App {
                 }
             }
             Cmd::Settings => {
+                // Over whatever is open: closing it leads back there.
                 self.show_window(ctx);
-                self.show_backups();
                 self.settings_open = true;
                 self.at_login = gbackup_core::autostart::enabled();
             }
@@ -282,7 +289,11 @@ impl App {
             Cmd::Guides => ctx.open_url(egui::OpenUrl::new_tab("https://gbackupapp.com/docs/")),
             Cmd::ReportBug => self.report_bug(ctx),
             Cmd::Donate => ctx.open_url(egui::OpenUrl::new_tab(DONATE_URL)),
-            Cmd::CheckUpdates => self.check_for_update(ctx),
+            Cmd::CheckUpdates => {
+                // The answer is shown in Settings.
+                self.run_cmd(ctx, Cmd::Settings);
+                self.check_for_update(ctx);
+            }
         }
         ctx.request_repaint();
     }

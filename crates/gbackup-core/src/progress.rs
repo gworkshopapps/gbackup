@@ -26,11 +26,19 @@ pub enum Event {
 
 pub trait EventSink: Send + Sync + 'static {
     fn emit(&self, event: Event);
+    /// Whether Pause and Stop hold this work too. Not when it only looks
+    /// something up beside a job: a paused backup must not hold the file browser.
+    fn is_job(&self) -> bool {
+        true
+    }
 }
 
 pub struct NullSink;
 impl EventSink for NullSink {
     fn emit(&self, _event: Event) {}
+    fn is_job(&self) -> bool {
+        false
+    }
 }
 
 impl<F: Fn(Event) + Send + Sync + 'static> EventSink for F {
@@ -79,6 +87,9 @@ impl std::fmt::Debug for Bar {
 
 impl Bar {
     fn send(&self, force: bool) {
+        if !self.sink.is_job() {
+            return;
+        }
         crate::control::checkpoint();
         // Throttle to roughly 10 events a second so front ends are not flooded.
         let now = std::time::SystemTime::now()

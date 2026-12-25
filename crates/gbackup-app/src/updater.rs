@@ -36,10 +36,12 @@ impl App {
         if self.update_checking.swap(true, Ordering::Relaxed) {
             return;
         }
-        let (slot, flag, ctx) = (self.update.clone(), self.update_checking.clone(), ctx.clone());
+        let (slot, flag, failed, ctx) = (self.update.clone(), self.update_checking.clone(), self.update_failed.clone(), ctx.clone());
         let by_itself = self.config.settings.auto_update;
         std::thread::spawn(move || {
-            let found = gbackup_core::update::newer_release();
+            let looked = gbackup_core::update::look();
+            failed.store(looked.is_err(), Ordering::Relaxed);
+            let found = looked.ok().flatten();
             let mut start = false;
             if let (Some(release), Ok(mut s)) = (found, slot.lock()) {
                 // Something already under way, or done, for this version is left as it is.

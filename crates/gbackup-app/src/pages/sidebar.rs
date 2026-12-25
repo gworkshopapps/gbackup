@@ -59,6 +59,8 @@ impl App {
             let mut hit = resp.response.interact(egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             row_backdrop(ui, backdrop, hit.rect, selected, hit.hovered());
             ui.add_space(2.0);
+            // For who cannot see the row: its name and how the backup is doing.
+            hit.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{}, {}", plan.name, tr(health(&self.config, plan).0))));
             let at = hit.hover_pos();
             let on = |r: Option<egui::Rect>| r.zip(at).is_some_and(|(r, p)| r.contains(p));
             let job_hit = job_at.iter().find(|(_, r)| on(Some(*r))).map(|(act, _)| *act);
@@ -102,7 +104,7 @@ impl App {
             self.remove_files = false;
         }
         if let Some(name) = pick {
-            self.form = None;
+            self.leave_form();
             self.connect = None;
             self.browser = None;
             self.filter_edit = None;
@@ -158,7 +160,7 @@ impl App {
             self.update_button(ui, ctx);
             if let Some((text, at)) = &self.toast {
                 if at.elapsed().as_secs() < 8 {
-                    ui.label(RichText::new(tr(text)).size(12.0).color(GOOD));
+                    ui.label(RichText::new(tr(text)).size(12.0).color(TEXT));
                 }
             }
         });

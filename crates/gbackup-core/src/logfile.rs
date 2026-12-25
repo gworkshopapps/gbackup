@@ -33,6 +33,9 @@ pub fn write(line: &str) {
     let Some(path) = path() else { return };
     let Ok(_guard) = LOCK.lock() else { return };
     if let Some(parent) = path.parent() {
+        if let Some(home) = parent.parent() {
+            let _ = crate::config::private_dir(home);
+        }
         let _ = std::fs::create_dir_all(parent);
     }
     rotate(&path);

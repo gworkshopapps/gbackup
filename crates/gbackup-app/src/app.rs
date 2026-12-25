@@ -81,6 +81,8 @@ pub(crate) struct Connect {
     pub(crate) found: bool,
     pub(crate) password: String,
     pub(crate) error: Option<String>,
+    /// The backup is being opened, away from the window's thread; the answer comes here.
+    pub(crate) opening: Option<Arc<Mutex<Option<Result<(Config, Vec<Plan>), String>>>>>,
 }
 
 pub(crate) type ShareTrials = Arc<Mutex<std::collections::HashMap<(String, String), Option<gbackup_core::home_road::Trial>>>>;
@@ -113,11 +115,15 @@ pub(crate) struct App {
     /// The update button was pressed: GBackup opens again by itself once the new version is in place.
     pub(crate) update_wanted: bool,
     pub(crate) update_checking: Arc<std::sync::atomic::AtomicBool>,
+    /// The last look for a newer version could not be made.
+    pub(crate) update_failed: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) update_asked: bool,
     /// Ticked in that dialog: also delete the backed-up files.
     pub(crate) remove_files: bool,
     /// Looked up once when that dialog opens: (backup, folder can be deleted, fast-restore copy).
-    pub(crate) remove_probe: Option<(String, bool, Option<PathBuf>)>,
+    pub(crate) remove_probe: Option<(String, Arc<Mutex<Option<(bool, Option<PathBuf>)>>>)>,
+    /// A walkthrough left half-way for another page: "New backup" goes on with it.
+    pub(crate) draft: Option<NewPlan>,
     /// The last failure each backup told the person about, so the same one is said once.
     pub(crate) told: BTreeMap<String, String>,
     /// Whether GBackup starts at login, read when Settings opens (asking the system each frame is slow).
@@ -200,18 +206,22 @@ pub(crate) fn health(config: &Config, plan: &Plan) -> (&'static str, Color32) {
 }
 
 fn health_of(s: &gbackup_core::config::PlanState, now: i64, locked: impl Fn() -> bool) -> (&'static str, Color32) {
-    if s.check_problem.is_some() {
-        return ("The backup has a problem", BAD);
-    }
-    match (&s.last_error, s.last_success_unix) {
-        (Some(_), _) => ("Needs attention", BAD),
-        (None, None) => ("Not backed up yet", WARN),
-        (None, Some(t)) if now - t > 3 * 86_400 => ("Backup is getting old", WARN),
-        // Known system files are no cause for alarm, whatever their number. Anything else is, if only one.
-        (None, Some(_)) if s.own_files_skipped() || locked() => ("Backed up, some items skipped", WARN),
-        _ => ("Protected", GOOD),
+    use gbackup_core::config::Health;
+    match s.health(now) {
+        Health::Damaged => ("The backup has a problem", BAD),
+        Health::NeedsAttention => ("Needs attention", BAD),
+        Health::NeverBackedUp => ("Not backed up yet", WARN),
+        Health::GettingOld => ("Backup is getting old", WARN),
+        Health::FarFewerFiles => ("Far fewer files than before", WARN),
+        Health::Empty => ("The folders were empty", WARN),
+        Health::SomeSkipped => ("Backed up, some items skipped", WARN),
+        Health::Protected if locked() => ("Backed up, some items skipped", WARN),
+        Health::Protected => ("Protected", GOOD),
     }
 }
+
+/// The job that deletes a backup with its files.
+pub(crate) const DELETING: &str = "Deleting";
 
 /// The outcome of a job the person stopped.
 pub(crate) const STOPPED: &str = "Stopped. Nothing already sent is lost, and the next backup picks up from here.";
@@ -251,9 +261,11 @@ impl App {
             update_told: None,
             update_wanted: false,
             update_checking: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            update_failed: Default::default(),
             update_asked: false,
             remove_files: false,
             remove_probe: None,
+            draft: None,
             told: BTreeMap::new(),
             at_login: gbackup_core::autostart::enabled(),
             toast: None,
@@ -314,7 +326,7 @@ impl App {
             if let Some(folder) = args.iter().position(|a| a == "--connect").and_then(|i| args.get(i + 1)) {
                 let folder = PathBuf::from(folder);
                 let error = pages::setup::not_found_in(&folder);
-                app.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error });
+                app.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error, opening: None });
             }
         }
         if std::env::args().any(|a| a == "--settings") {
@@ -381,7 +393,9 @@ impl App {
             });
             // On show at once: adding up the sizes below can take minutes on a share.
             if let Ok(mut map) = info.lock() {
-                map.entry(plan.name.clone()).or_default().snapshots = result.clone();
+                let info = map.entry(plan.name.clone()).or_default();
+                info.snapshots = result.clone();
+                info.loading = false;
             }
             ctx.request_repaint();
             let fast_bytes = plan.fast_restore.as_ref().map(|p| space::dir_size(p));
@@ -448,12 +462,26 @@ impl App {
         });
     }
 
-    /// Ask, off the interface thread, whether a newer version is out.
+    /// Save changed settings and show them. When they cannot be saved (a full
+    /// disk), nothing changes on screen either, and that is said.
+    pub(crate) fn keep(&mut self, fresh: Config) -> bool {
+        match fresh.save() {
+            Ok(()) => {
+                self.config = fresh;
+                true
+            }
+            Err(e) => {
+                self.toast = Some((tf("Not saved: {}", &[&e.to_string()]), Instant::now()));
+                false
+            }
+        }
+    }
+
     /// Change a backup's network addresses and save.
     pub(crate) fn change_share(&mut self, name: &str, change: impl FnOnce(&mut Plan) -> bool) {
         if let Ok(mut fresh) = Config::load() {
-            if fresh.plan_mut(name).map(change).unwrap_or(false) && fresh.save().is_ok() {
-                self.config = fresh;
+            if fresh.plan_mut(name).map(change).unwrap_or(false) {
+                self.keep(fresh);
             }
         }
     }
@@ -479,6 +507,7 @@ impl App {
             return;
         }
         let (title, body) = (title.to_string(), body.to_string());
+        gbackup_core::logfile::write(&format!("told the person: {title}"));
         // Never on the window's own thread: on a Mac, showing one there runs the
         // window's events inside the event being handled, and the app is ended.
         std::thread::spawn(move || notify_rust::Notification::new().appname("GBackup").summary(&title).body(&body).show().map(|_| ()));

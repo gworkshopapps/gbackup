@@ -37,6 +37,8 @@ check 'a fast copy is not put where a backup is kept' '! $G -q fast-restore enab
 check 'a destination is kept by its full path' '[ -f $T/relrepo/config ] && $G plan show rel | grep -q "destination: *.*/relrepo"'
 $G -q backup rel >/dev/null; rm "$(find $T/relrepo/data -type f -size +1k | xargs ls -S | head -1)"
 check 'a missing piece is found' '! $G -q check rel >/dev/null 2>&1'
+health() { $G -q --json status | j "[p['health'] for p in d['plans'] if p['plan']['name'] == '$1'][0]"; }
+check 'status says so, not "protected"' '[ "$(health rel)" = damaged ] && $G status | grep -q "^rel.*PROBLEM"'
 $G -q backup rel >/dev/null
 check 'and sent again by the next backup' '$G -q check rel --full >/dev/null && $G -q restore rel --to $T/relout >/dev/null && diff -r -x node_modules $T/src $T/relout >/dev/null'
 $G -q plan remove rel >/dev/null
@@ -116,7 +118,7 @@ for d in $(seq 40 -1 1); do GBACKUP_TEST_SNAPSHOT_TIME="$(python3 -c "import dat
 $G -q backup hist >/dev/null
 BEFORE=$($G -q --json snapshots hist | j 'len(d["snapshots"])')
 # An assistant may not shorten history or leave out everything: those delete or empty backups.
-print -r -- "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","keep":"recent:10d:2w"}}}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","skip":["*"]}}}' 'this is not json' '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"status","arguments":{}}}' | $G mcp 2>/dev/null)" > $T/mcp2.out
+print -r -- "$(printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}' '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","keep":"recent:10d:2w"}}}' '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","skip":["*"]}}}' 'this is not json' '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"status","arguments":{}}}' '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","keep":"recent:3650d:520w"}}}' '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"hist","skip":["{*}"]}}}' | $G mcp 2>/dev/null)" > $T/mcp2.out
 mcp2_err() { python3 -c "
 import sys, json
 for line in open(sys.argv[1]):
@@ -126,7 +128,8 @@ for line in open(sys.argv[1]):
             r = m['result']; sys.exit(0 if r['isError'] and sys.argv[3] in r['content'][0]['text'] else 1)
 sys.exit(1)" $T/mcp2.out "$1" "$2"; }
 check 'assistant cannot shorten history' 'mcp2_err 2 "would remove" && [ "$($G -q --json snapshots hist | j "len(d[\"snapshots\"])")" = $BEFORE ] && $G plan show hist | grep -qi "keep everything\|nothing is ever removed\|all"'
-check 'assistant cannot leave out everything' 'mcp2_err 3 "leave out everything"'
+check 'nor set a rule that would shorten it later' 'mcp2_err 5 "in time"'
+check 'assistant cannot leave out everything' 'mcp2_err 3 "leave out everything" && mcp2_err 6 "leave out everything"'
 check 'a malformed message does not end the assistant session' 'grep -q "\"id\":4" $T/mcp2.out && grep -q "32700" $T/mcp2.out'
 $G -q plan keep hist recent:10d:2w >/dev/null
 KEPT=$($G -q --json cleanup hist --preview | j 'd["cleanup"]["kept"]')
@@ -251,7 +254,43 @@ $G -q plan folders more --add $T/extra >/dev/null; $G -q backup more >/dev/null
 $G -q restore more --to $T/two >/dev/null; check 'a folder added later is in the next backup, beside the first' '[ "$(cat $T/two$EXTRA/m.txt)" = more ] && [ -f $T/two$SRC/sub/note.txt ]'
 check 'adding it again, or a folder inside it, changes nothing' '[ "$($G -q --json plan folders more --add $T/extra --add $T/extra/in | j "len(d[\"added\"])")" = 0 ] && [ "$($G -q --json plan folders more | j "len(d[\"folders\"])")" = 2 ]'
 $G -q restore more "$($G -q --json snapshots more | j 'd["snapshots"][0]["id"]')" --to $T/one >/dev/null; check 'a point in time from before restores as it was' '[ -f $T/one/sub/note.txt ] && [ ! -e $T/one$EXTRA ]'
+mv $T/extra $T/extra-gone
+check 'a folder that is gone stops the backup and says what to do' '$G -q backup more 2>&1 | grep -q "take it out of this backup"'
+$G -q plan folders more --remove $EXTRA >/dev/null; check 'taken out, the backup goes on' '$G -q backup more >/dev/null'
+check 'the last folder cannot be taken out' '! $G -q plan folders more --remove $SRC >/dev/null 2>&1'
 $G -q plan remove more >/dev/null
+
+# A file that can never be read does not stop old points in time from being thinned out.
+mkdir -p $T/held; echo a > $T/held/a; echo b > $T/held/b; chmod 000 $T/held/b
+$G -q plan add held -s $T/held --to $T/heldrepo >/dev/null; $G -q plan keep held smart >/dev/null
+for h in 01 02 03 04 05 06 07 08; do GBACKUP_TEST_SNAPSHOT_TIME="2026-03-05T$h:00:00[UTC]" $G -q backup held >/dev/null; done
+check 'history is thinned although one file is always skipped' '[ "$($G -q --json snapshots held | j "len(d[\"snapshots\"])")" -le 4 ]'
+chmod 600 $T/held/b; $G -q plan remove held >/dev/null
+
+# An emptied folder: the backup is kept, never called protected, and nothing older is thinned out.
+mkdir -p $T/many; for i in $(seq 30); do echo $i > $T/many/$i.txt; done
+$G -q plan add many -s $T/many --to $T/manyrepo --fast-restore $T/manyfast >/dev/null; $G -q backup many >/dev/null
+rm $T/many/*; $G -q backup many >/dev/null; check 'a backup of an emptied folder is not called protected' '[ "$(health many)" = far_fewer_files ]'
+$G -q backup many >/dev/null; check 'nor the one after it' '[ "$(health many)" = far_fewer_files ]'
+for i in $(seq 30); do echo $i > $T/many/$i.txt; done; $G -q backup many >/dev/null; check 'with the files back all is well again' '[ "$(health many)" = protected ]'
+# The destination is gone for good: the copy on this computer still lists and restores.
+mv $T/manyrepo $T/manyrepo-gone
+check 'with the destination gone the local copy lists its points in time' '[ "$($G -q --json snapshots many | j "len(d[\"snapshots\"])")" -ge 3 ]'
+$G -q restore many "$($G -q --json snapshots many | j 'd["snapshots"][0]["id"]')" --to $T/manyout >/dev/null 2>&1; check 'and restores from them' '[ $? = 0 ] && [ "$(ls $T/manyout | wc -l | tr -d " ")" = 30 ]'
+$G -q plan remove many >/dev/null
+
+# Rules for what is left out: one that cannot be read, or fits everything, is refused.
+check 'a rule that cannot be read is refused' '! $G -q plan filter papers --skip "Old [draft" >/dev/null 2>&1 && $G -q backup papers >/dev/null'
+check 'a rule that leaves out everything is refused' '! $G -q plan filter papers --skip "{*}" >/dev/null 2>&1'
+check 'without filters nothing is left out' '$G -q plan add all -s $T/src --to $T/allrepo --no-filters >/dev/null; $G -q backup all >/dev/null; $G -q restore all --to $T/allout >/dev/null; [ -f $T/allout/node_modules/x.js ]'
+$G -q plan remove all >/dev/null
+check 'Papers beside papers is refused' '! $G -q plan add Papers -s $T/src --to $T/caserepo >/dev/null 2>&1 && [ ! -e $T/caserepo ]'
+check 'a fast copy that is refused leaves nothing at the destination' '! $G -q plan add half -s $T/src --to $T/halfrepo --fast-restore $T/src >/dev/null 2>&1 && [ ! -e $T/halfrepo ]'
+check 'a typing mistake is not the answer for damage' '$G backup --nonsense >/dev/null 2>&1; [ $? = 1 ]'
+check 'an update check that fails says so' '! GBACKUP_UPDATE_URL=http://127.0.0.1:9/x $G update --check >/dev/null 2>&1'
+$G -q --json plan add rest -s $T/src --to "rest:http://sam:sEcret9@127.0.0.1:9/" >/dev/null 2>&1; printf '%s\n' '[[plan]]' 'name = "signin"' "sources = [\"$T/src\"]" 'destination = "rest:http://sam:sEcret9@127.0.0.1:9/"' '[plan.destination_options]' 'secret_access_key = "sEcret9"' > $T/signin.toml
+mkdir -p $T/home9; cp $T/signin.toml $T/home9/config.toml
+check 'storage sign-ins are not printed' '! { GBACKUP_HOME=$T/home9 $G plan list; GBACKUP_HOME=$T/home9 $G -q --json plan list; GBACKUP_HOME=$T/home9 $G plan show signin; GBACKUP_HOME=$T/home9 $G -q --json plan show signin; } 2>&1 | grep -q sEcret9'
 
 # What is stored goes out of reach in the middle of a restore (a drive unplugged, a laptop that left the network) and comes back.
 $G -q plan add away -s $T/src --to $T/awayrepo >/dev/null; $G -q backup away >/dev/null

@@ -187,12 +187,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 .iter()
                 .map(|p| {
                     let state = config.state(&p.name);
-                    let health = match (&state.last_error, state.last_success_unix) {
-                        (Some(_), _) => "needs_attention",
-                        (None, None) => "never_backed_up",
-                        (None, Some(t)) if now - t > 3 * 86_400 => "getting_old",
-                        _ => "protected",
-                    };
+                    let health = state.health(now);
                     let automatic = match auto_status(&config, p, now) {
                         Auto::NotScheduled => json!({ "state": "off" }),
                         Auto::Waiting { next_unix } => json!({ "state": "scheduled", "next_unix": next_unix }),
@@ -203,7 +198,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                         "plan": p.name,
                         "health": health,
                         "sources": p.sources,
-                        "destination": p.destination,
+                        "destination": crate::shown(p).destination,
                         "destination_connected": engine::destination_available(p),
                         "destination_space": engine::destination_space_quick(&config, p),
                         "schedule": p.schedule.describe(),
@@ -227,6 +222,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 results.push(match auto_status(&config, &plan, now) {
                     Auto::Due => match engine::run_backup(&config, &plan, sink()) {
                         Ok(r) => json!({ "plan": plan.name, "result": "backed_up", "report": r }),
+                        Err(gbackup_core::Error::Busy(_)) => json!({ "plan": plan.name, "result": "running" }),
                         Err(err) => json!({ "plan": plan.name, "result": "failed", "error": err.to_string() }),
                     },
                     Auto::Held { hold, .. } => json!({ "plan": plan.name, "result": "held", "reason": hold.describe() }),
@@ -256,8 +252,18 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                     ));
                 }
             }
-            // Not into a folder that is being backed up, nor into a backup itself.
-            let inside = |outer: &std::path::Path| target.starts_with(outer);
+            // Not into a folder that is being backed up, nor into a backup itself,
+            // whichever way the path is written (`..`, links, another letter case).
+            let real = {
+                let there = target.ancestors().find(|p| p.exists()).unwrap_or(&target);
+                let rest = target.strip_prefix(there).unwrap_or(std::path::Path::new(""));
+                if rest.components().any(|c| c == std::path::Component::ParentDir) {
+                    return Err("target must be a plain path, without `..`".into());
+                }
+                let there = there.canonicalize().unwrap_or_else(|_| there.to_path_buf());
+                if rest.as_os_str().is_empty() { there } else { there.join(rest) }
+            };
+            let inside = |outer: &std::path::Path| target.starts_with(outer) || real.starts_with(outer.canonicalize().unwrap_or_else(|_| outer.to_path_buf()));
             if config.plans.iter().any(|p| p.sources.iter().any(|s| inside(s)) || inside(std::path::Path::new(&p.destination)) || p.fast_restore.as_deref().is_some_and(inside)) {
                 return Err("Choose a folder outside the folders being backed up and outside the backup itself.".into());
             }
@@ -347,6 +353,9 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 schedule,
                 retries: 8,
             };
+            if let Some(why) = plan.excludes.iter().find_map(|r| gbackup_core::filters::refusal(r, &plan.sources)) {
+                return Err(format!("{why}. Nothing was created."));
+            }
             if engine::destination_holds_backup(&plan) {
                 return Err("that folder already holds a backup. Connecting to it needs its recovery password, which only the person should type: ask them to use New backup in the GBackup app and choose that folder.".into());
             }
@@ -364,7 +373,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
             config.save().map_err(e)?;
             gbackup_core::logfile::write(&format!("[{}] backup created through an assistant, kept at {}", plan.name, plan.destination));
             Ok(json!({
-                "created": plan,
+                "created": crate::shown(&plan),
                 "recovery_password": "saved in this computer's keychain; not shown to assistants",
                 "tell_the_person": format!("Open GBackup, select \"{name}\" and press \"Show recovery password\". Write it down or save it in a password manager: it is the only way to open this backup if this computer is lost."),
                 "next": "Call `backup` to make the first backup.",
@@ -391,27 +400,16 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 Some(s) => Some(Retention::parse(s).ok_or_else(|| format!("unknown history rule `{s}`"))?),
                 None => None,
             };
-            // An assistant may never cause backed-up history to be removed. A
-            // history rule that would remove even one existing point in time is
-            // the person's own decision, made in the app or at a terminal.
-            if let Some(rule) = &retention {
-                let mut trial = config.plan(&name).map_err(e)?.clone();
-                trial.retention = rule.clone();
-                let preview = engine::clean_up(&config, &trial, true, sink())
-                    .map_err(|err| format!("the history rule was not changed, because GBackup could not check what it would remove ({err})"))?;
-                if preview.removed > 0 {
-                    return Err(format!(
-                        "That history rule would remove {} of {} points in time, so it was not applied. Shortening history is for the person to do themselves: in GBackup under \"History kept\", or with `gbackup plan keep`. Nothing was changed.",
-                        preview.removed, preview.total
-                    ));
-                }
+            // An assistant may never cause backed-up history to be removed, now or
+            // months from now. A rule that keeps less than the one in place is the
+            // person's own decision, made in the app or at a terminal.
+            let current = config.plan(&name).map_err(e)?;
+            if retention.as_ref().is_some_and(|rule| !rule.keeps_as_much_as(&current.retention)) {
+                return Err("That history rule keeps less than the one in place, so in time it would remove points in time. It was not applied. Shortening history is for the person to do themselves: in GBackup under \"History kept\", or with `gbackup plan keep`. Nothing was changed.".into());
             }
             // Nor may a rule leave out everything, which would empty every new backup.
-            for x in strings("skip") {
-                let bare: String = x.chars().filter(|c| !matches!(c, '*' | '/' | '\\' | '.' | '?' | ' ')).collect();
-                if bare.is_empty() {
-                    return Err(format!("`{x}` would leave out everything, so it was not added. Name a folder, a file or a file type."));
-                }
+            if let Some(why) = strings("skip").iter().filter_map(|x| gbackup_core::filters::normalize(x)).find_map(|r| gbackup_core::filters::refusal(&r, &current.sources)) {
+                return Err(format!("{why}. Nothing was changed."));
             }
             let plan = config.plan_mut(&name).map_err(e)?;
             if let Some(s) = schedule {

@@ -27,26 +27,32 @@ pub fn rename_plan(config: &mut Config, old: &str, new: &str) -> Result<()> {
     if old == new {
         return Ok(());
     }
+    // Before the keychain is touched: the name of another backup would have that one's password written over.
+    config.name_is_free(new, Some(old))?;
     let _lock = plan_lock(config, old)?;
     // Copy the password first: a rename must never leave a backup without one.
     let moved = match secrets::keychain_password(old) {
         Ok(p) => {
             secrets::set_password(new, &p)?;
-            true
+            Some(p)
         }
         // None kept there (it comes from the environment): nothing to move.
-        Err(Error::NoPassword(_)) => false,
+        Err(Error::NoPassword(_)) => None,
         // A keychain that is locked or says no: renaming now would leave the password behind.
         Err(e) => return Err(e),
     };
     if let Err(e) = config.rename_plan(old, new).and_then(|()| config.save()) {
-        if moved {
+        if moved.is_some() {
             let _ = secrets::delete_password(new);
         }
         return Err(e);
     }
-    if moved {
+    if let Some(p) = moved {
         let _ = secrets::delete_password(old);
+        // Where the keychain takes `docs` and `Docs` for one name, that was the new one.
+        if secrets::keychain_password(new).is_err() {
+            secrets::set_password(new, &p)?;
+        }
     }
     let _ = std::fs::remove_file(config.dir().join("state").join(format!("{old}.lock")));
     Ok(())
@@ -71,9 +77,33 @@ fn now_unix() -> i64 {
 
 fn engine_err(e: Box<RusticError>) -> Error {
     if e.is_incorrect_password() {
-        Error::Invalid("wrong password for this backup".into())
+        return Error::Invalid("wrong password for this backup".into());
+    }
+    let long = e.display_log();
+    match plain_words(&long) {
+        Some(plain) => {
+            // The engine's own long words are for the log.
+            crate::logfile::write(&format!("engine: {long}"));
+            Error::Invalid(plain)
+        }
+        None => Error::Engine(long),
+    }
+}
+
+/// What a person can do something about, in words that say what that is.
+fn plain_words(engine: &str) -> Option<String> {
+    let text = engine.to_lowercase();
+    let has = |k: &[&str]| k.iter().any(|k| text.contains(k));
+    // The path the engine names between backticks, when it names one.
+    let place = engine.split('`').nth(1).filter(|p| Path::new(p).is_absolute()).map(|p| format!(" ({p})")).unwrap_or_default();
+    if has(&["no space left", "(os error 112)", "storagefull", "disk quota exceeded"]) {
+        Some(format!("no space left on the drive that is written to{place}. Make room on it, then try again"))
+    } else if has(&["read-only file system"]) {
+        Some(format!("that drive can only be read, not written to{place}: read-only file system"))
+    } else if has(&["no snapshots found"]) {
+        Some("this backup has no points in time yet; run a backup first".into())
     } else {
-        Error::Engine(e.display_log())
+        None
     }
 }
 
@@ -224,6 +254,9 @@ fn computer(hostname: &str) -> String {
 /// A fast-restore copy has a folder of its own: never the one a backup is
 /// kept in, where switching the copy off would delete that backup.
 pub fn fast_restore_place(config: &Config, plan: &Plan, folder: &Path) -> Result<()> {
+    if config.plans.iter().filter(|p| p.name != plan.name).filter_map(|p| p.fast_restore.as_deref()).any(|other| other == folder) {
+        return Err(Error::Invalid(format!("{} already holds the fast-restore copy of another backup. Choose another folder", folder.display())));
+    }
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     if config.plans.iter().chain([plan]).filter_map(|p| local_parent(&p.destination)).any(|d| real(d) == real(folder)) {
         return Err(Error::Invalid(format!("{} already holds a backup. Choose another folder for the fast-restore copy", folder.display())));
@@ -363,17 +396,16 @@ fn location(plan: &Plan, road: &Option<crate::home_road::HomeRoad>) -> Result<St
 }
 
 pub fn init_plan(config: &Config, plan: &Plan, password: &str) -> Result<()> {
+    // The local copy comes first: refused after the destination was made, it
+    // left a backup there whose password nobody had been shown.
     if let Some(local) = &plan.fast_restore {
         fast_restore_place(config, plan, local)?;
+        init_fast_restore(config, local, password)?;
     }
     if let Some(parent) = local_parent(&plan.destination) {
         std::fs::create_dir_all(parent)?;
     }
-    init_one(config.dir(), &plan.destination, &plan.destination_options, password)?;
-    if let Some(local) = &plan.fast_restore {
-        init_fast_restore(config, local, password)?;
-    }
-    Ok(())
+    init_one(config.dir(), &plan.destination, &plan.destination_options, password)
 }
 
 pub fn init_fast_restore(config: &Config, local: &Path, password: &str) -> Result<()> {
@@ -546,8 +578,10 @@ fn backup_attempt(
         .chain(std::iter::once(config_dir.to_path_buf()))
         .collect();
     for folder in own {
-        let folder = folder.canonicalize().unwrap_or(folder);
-        if plan.sources.iter().any(|s| folder.starts_with(s.canonicalize().unwrap_or_else(|_| s.clone()))) {
+        // As the engine writes it: Windows' own long form (`\\?\C:\`) would match nothing.
+        let real = |p: &Path| crate::autostart::plain(p.canonicalize().unwrap_or_else(|_| p.to_path_buf()));
+        let folder = real(&folder);
+        if plan.sources.iter().any(|s| folder.starts_with(real(s))) {
             if let Some(text) = folder.to_str() {
                 globs.push(format!("!{}", crate::filters::literal(&text.replace('\\', "/"))));
             }
@@ -745,7 +779,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
 
     for source in &plan.sources {
         if !source.exists() {
-            let msg = format!("folder not found: {}", source.display());
+            let msg = format!("folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders", source.display());
             state.last_error = Some(msg.clone());
             state.in_progress = false;
             save_run(config, &plan.name, &mut state)?;
@@ -895,11 +929,15 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         return Err(Error::Invalid(msg));
     }
     // A backup that suddenly holds far fewer files than the last one (an
-    // unmounted disk, an emptied folder) or that had to skip files is kept, but
-    // it must not push good older points in time out: no thinning this run.
-    let previous_files = state.last_files.unwrap_or(0);
-    let shrank = previous_files >= 20 && destination.files * 2 < previous_files;
-    let suspicious = shrank || destination.unreadable > 0;
+    // unmounted disk, an emptied folder) or that had to skip more files is kept,
+    // but it must not push good older points in time out: no thinning this run.
+    let previous_files = state.files_before.or(state.last_files).unwrap_or(0);
+    let shrank = previous_files >= 20 && destination.files * 2 < previous_files || previous_files > 0 && destination.files == 0;
+    state.files_before = shrank.then_some(previous_files);
+    // Files that are skipped every time (one another program always holds) say
+    // nothing new: holding back for them would let the backup grow for ever.
+    let own = skipped.own(destination.unreadable);
+    let suspicious = shrank || own > state.last_unreadable_own.unwrap_or(0);
     if shrank {
         sink.emit(Event::Warning {
             message: format!(
@@ -912,7 +950,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         sink.emit(Event::Warning { message: format!("{} files or folders could not be read and are not in this backup", destination.unreadable) });
     }
     state.last_unreadable = destination.unreadable;
-    state.last_unreadable_own = Some(skipped.own(destination.unreadable));
+    state.last_unreadable_own = Some(own);
     skipped.save(config, &plan.name);
     state.last_success_unix = Some(now_unix());
     state.last_error = None;
@@ -996,14 +1034,16 @@ fn fast_trees(config: &Config, plan: &Plan, password: &str, sink: &Arc<dyn Event
 /// Points in time available to restore, oldest first.
 pub fn list_snapshots(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> Result<Vec<SnapshotInfo>> {
     let password = secrets::get_password(&plan.name)?;
-    let snaps = snapshots_in(
-        config.dir(),
-        plan,
-        &plan.destination,
-        &plan.destination_options,
-        &password,
-        &sink,
-    )?;
+    let there = if destination_available(plan) {
+        snapshots_in(config.dir(), plan, &plan.destination, &plan.destination_options, &password, &sink)
+    } else {
+        Err(Error::Invalid("the backup's drive or network folder is not connected. Connect it to see its points in time".into()))
+    };
+    // Without the destination, the copy on this computer still has them, to browse and to restore.
+    let snaps = match (there, plan.fast_restore.as_ref().filter(|p| p.join("config").is_file())) {
+        (Err(_), Some(copy)) => snapshots_in(config.dir(), plan, &path_str(copy)?, &BTreeMap::new(), &password, &sink)?,
+        (there, _) => there?,
+    };
     let local = fast_trees(config, plan, &password, &sink);
     Ok(snaps
         .iter()
@@ -1097,6 +1137,17 @@ fn restore_from(
             sink.emit(Event::Warning {
                 message: format!("{renamed} files or folders have names that cannot be used here. They were restored under a similar name, such as \"{old}\" as {}", new.display()),
             });
+        }
+    }
+    if !was_empty {
+        // A link where a file goes is replaced. The engine would write through
+        // it, into a file that may lie far outside this folder.
+        for item in ls.clone() {
+            let (path, node) = item.map_err(engine_err)?;
+            let there = target.join(path);
+            if node.is_file() && there.is_symlink() {
+                std::fs::remove_file(&there)?;
+            }
         }
     }
     let ls = ls.map(|item| {
@@ -1416,7 +1467,15 @@ fn restore_inner(
                 } else {
                     why
                 };
-                let next = if fresh { "Delete that folder and restore again" } else { "Restore again the same way to finish it" };
+                // A folder where a file goes, or the other way round: again would end the same.
+                let in_the_way = why.contains("File exists") || why.contains("Is a directory") || why.contains("Not a directory");
+                let next = if fresh {
+                    "Delete that folder and restore again"
+                } else if in_the_way {
+                    "Something there is in the way of a file or folder of the same name. Restore into an empty folder"
+                } else {
+                    "Restore again the same way to finish it"
+                };
                 return Err(Error::Unfinished(format!("{why}. Some files in {} are not complete. {next}", target.display())));
             }
             other => break other?,
@@ -1655,8 +1714,10 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
     state.last_check_error = None;
     if ok {
         match read {
+            Reading::All => state.last_verified_unix = Some(now_unix()),
             Reading::Part => state.last_check_unix = Some(now_unix()),
-            _ => state.last_verified_unix = Some(now_unix()),
+            // Nothing was read back: that proves too little to be shown as a check.
+            Reading::Nothing => {}
         }
         // Only reading everything again clears what an earlier look had found.
         if read == Reading::All {
@@ -2265,6 +2326,21 @@ ol li{{margin:10px 0}}.box{{border:1px solid #c9d0dc;border-radius:10px;padding:
     )
 }
 
+/// Open a plan's backup with `password`, to see whether it is the right one.
+pub fn open_with(config: &Config, plan: &Plan, password: &str) -> Result<()> {
+    let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
+    if !destination_available(plan) {
+        return Err(Error::Invalid("the backup's drive or network folder is not connected. Connect it, then try again".into()));
+    }
+    open(config.dir(), &plan.destination, &plan.destination_options, password, &sink).map(|_| ())
+}
+
+/// Whether `password` opens the backup in `folder`.
+pub fn opens(config: &Config, folder: &Path, password: &str) -> bool {
+    let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
+    path_str(folder).is_ok_and(|at| open(config.dir(), &at, &BTreeMap::new(), password, &sink).is_ok())
+}
+
 /// The backup kept in `folder`, or in the `GBackup Recovery/backup` folder of
 /// a recovery drive when the drive itself (or its recovery folder) is given.
 /// Failing that, the only backup in the drive's `GBackup` folder. `None` when
@@ -2324,15 +2400,22 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
     }
     let mut added = Vec::new();
     for (name, snap) in found {
-        if let Some(existing) = config.plans.iter().find(|p| p.name == name) {
-            if existing.destination == location {
-                added.push(existing.clone());
-                continue;
+        if let Some(existing) = config.plans.iter().find(|p| p.tag_name() == name && p.destination == location) {
+            added.push(existing.clone());
+            continue;
+        }
+        // Another backup here has that name (every computer has a "documents"):
+        // this one gets a free one, and its points in time stay filed as they are.
+        let tag = name;
+        let mut name = tag.clone();
+        for n in 2.. {
+            if config.name_is_free(&name, None).is_ok() || n > 999 {
+                break;
             }
-            return Err(Error::PlanExists(name));
+            name = format!("{}-{n}", &tag[..tag.len().min(60)]);
         }
         let plan = Plan {
-            snapshot_tag: None,
+            snapshot_tag: (name != tag).then_some(tag),
             name: name.clone(),
             sources: snap.paths.iter().map(PathBuf::from).collect(),
             excludes: Vec::new(),
@@ -2365,6 +2448,17 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_full_drive_is_said_in_plain_words() {
+        let long = "Error: Failed to write `/Volumes/B/data/47/4a` to the destination. (kind: related to input/output operations): caused by: No space left on device (os error 28)";
+        let said = plain_words(long).unwrap();
+        assert!(said.contains("Make room") && said.contains("/Volumes/B/") && !said.contains("os error"), "{said}");
+        assert!(is_permanent(&Error::Invalid(said.clone())) && !crate::report::worth_reporting(&said));
+        assert!(plain_words("There is not enough space on the disk. (os error 112)").is_some());
+        assert!(plain_words("connection reset by peer").is_none(), "tried again, not given up");
+    }
+
 
     #[test]
     fn names_are_made_to_fit_the_drive() {

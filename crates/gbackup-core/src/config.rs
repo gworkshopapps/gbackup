@@ -73,6 +73,19 @@ impl Plan {
         true
     }
 
+    /// Stop protecting a folder, from the next backup on. False when it was not
+    /// one of them, or is the only one: a backup of nothing protects nothing.
+    pub fn remove_source(&mut self, folder: &Path) -> bool {
+        let at = self.sources.iter().position(|s| s == folder);
+        match at {
+            Some(i) if self.sources.len() > 1 => {
+                self.sources.remove(i);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The name its points in time are filed under: the first name it had.
     pub fn tag_name(&self) -> &str {
         self.snapshot_tag.as_deref().unwrap_or(&self.name)
@@ -134,6 +147,17 @@ pub enum Retention {
 }
 
 impl Retention {
+    /// Whether this rule keeps everything that `other` would, for ever.
+    pub fn keeps_as_much_as(&self, other: &Retention) -> bool {
+        match (*self, *other) {
+            (Retention::KeepAll, _) => true,
+            (a, b) if a == b => true,
+            (Retention::Smart, Retention::Recent { days, weeks }) => days <= 30 && weeks <= 52,
+            (Retention::Recent { days, weeks }, Retention::Recent { days: d, weeks: w }) => days >= d && weeks >= w,
+            _ => false,
+        }
+    }
+
     pub fn describe(&self) -> String {
         match self {
             Retention::KeepAll => "Keep everything".into(),
@@ -248,6 +272,11 @@ pub struct PlanState {
     /// `skipped::is_system`). None: a backup from before this was counted.
     #[serde(default)]
     pub last_unreadable_own: Option<u64>,
+    /// How many files the backup held before the last one came out with far
+    /// fewer (an emptied folder, a disk that was not there). Set until the
+    /// files are back, or the person says that it is right.
+    #[serde(default)]
+    pub files_before: Option<u64>,
     /// The last run stopped because the destination went away (left the
     /// network, drive unplugged). It carries on as soon as it is back.
     #[serde(default)]
@@ -258,7 +287,38 @@ pub struct PlanState {
     pub stopped_by_person: bool,
 }
 
+/// How a backup is doing, as every front end shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Health {
+    /// A check found damaged or missing data.
+    Damaged,
+    NeedsAttention,
+    NeverBackedUp,
+    GettingOld,
+    /// The last backup holds far fewer files than the one before.
+    FarFewerFiles,
+    /// The folders were empty.
+    Empty,
+    SomeSkipped,
+    Protected,
+}
+
 impl PlanState {
+    pub fn health(&self, now: i64) -> Health {
+        match (&self.last_error, self.last_success_unix) {
+            _ if self.check_problem.is_some() => Health::Damaged,
+            (Some(_), _) => Health::NeedsAttention,
+            (None, None) => Health::NeverBackedUp,
+            (None, Some(t)) if now - t > 3 * 86_400 => Health::GettingOld,
+            _ if self.files_before.is_some() => Health::FarFewerFiles,
+            _ if self.last_files == Some(0) => Health::Empty,
+            // Known system files are no cause for alarm, whatever their number. Anything else is, if only one.
+            _ if self.own_files_skipped() => Health::SomeSkipped,
+            _ => Health::Protected,
+        }
+    }
+
     /// Something of the person's own may be missing from the last backup. Only
     /// what is known to be the system's is left out; what is not known counts.
     pub fn own_files_skipped(&self) -> bool {
@@ -364,7 +424,7 @@ impl Config {
     }
 
     pub fn save(&self) -> Result<()> {
-        std::fs::create_dir_all(&self.dir)?;
+        private_dir(&self.dir)?;
         let text = toml::to_string_pretty(self).map_err(|e| Error::Config(e.to_string()))?;
         write_atomic(&self.dir.join("config.toml"), text.as_bytes())
     }
@@ -383,11 +443,20 @@ impl Config {
             .ok_or_else(|| Error::PlanNotFound(name.to_string()))
     }
 
+    /// Whether a backup may be called this. `Docs` beside `docs` may not: most
+    /// Mac and Windows disks take them for one name, so the two would share
+    /// one record. `mine` is the name of the backup that asks, for a rename.
+    pub fn name_is_free(&self, name: &str, mine: Option<&str>) -> Result<()> {
+        validate_name(name)?;
+        match self.plans.iter().find(|p| p.name.eq_ignore_ascii_case(name) && Some(p.name.as_str()) != mine) {
+            Some(taken) => Err(Error::PlanExists(taken.name.clone())),
+            None => Ok(()),
+        }
+    }
+
     pub fn add_plan(&mut self, plan: Plan) -> Result<()> {
         validate_name(&plan.name)?;
-        if self.plans.iter().any(|p| p.name == plan.name) {
-            return Err(Error::PlanExists(plan.name));
-        }
+        self.name_is_free(&plan.name, None)?;
         if plan.sources.is_empty() {
             return Err(Error::Invalid("a plan needs at least one folder to back up".into()));
         }
@@ -398,13 +467,10 @@ impl Config {
     /// Give a backup another name. Its settings, its record of past runs and
     /// its points in time all stay with it. The password is moved by the caller.
     pub fn rename_plan(&mut self, old: &str, new: &str) -> Result<()> {
-        validate_name(new)?;
         if old == new {
             return Ok(());
         }
-        if self.plans.iter().any(|p| p.name == new) {
-            return Err(Error::PlanExists(new.to_string()));
-        }
+        self.name_is_free(new, Some(old))?;
         let (from, to) = (self.state_file(old), self.state_file(new));
         let plan = self.plan_mut(old)?;
         if plan.snapshot_tag.is_none() {
@@ -466,6 +532,21 @@ fn validate_name(name: &str) -> Result<()> {
     }
 }
 
+/// Make the settings folder if it is not there. The log and the list of
+/// skipped files in it name the person's files: a new one is for their eyes only.
+pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
 /// Write to a temp file then rename, so a crash never leaves a half-written file.
 fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
@@ -511,6 +592,10 @@ mod tests {
         // The folder above two that are protected takes their place.
         assert!(plan.add_source(&root.join("home")));
         assert_eq!(plan.sources, [root.join("other"), root.join("home")]);
+        // One that is gone from the disk can be taken out; the last one never.
+        std::fs::remove_dir_all(root.join("other")).unwrap();
+        assert!(plan.remove_source(&root.join("other")) && !plan.remove_source(&root.join("other")));
+        assert!(!plan.remove_source(&root.join("home")), "a backup of nothing");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

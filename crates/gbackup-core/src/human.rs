@@ -22,6 +22,7 @@ pub fn ago(unix: Option<i64>) -> String {
         0..=59 => "just now".to_string(),
         60..=3599 => format!("{} min ago", secs / 60),
         3600..=86_399 => format!("{} h ago", secs / 3600),
+        86_400..=172_799 => "1 day ago".to_string(),
         _ => format!("{} days ago", secs / 86_400),
     }
 }
