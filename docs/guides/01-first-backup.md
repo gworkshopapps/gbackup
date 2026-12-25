@@ -18,6 +18,8 @@ macOS keeps Photos, Mail, Messages and some other folders locked until you allow
 
 Tick the folders you could not re-create. Documents, Desktop and Pictures are offered; **Add another folder** picks any other.
 
+You can add more later: on the backup's page, **Add another folder** is under the list of folders. The new folder is in the backup from the next one on.
+
 ## 2. What to leave out
 
 Things most people do not need in a backup are already ticked: installed apps, caches, temporary files. Leave it as it is, or see [What gets left out](10-filters.md).

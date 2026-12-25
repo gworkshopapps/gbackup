@@ -6,7 +6,7 @@
 
 **An older version of a file.** In the file browser press **Versions** next to the file. Each row is a different saved version. Press **Restore this version…** on the one you want.
 
-**Everything.** Press **Restore all…** next to a date and choose a folder.
+**Everything.** Press **Restore all…** next to a date and choose a folder. A backup of one folder puts that folder's contents there. A backup of several folders puts each one there under its full path, for example `Users/sam/Documents`, so no two can mix.
 
 **A restore never writes over your current files.** If the folder you choose already has files in it, GBackup makes a new folder inside it called "Restored" with today's date and puts the files there. Look through it and copy back what you need.
 

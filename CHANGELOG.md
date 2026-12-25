@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.20
+
+- **Add a folder to a backup you already have.** On the backup's page, **Add another folder** is under the list of folders. The folder is in the backup from the next one on, and older points in time stay as they are. A folder that is already protected, or lies inside one that is, is not added twice. At the command line: `gbackup plan folders <name> --add <folder>`.
+- **Browse files:** Restore and Versions now come straight after the file name, so a narrow window cuts off the date, never a button.
+
 ## 0.7.19
 
 From a review of every part of GBackup for faults that could stand in the way of version 1.0. Each fix below has a test of its own.

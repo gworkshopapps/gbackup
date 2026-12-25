@@ -16,7 +16,7 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
     // A long name is cut short (the whole of it shows when the pointer rests on
     // it): left to its full length, one such name pushed the size, the date and
     // the Restore button of every row out of the window.
-    let name_room = (ui.available_width() - 520.0).max(140.0);
+    let name_room = (ui.available_width() - 520.0).max(160.0);
     egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
         for e in entries {
             ui.scope(|ui| {
@@ -29,8 +29,7 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
                     ui.add(egui::Label::new(ic_raw(icon::FILE, &e.name)).truncate()).on_hover_text(&e.name);
                 }
             });
-            ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
-            ui.label(RichText::new(e.modified_unix.map(date_text).unwrap_or_default()).color(DIM));
+            // The buttons come straight after the name: in a narrow window it is the date that is cut off, never a button.
             ui.horizontal(|ui| {
                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore…"))).clicked() {
                     acts.push(RowAct::Restore(e.path.clone()));
@@ -39,6 +38,8 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
                     acts.push(RowAct::Versions(e.path.clone()));
                 }
             });
+            ui.label(RichText::new(if e.is_dir { String::new() } else { human::bytes(e.size) }).color(DIM));
+            ui.label(RichText::new(e.modified_unix.map(date_text).unwrap_or_default()).color(DIM));
             if show_path {
                 let parent = e.path.rsplit_once('/').map(|(p, _)| p).unwrap_or("");
                 ui.label(RichText::new(parent).color(DIM).small());

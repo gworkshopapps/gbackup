@@ -202,6 +202,13 @@ enum PlanCmd {
     Password { name: String },
     /// Show a backup's recovery password, so you can write it down.
     Recovery { name: String },
+    /// The folders a plan protects. With --add, protects more from the next backup on.
+    Folders {
+        name: String,
+        /// A folder to add. Repeatable.
+        #[arg(long)]
+        add: Vec<PathBuf>,
+    },
     /// Set when a plan runs by itself: off, hourly, every:6h, daily@14:30.
     Schedule { name: String, when: String },
     /// Set how much history is kept: all, smart, recent, recent:30d:12w.
@@ -688,6 +695,25 @@ fn run(cli: &Cli) -> Result<()> {
             let password = secrets::keychain_password(name).context("this backup's recovery password is not in the keychain on this computer")?;
             println!("Recovery password for \"{name}\":\n\n    {password}\n");
             println!("Write it down or save it in a password manager. It is the only way to open\nthis backup if this computer is lost.");
+        }
+        Command::Plan(PlanCmd::Folders { name, add }) => {
+            let folders = add.iter().map(|s| std::fs::canonicalize(s).with_context(|| format!("folder not found: {}", s.display()))).collect::<Result<Vec<_>>>()?;
+            let plan = config.plan_mut(name)?;
+            let added: Vec<String> = folders.iter().filter(|f| plan.add_source(f)).map(|f| f.display().to_string()).collect();
+            let all: Vec<String> = plan.sources.iter().map(|p| p.display().to_string()).collect();
+            if !added.is_empty() {
+                config.save()?;
+            }
+            if cli.json {
+                out(serde_json::json!({ "ok": true, "folders": all, "added": added }));
+            } else {
+                for f in &all {
+                    println!("{f}{}", if added.contains(f) { "   (added: in the backup from the next one on)" } else { "" });
+                }
+                if added.len() < add.len() {
+                    println!("A folder that is already protected was not added again.");
+                }
+            }
         }
         Command::Plan(PlanCmd::Schedule { name, when }) => {
             let schedule = gbackup_core::schedule::Schedule::parse(when)

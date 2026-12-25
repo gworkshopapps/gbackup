@@ -179,6 +179,18 @@ Check 'a renamed backup keeps backing up into the same history' ((& $G -q --json
 cmd /c "`"$G`" -q plan rename papers `"my papers`" >nul 2>nul"
 Check 'a name with spaces is refused' ($LASTEXITCODE -ne 0)
 
+# One more folder for a backup that already exists.
+New-Item -ItemType Directory -Force "$T\extra\in" | Out-Null; Set-Content "$T\extra\m.txt" 'more'
+& $G plan add more -s "$T\src" --to "$T\morerepo" | Out-Null; & $G -q backup more | Out-Null
+& $G -q plan folders more --add "$T\extra" | Out-Null; & $G -q backup more | Out-Null
+& $G -q restore more --to "$T\two" | Out-Null
+Check 'a folder added later is in the next backup, beside the first' (@(Get-ChildItem "$T\two" -Recurse -Filter m.txt).Count -eq 1 -and @(Get-ChildItem "$T\two" -Recurse -Filter note.txt).Count -eq 1)
+$again = & $G -q --json plan folders more --add "$T\extra" --add "$T\extra\in" | ConvertFrom-Json
+Check 'adding it again, or a folder inside it, changes nothing' ($again.added.Count -eq 0 -and $again.folders.Count -eq 2)
+& $G -q restore more ((& $G -q --json snapshots more | ConvertFrom-Json).snapshots[0].id) --to "$T\one" | Out-Null
+Check 'a point in time from before restores as it was' ((Test-Path "$T\one\sub\note.txt") -and @(Get-ChildItem "$T\one" -Recurse -Filter m.txt).Count -eq 0)
+& $G -q plan remove more | Out-Null
+
 # What is stored goes out of reach in the middle of a restore (a drive unplugged, a laptop that left the network) and comes back.
 & $G plan add away -s "$T\src" --to "$T\awayrepo" | Out-Null; & $G -q backup away | Out-Null
 Rename-Item "$T\awayrepo\data" 'data.away'

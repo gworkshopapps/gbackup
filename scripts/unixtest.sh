@@ -244,6 +244,15 @@ $G -q backup papers >/dev/null 2>&1; check 'a backup waits for a destination tha
 wait; mv $T/repo $T/repo-gone
 GBACKUP_WAIT_SECS=3 $G -q backup papers >/dev/null 2>&1; check 'a destination that stays away is reported as not connected' '[ $? != 0 ] && grep -q "waiting_for_destination.*true" $GBACKUP_HOME/state/papers.json'
 mv $T/repo-gone $T/repo; $G -q backup papers >/dev/null 2>&1; check 'and the backup runs again once it is back' '[ $? = 0 ] && ! grep -q "waiting_for_destination.*true" $GBACKUP_HOME/state/papers.json'
+# One more folder for a backup that already exists.
+mkdir -p $T/extra/in; echo more > $T/extra/m.txt; EXTRA=$(cd $T/extra && pwd -P)
+$G -q plan add more -s $T/src --to $T/morerepo >/dev/null; $G -q backup more >/dev/null
+$G -q plan folders more --add $T/extra >/dev/null; $G -q backup more >/dev/null
+$G -q restore more --to $T/two >/dev/null; check 'a folder added later is in the next backup, beside the first' '[ "$(cat $T/two$EXTRA/m.txt)" = more ] && [ -f $T/two$SRC/sub/note.txt ]'
+check 'adding it again, or a folder inside it, changes nothing' '[ "$($G -q --json plan folders more --add $T/extra --add $T/extra/in | j "len(d[\"added\"])")" = 0 ] && [ "$($G -q --json plan folders more | j "len(d[\"folders\"])")" = 2 ]'
+$G -q restore more "$($G -q --json snapshots more | j 'd["snapshots"][0]["id"]')" --to $T/one >/dev/null; check 'a point in time from before restores as it was' '[ -f $T/one/sub/note.txt ] && [ ! -e $T/one$EXTRA ]'
+$G -q plan remove more >/dev/null
+
 # What is stored goes out of reach in the middle of a restore (a drive unplugged, a laptop that left the network) and comes back.
 $G -q plan add away -s $T/src --to $T/awayrepo >/dev/null; $G -q backup away >/dev/null
 mv $T/awayrepo/data $T/data-away; (sleep 3; mv $T/data-away $T/awayrepo/data) &

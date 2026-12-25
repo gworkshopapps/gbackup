@@ -236,7 +236,7 @@
 "Pause or resume": "一時停止または再開",
 "Paused": "一時停止中",
 "Pick the folders you care about and where to keep the copy.": "大切なフォルダーと、コピーの保存先を選んでください。",
-"Pick the ones you could not re-create.": "作り直せないものを選んでください。",
+"Pick the ones you could not re-create. You can add more later.": "作り直せないものを選んでください。あとから追加できます。",
 "Picking up where the last backup stopped": "前回のバックアップが止まったところから再開中",
 "Points in time you can restore": "復元できる時点",
 "Press Check space to see how much room it needs before you turn it on.": "オンにする前に、「空き容量を確認」を押して、必要な容量を確かめてください。",

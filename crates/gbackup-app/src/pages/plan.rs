@@ -255,7 +255,21 @@ impl App {
             let value_width = (ui.available_width() - 250.0).max(280.0);
             egui::Grid::new("details").num_columns(2).spacing([24.0, 9.0]).max_col_width(value_width).show(ui, |ui| {
                 let folders = plan.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n");
-                row(ui, if plan.sources.len() == 1 { "Folder" } else { "Folders" }, folders);
+                ui.label(RichText::new(tr(if plan.sources.len() == 1 { "Folder" } else { "Folders" })).color(DIM));
+                ui.vertical(|ui| {
+                    ui.label(folders);
+                    // One more folder, from the next backup on. One that is already protected changes nothing.
+                    let add = ui.add_enabled(!busy, egui::Button::new(ic(icon::FOLDER, "Add another folder…")).small());
+                    if add.on_hover_text(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).clicked() {
+                        if let (Some(folders), Ok(mut fresh)) = (rfd::FileDialog::new().pick_folders(), Config::load()) {
+                            let added = fresh.plan_mut(&plan.name).map(|p| folders.iter().filter(|f| p.add_source(f)).count()).unwrap_or(0);
+                            if added > 0 && fresh.save().is_ok() {
+                                self.config = fresh;
+                            }
+                        }
+                    }
+                });
+                ui.end_row();
                 row(ui, "Goes to", plan.destination.clone());
                 {
                     // A backup running now knows how big the folders are and how far it is.

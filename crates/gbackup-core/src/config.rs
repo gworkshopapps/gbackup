@@ -59,6 +59,20 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Protect one more folder, from the next backup on. False when it already
+    /// is protected: itself, or inside a folder that is. A folder that holds
+    /// ones already protected takes their place, so nothing is backed up twice.
+    pub fn add_source(&mut self, folder: &Path) -> bool {
+        let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let new = real(folder);
+        if self.sources.iter().any(|s| new.starts_with(real(s))) {
+            return false;
+        }
+        self.sources.retain(|s| !real(s).starts_with(&new));
+        self.sources.push(folder.to_path_buf());
+        true
+    }
+
     /// The name its points in time are filed under: the first name it had.
     pub fn tag_name(&self) -> &str {
         self.snapshot_tag.as_deref().unwrap_or(&self.name)
@@ -476,4 +490,27 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
         return Err(e.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_is_added_once_and_never_inside_another() {
+        let root = std::env::temp_dir().join(format!("gbackup-add-source-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for d in ["home/docs/letters", "home/photos", "other"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        let mut plan: Plan = toml::from_str(&format!("name = \"a\"\nsources = [{:?}]\ndestination = \"/nowhere\"", root.join("home/docs").display().to_string())).unwrap();
+        assert!(plan.add_source(&root.join("other")));
+        assert!(!plan.add_source(&root.join("other")), "added twice");
+        assert!(!plan.add_source(&root.join("home/docs/letters")), "a folder inside one that is protected");
+        assert!(plan.add_source(&root.join("home/photos")));
+        // The folder above two that are protected takes their place.
+        assert!(plan.add_source(&root.join("home")));
+        assert_eq!(plan.sources, [root.join("other"), root.join("home")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }
