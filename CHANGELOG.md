@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.21
+
+- **An update download that breaks off is tried again by itself**, up to three times. Before, a slow moment at the server ended the update with a message and you had to press again.
+- **Windows: the daily check comes back after a long time away.** When the computer was off for a month, the daily check ended by itself and stayed away, although Settings still showed it switched on. A daily check you removed yourself still stays away.
+
 ## 0.7.20
 
 - **Add a folder to a backup you already have.** On the backup's page, **Add another folder** is under the list of folders. The folder is in the backup from the next one on, and older points in time stay as they are. A folder that is already protected, or lies inside one that is, is not added twice. At the command line: `gbackup plan folders <name> --add <folder>`.

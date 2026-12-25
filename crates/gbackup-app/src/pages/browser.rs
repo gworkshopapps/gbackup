@@ -19,7 +19,8 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
     let name_room = (ui.available_width() - 520.0).max(160.0);
     egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).striped(true).show(ui, |ui| {
         for e in entries {
-            ui.scope(|ui| {
+            // Laid out like the buttons beside it, so the name sits on their line.
+            ui.horizontal(|ui| {
                 ui.set_max_width(name_room);
                 if e.is_dir {
                     if ui.add(egui::Button::new(ic_raw(icon::FOLDER, &e.name)).truncate()).on_hover_text(tr("Open this folder")).clicked() {
