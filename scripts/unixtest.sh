@@ -263,7 +263,8 @@ $G -q plan remove more >/dev/null
 # A file that can never be read does not stop old points in time from being thinned out.
 mkdir -p $T/held; echo a > $T/held/a; echo b > $T/held/b; chmod 000 $T/held/b
 $G -q plan add held -s $T/held --to $T/heldrepo >/dev/null; $G -q plan keep held smart >/dev/null
-for h in 01 02 03 04 05 06 07 08; do GBACKUP_TEST_SNAPSHOT_TIME="2026-03-05T$h:00:00[UTC]" $G -q backup held >/dev/null; done
+# Eight on one day, and one two weeks later: of that day only the last (of each date, wherever the clock stands) is kept.
+for t in 05T01 05T02 05T03 05T04 05T05 05T06 05T07 05T08 20T12; do GBACKUP_TEST_SNAPSHOT_TIME="2026-03-$t:00:00[UTC]" $G -q backup held >/dev/null; done
 check 'history is thinned although one file is always skipped' '[ "$($G -q --json snapshots held | j "len(d[\"snapshots\"])")" -le 4 ]'
 chmod 600 $T/held/b; $G -q plan remove held >/dev/null
 

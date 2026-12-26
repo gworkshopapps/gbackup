@@ -2451,9 +2451,10 @@ mod tests {
 
     #[test]
     fn a_full_drive_is_said_in_plain_words() {
-        let long = "Error: Failed to write `/Volumes/B/data/47/4a` to the destination. (kind: related to input/output operations): caused by: No space left on device (os error 28)";
-        let said = plain_words(long).unwrap();
-        assert!(said.contains("Make room") && said.contains("/Volumes/B/") && !said.contains("os error"), "{said}");
+        let place = if cfg!(windows) { r"E:\B\data\47\4a" } else { "/Volumes/B/data/47/4a" };
+        let long = format!("Error: Failed to write `{place}` to the destination. (kind: related to input/output operations): caused by: No space left on device (os error 28)");
+        let said = plain_words(&long).unwrap();
+        assert!(said.contains("Make room") && said.contains(place) && !said.contains("os error"), "{said}");
         assert!(is_permanent(&Error::Invalid(said.clone())) && !crate::report::worth_reporting(&said));
         assert!(plain_words("There is not enough space on the disk. (os error 112)").is_some());
         assert!(plain_words("connection reset by peer").is_none(), "tried again, not given up");
