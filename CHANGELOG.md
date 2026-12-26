@@ -26,6 +26,7 @@ A second full review, with the everyday actions done one by one in the app. Thos
 - All points in time can be reached, not only the newest 50, and on a network drive the list shows as soon as it is read.
 - When the keychain has lost the recovery password, the page asks for it.
 - Browsing works while a backup is paused. Deleting a backup with its files shows as a job. Connecting to a backup and removing one no longer hold up the window.
+- In a small window nothing lies over anything else any more, unticked boxes can be seen, and Escape answers "Are you sure?" with no.
 - A half-filled walkthrough is kept when you look at something else. **Check for updates** shows its answer. On Windows, the path in the file browser leads up folder by folder.
 
 **Command line and assistants**
