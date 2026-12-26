@@ -111,14 +111,21 @@ impl Person {
     }
 
     /// Wait for words to be on show, and say what is there when they do not come.
+    #[track_caller]
     fn wait(&mut self, words: &str) {
         self.wait_until(words, |p| p.sees(words));
     }
 
+    #[track_caller]
     fn wait_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let started = Instant::now();
         while !done(self) {
-            assert!(started.elapsed() < Duration::from_secs(90), "waited in vain for: {what}\non show: {}", self.all_words());
+            if started.elapsed() > Duration::from_secs(60) {
+                if let Ok(folder) = std::env::var("GBACKUP_SHOTS") {
+                    picture(&mut self.window, &PathBuf::from(folder).join("in-vain.png"));
+                }
+                panic!("waited in vain for: {what}\non show: {}", self.all_words());
+            }
             self.window.step();
             std::thread::sleep(Duration::from_millis(15));
         }
@@ -126,10 +133,12 @@ impl Person {
     }
 
     /// Press the first button with these words, as a person does: only one that can be pressed.
+    #[track_caller]
     fn press(&mut self, words: &str) {
         self.press_nth(words, 0);
     }
 
+    #[track_caller]
     fn press_nth(&mut self, words: &str, n: usize) {
         // Into view first, and pressed where it then is.
         for press in [false, true] {
@@ -219,6 +228,14 @@ impl Person {
     }
 }
 
+fn picture(window: &mut Harness<'static, App>, to: &Path) {
+    let picture = window.render().unwrap();
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    let mut png = png::Encoder::new(std::fs::File::create(to).unwrap(), picture.width(), picture.height());
+    png.set_color(png::ColorType::Rgba);
+    png.write_header().unwrap().write_image_data(picture.as_raw()).unwrap();
+}
+
 fn same(a: &Path, b: &Path) {
     let list = |root: &Path| {
         let mut found = std::collections::BTreeMap::new();
@@ -288,7 +305,9 @@ fn first_backup_then_back_again() {
     p.press("letters");
     p.wait("b.txt");
     assert!(!p.sees("a.txt"));
-    p.press("docs"); // the path line leads back up
+    // The path line leads back up. (The side list has a "docs, Protected" too.)
+    p.window.query_all_by_label("docs").find(pressable).expect("no way back up").click();
+    p.window.run_steps(3);
     p.wait("a.txt");
     p.press("Versions");
     p.wait_until("two versions", |p| p.window.query_all_by_label_contains("Restore this version…").count() == 2);
@@ -583,11 +602,7 @@ fn shots() {
                 window.step();
                 std::thread::sleep(Duration::from_millis(20));
             }
-            let picture = window.render().unwrap();
-            let file = std::fs::File::create(out.join(format!("{lang}-{name}.png"))).unwrap();
-            let mut png = png::Encoder::new(file, picture.width(), picture.height());
-            png.set_color(png::ColorType::Rgba);
-            png.write_header().unwrap().write_image_data(picture.as_raw()).unwrap();
+            picture(window, &out.join(format!("{lang}-{name}.png")));
         };
         snap(&mut window, "plan");
         let mut state = p.config().state("docs");

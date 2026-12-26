@@ -368,7 +368,7 @@ impl App {
                     row(ui, "Last verified", format!("{}  ({})", date_text(t), tr(human::ago(Some(t)))));
                 }
                 ui.label(RichText::new(tr("Automatic")).color(DIM));
-                ui.horizontal_wrapped(|ui| {
+                let when = |ui: &mut egui::Ui| {
                     let mut chosen = plan.schedule;
                     egui::ComboBox::from_id_salt("schedule").selected_text(tr(chosen.describe())).show_ui(ui, |ui| {
                         let daily = match plan.schedule {
@@ -386,9 +386,11 @@ impl App {
                         }
                     });
                     if let Schedule::Daily { hour, minute } = chosen {
-                        if let Some((h, m)) = time_field(ui, egui::Id::new(("schedule-time", &plan.name)), hour, minute) {
-                            chosen = Schedule::Daily { hour: h, minute: m };
-                        }
+                        ui.horizontal(|ui| {
+                            if let Some((h, m)) = time_field(ui, egui::Id::new(("schedule-time", &plan.name)), hour, minute) {
+                                chosen = Schedule::Daily { hour: h, minute: m };
+                            }
+                        });
                     }
                     if chosen != plan.schedule {
                         if let Ok(mut fresh) = Config::load() {
@@ -400,7 +402,13 @@ impl App {
                             }
                         }
                     }
-                });
+                };
+                // Side by side where there is room, else one above the other.
+                if value_width < 360.0 {
+                    ui.vertical(when);
+                } else {
+                    ui.horizontal(when);
+                }
                 ui.end_row();
                 ui.label(RichText::new(tr("History kept")).color(DIM));
                 ui.vertical(|ui| {
@@ -612,8 +620,21 @@ impl App {
                         let more = ui.id().with(("older", &plan.name));
                         let shown: usize = ui.data(|d| d.get_temp(more)).unwrap_or(50);
                         for s in snaps.iter().rev().take(shown) {
+                            let about = |ui: &mut egui::Ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                ui.add(egui::Label::new(date_text(s.time_unix)).truncate());
+                                let files = s.files.map(|f| if f == 1 { tr("1 file") } else { tf("{} files", &[&grouped(f)]) });
+                                let fast = s.fast_restore.then(|| tr("fast restore"));
+                                let about = [files, s.bytes.map(human::bytes), fast].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+                                ui.add(egui::Label::new(RichText::new(about).color(DIM).small()).truncate());
+                            };
+                            // Long words in a small window: the date gets a line of its own rather than being cut.
+                            let narrow = ui.available_width() < 560.0;
+                            if narrow {
+                                ui.vertical(about);
+                            }
                             ui.horizontal(|ui| {
-                            ui.set_min_height(42.0);
+                            ui.set_min_height(if narrow { 34.0 } else { 42.0 });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
@@ -648,14 +669,9 @@ impl App {
                                 self.browse_load(ctx, None);
                             }
                             // Last, so the text gets the room the buttons leave and never lies under them.
-                            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                                ui.spacing_mut().item_spacing.y = 2.0;
-                                ui.add(egui::Label::new(date_text(s.time_unix)).truncate());
-                                let files = s.files.map(|f| if f == 1 { tr("1 file") } else { tf("{} files", &[&grouped(f)]) });
-                                let fast = s.fast_restore.then(|| tr("fast restore"));
-                                let about = [files, s.bytes.map(human::bytes), fast].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
-                                ui.add(egui::Label::new(RichText::new(about).color(DIM).small()).truncate());
-                            });
+                            if !narrow {
+                                ui.with_layout(egui::Layout::top_down(egui::Align::Min), about);
+                            }
                             });
                             });
                         }
