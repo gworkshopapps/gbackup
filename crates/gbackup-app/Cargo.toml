@@ -23,6 +23,7 @@ notify-rust = "4"
 egui-phosphor = { version = "0.15", default-features = false, features = ["regular", "fill"] }
 
 [dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
 png = "0.18"
 
 [target.'cfg(target_os = "linux")'.dependencies]

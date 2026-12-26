@@ -28,4 +28,4 @@ gbackup plan keep documents smart       # or: all, recent, recent:60d:26w
 gbackup cleanup documents               # do it now
 ```
 
-Clean-up otherwise runs by itself after each successful backup.
+Clean-up otherwise runs by itself after each successful backup. It waits when more of your files had to be skipped than the time before, or when a backup suddenly holds far fewer files.

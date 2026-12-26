@@ -1,0 +1,627 @@
+//! What people do most, done in the real window code without a screen: every
+//! button is found by its words and pressed, every result is looked up on disk.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::Harness;
+use gbackup_core::{config::Config, control, secrets};
+
+use crate::App;
+
+static ONE: Mutex<()> = Mutex::new(());
+static PICKED: Mutex<VecDeque<Vec<PathBuf>>> = Mutex::new(VecDeque::new());
+
+/// Settings folder, passwords and the stop switch belong to the whole program: one test at a time.
+pub(crate) fn alone() -> MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The answer of the system's "choose a folder" window. Nothing queued: Cancel.
+pub(crate) fn picked() -> Vec<PathBuf> {
+    PICKED.lock().unwrap().pop_front().unwrap_or_default()
+}
+
+/// Something to press, not the words beside it.
+fn pressable(node: &egui_kittest::Node<'_>) -> bool {
+    use egui::accesskit::Role;
+    !matches!(node.accesskit_node().role(), Role::Label | Role::Window | Role::TextInput | Role::PasswordInput)
+}
+
+struct Person {
+    window: Harness<'static, App>,
+    root: PathBuf,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Person {
+    fn new(name: &str) -> Self {
+        let _alone = alone();
+        let root = std::env::temp_dir().canonicalize().unwrap().join(format!("gbackup-everyday-{name}-{}", std::process::id()));
+        let root = PathBuf::from(root.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs/letters")).unwrap();
+        std::fs::write(root.join("docs/a.txt"), "first").unwrap();
+        std::fs::write(root.join("docs/letters/b.txt"), "dear").unwrap();
+        for (k, v) in [("GBACKUP_HOME", root.join("home").to_str().unwrap()), ("GBACKUP_NO_REPORTS", "1"), ("GBACKUP_NO_UPDATE_CHECK", "1"), ("GBACKUP_WAIT_SECS", "1")] {
+            std::env::set_var(k, v);
+        }
+        for k in ["GBACKUP_PASSWORD", "GBACKUP_NO_KEYCHAIN", "GBACKUP_SLOW_KBS"] {
+            std::env::remove_var(k);
+        }
+        secrets::keep_in_memory_for_tests();
+        PICKED.lock().unwrap().clear();
+        control::reset();
+        // No icon in the menu bar or on the Dock of the computer that tests.
+        let mut config = Config::load().unwrap();
+        config.settings.menu_bar_icon = false;
+        config.settings.dock_progress = false;
+        config.settings.reports_notice_seen = true;
+        config.settings.problem_reports = false;
+        config.settings.daily_check = Some(false);
+        config.settings.language = "en".into();
+        config.save().unwrap();
+        Self { window: Self::open(), root, _alone }
+    }
+
+    fn open() -> Harness<'static, App> {
+        let mut window = Harness::builder().with_size([980.0, 1400.0]).with_accessibility_check(false).build_eframe(|cc| App::new(cc));
+        window.run_steps(3);
+        window
+    }
+
+    /// GBackup is closed and opened again.
+    fn reopen(&mut self) {
+        self.window = Self::open();
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        self.root.join(path)
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        std::fs::create_dir_all(self.at(path).parent().unwrap()).unwrap();
+        std::fs::write(self.at(path), text).unwrap();
+    }
+
+    fn read(&self, path: &str) -> String {
+        std::fs::read_to_string(self.at(path)).unwrap_or_else(|e| panic!("{path}: {e}"))
+    }
+
+    fn will_pick(&self, path: &str) {
+        PICKED.lock().unwrap().push_back(vec![self.at(path)]);
+    }
+
+    fn sees(&self, words: &str) -> bool {
+        self.window.query_all_by_label_contains(words).next().is_some()
+    }
+
+    fn all_words(&self) -> String {
+        let mut words = Vec::new();
+        let mut nodes = vec![self.window.root()];
+        while let Some(n) = nodes.pop() {
+            words.extend(n.accesskit_node().label().or(n.accesskit_node().value()).map(|w| w.to_string()));
+            nodes.extend(n.children());
+        }
+        words.join(" | ")
+    }
+
+    /// Wait for words to be on show, and say what is there when they do not come.
+    fn wait(&mut self, words: &str) {
+        self.wait_until(words, |p| p.sees(words));
+    }
+
+    fn wait_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let started = Instant::now();
+        while !done(self) {
+            assert!(started.elapsed() < Duration::from_secs(90), "waited in vain for: {what}\non show: {}", self.all_words());
+            self.window.step();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        self.window.run_steps(2);
+    }
+
+    /// Press the first button with these words, as a person does: only one that can be pressed.
+    fn press(&mut self, words: &str) {
+        self.press_nth(words, 0);
+    }
+
+    fn press_nth(&mut self, words: &str, n: usize) {
+        // Into view first, and pressed where it then is.
+        for press in [false, true] {
+            {
+                let node = self.window.query_all_by_label_contains(words).filter(|n| pressable(n)).nth(n);
+                let node = node.unwrap_or_else(|| panic!("no button {words:?}; on show: {}", self.all_words()));
+                assert!(!node.accesskit_node().is_disabled(), "{words:?} cannot be pressed now");
+                if press { node.click() } else { node.scroll_to_me() }
+            }
+            // Scrolling glides: half a second of it.
+            self.window.run_steps(if press { 3 } else { 30 });
+        }
+    }
+
+    /// Open a drop-down list that shows `now`, and choose `new`.
+    fn choose(&mut self, now: &str, new: &str) {
+        {
+            let list = self.window.query_all_by_role(egui::accesskit::Role::ComboBox).find(|n| n.value().is_some_and(|v| v == now));
+            let list = list.unwrap_or_else(|| panic!("no list that shows {now:?}; on show: {}", self.all_words()));
+            list.scroll_to_me();
+            list.click();
+        }
+        self.window.run_steps(3);
+        self.press(new);
+    }
+
+    fn can_press(&self, words: &str) -> bool {
+        self.window.query_all_by_label_contains(words).any(|n| pressable(&n) && !n.accesskit_node().is_disabled())
+    }
+
+    fn type_into(&mut self, nth: usize, text: &str) {
+        {
+            let field = self.window.query_all_by_role(egui::accesskit::Role::TextInput).chain(self.window.query_all_by_role(egui::accesskit::Role::PasswordInput)).nth(nth).unwrap_or_else(|| panic!("no text field {nth}"));
+            field.click();
+        }
+        self.window.run_steps(2);
+        self.window.event(egui::Event::Text(text.into()));
+        self.window.run_steps(2);
+    }
+
+    fn idle(&mut self) {
+        self.wait_until("the job to end", |p| !p.window.state().busy());
+    }
+
+    fn points(&self) -> usize {
+        self.window.query_all_by_label_contains("Restore all…").count()
+    }
+
+    /// The list of points in time has the newest backup in it.
+    fn listed(&mut self) {
+        self.wait_until("the newest point in time", |p| {
+            let newest = p.config().state("docs").last_snapshot;
+            let info = p.window.state().info.lock().unwrap();
+            info.get("docs").is_some_and(|i| !i.loading && i.snapshots.as_ref().is_ok_and(|s| s.last().map(|s| &s.id) == newest.as_ref()))
+        });
+    }
+
+    fn config(&self) -> Config {
+        Config::load().unwrap()
+    }
+
+    /// Through the walkthrough, page by page, and the first backup.
+    fn set_up(&mut self) {
+        if self.sees("Set up my first backup") {
+            self.press("Set up my first backup");
+        }
+        self.will_pick("docs");
+        self.press("Add another folder…");
+        self.press("Next");
+        self.press("Next");
+        self.will_pick("drive");
+        self.press("Choose another folder…");
+        self.press("Next");
+        self.press("Next");
+        self.press("Create backup");
+        self.wait("Write down your recovery password");
+        self.press("I saved it. Start the first backup");
+        self.wait("Backup complete");
+        self.wait("Restore all…");
+    }
+
+    fn back_up(&mut self) {
+        let before = self.config().state("docs").last_snapshot;
+        self.press("Back Up Now");
+        self.wait_until("the backup", |p| !p.window.state().busy() && p.config().state("docs").last_snapshot != before);
+        self.listed();
+    }
+}
+
+fn same(a: &Path, b: &Path) {
+    let list = |root: &Path| {
+        let mut found = std::collections::BTreeMap::new();
+        let mut folders = vec![root.to_path_buf()];
+        while let Some(f) = folders.pop() {
+            for e in std::fs::read_dir(&f).unwrap().flatten() {
+                if e.path().is_dir() {
+                    folders.push(e.path());
+                } else {
+                    use std::hash::{Hash, Hasher};
+                    let (bytes, mut sum) = (std::fs::read(e.path()).unwrap(), std::hash::DefaultHasher::new());
+                    bytes.hash(&mut sum);
+                    found.insert(e.path().strip_prefix(root).unwrap().to_path_buf(), (bytes.len(), sum.finish()));
+                }
+            }
+        }
+        found
+    };
+    assert_eq!(list(a), list(b));
+}
+
+#[test]
+fn first_backup_then_back_again() {
+    let mut p = Person::new("first");
+    assert!(p.sees("Welcome to GBackup"));
+    p.set_up();
+    assert!(p.sees("2 files"), "{}", p.all_words());
+
+    // Run now, pressed twice fast: one backup, no error.
+    p.write("docs/a.txt", "second");
+    p.press("Back Up Now");
+    if p.can_press("Back Up Now") {
+        p.press("Back Up Now");
+    }
+    p.idle();
+    p.wait_until("two points in time", |p| p.points() == 2);
+    assert!(!p.sees("did not finish"), "{}", p.all_words());
+
+    // Verify.
+    p.press("Verify");
+    p.wait("Every stored byte was read back and is intact");
+
+    p.wait("Restore all…");
+    // Restore everything into an empty folder, and into one that has files.
+    std::fs::create_dir_all(p.at("empty")).unwrap();
+    p.will_pick("empty");
+    p.press("Restore all…");
+    p.wait("Restored 2 files");
+    same(&p.at("docs"), &p.at("empty"));
+    p.write("full/a.txt", "mine, newer");
+    p.will_pick("full");
+    p.press("Restore all…");
+    p.wait_until("the restore", |p| !p.window.state().busy() && std::fs::read_dir(p.at("full")).unwrap().count() == 2);
+    assert_eq!(p.read("full/a.txt"), "mine, newer", "a file that was there was overwritten");
+    let new = std::fs::read_dir(p.at("full")).unwrap().flatten().find(|e| e.path().is_dir()).unwrap().path();
+    same(&p.at("docs"), &new);
+
+    p.idle();
+    p.wait("Restore all…");
+    // "Restore all" and then Cancel: nothing happens.
+    p.press("Restore all…");
+    assert!(!p.window.state().busy());
+
+    // Browse, look at the versions of one file, take the old one back.
+    p.press("Browse files");
+    p.wait("a.txt");
+    p.press("letters");
+    p.wait("b.txt");
+    assert!(!p.sees("a.txt"));
+    p.press("docs"); // the path line leads back up
+    p.wait("a.txt");
+    p.press("Versions");
+    p.wait_until("two versions", |p| p.window.query_all_by_label_contains("Restore this version…").count() == 2);
+    std::fs::create_dir_all(p.at("one")).unwrap();
+    p.will_pick("one");
+    p.press_nth("Restore this version…", 1);
+    p.idle();
+    assert_eq!(p.read("one/a.txt"), "first");
+    // Find by name.
+    p.press("Browse files");
+    p.wait("a.txt");
+    p.type_into(0, "b.t");
+    p.press("Find");
+    p.wait("Search results");
+    p.wait("b.txt");
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+#[test]
+fn folders_schedule_history_and_left_out() {
+    let mut p = Person::new("change");
+    p.set_up();
+    // Add a folder, back up, take it out again.
+    p.write("photos/p.jpg", "jpg");
+    p.will_pick("photos");
+    p.press("Add another folder…");
+    p.back_up();
+    assert_eq!(p.config().state("docs").last_files, Some(3));
+    p.press_nth("Remove", 1);
+    assert_eq!(p.config().plans[0].sources.len(), 2, "taken out without being asked");
+    p.press("Stop backing up this folder");
+    assert_eq!(p.config().plans[0].sources, [p.at("docs")]);
+
+    // A folder with a comma in its name is left out, and no other.
+    p.write("docs/Smith, John/x.txt", "x");
+    p.write("docs/Smith/y.txt", "y");
+    p.write("docs/letters/John/z.txt", "z");
+    p.press("Change…");
+    p.will_pick("docs/Smith, John");
+    p.press("Leave out a folder…");
+    p.press("Save");
+    p.back_up();
+    p.wait_until("the list", |p| p.points() == 3);
+    std::fs::create_dir_all(p.at("out")).unwrap();
+    p.will_pick("out");
+    p.press("Restore all…");
+    p.idle();
+    assert!(p.at("out/Smith/y.txt").is_file() && p.at("out/letters/John/z.txt").is_file() && !p.at("out/Smith, John").exists());
+
+    // The schedule.
+    p.choose("Every day at 12:00 PM", "Every 6 hours");
+    assert_eq!(p.config().plans[0].schedule, gbackup_core::schedule::Schedule::Every { hours: 6 });
+    // A shorter history takes a second press, and "Keep it as it was" keeps it.
+    p.choose("Smart (recommended)", "Recent only");
+    assert_eq!(p.config().plans[0].retention, gbackup_core::config::Retention::Smart);
+    p.press("Keep it as it was");
+    assert_eq!(p.config().plans[0].retention, gbackup_core::config::Retention::Smart);
+
+    // An emptied folder is never green, until the person says it is right.
+    std::fs::rename(p.at("docs"), p.at("docs-full")).unwrap();
+    std::fs::create_dir_all(p.at("docs")).unwrap();
+    p.back_up();
+    p.wait("Far fewer files than before");
+    assert!(!p.sees("Your files are safe") && !p.sees("Backup complete"));
+    p.press("That is right, I removed them");
+    p.window.run_steps(3);
+    assert!(!p.sees("A folder may have been emptied"));
+    // The folder is gone altogether: said, with what to do.
+    std::fs::remove_dir_all(p.at("docs")).unwrap();
+    p.press("Back Up Now");
+    p.wait("take it out of this backup under Folders");
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+#[test]
+fn pause_stop_and_a_drive_that_goes_away() {
+    let mut p = Person::new("stop");
+    p.set_up();
+    for i in 0..6 {
+        p.write(&format!("docs/big{i}.bin"), &"0123456789abcdef".repeat(1000).chars().map(|c| ((c as u8) + i) as char).collect::<String>());
+        std::fs::write(p.at(&format!("docs/r{i}.bin")), secrets::generate_password().repeat(30_000)).unwrap();
+    }
+    std::env::set_var("GBACKUP_SLOW_KBS", "20");
+    p.press("Back Up Now");
+    assert!(p.window.state().busy());
+    p.press("Pause");
+    assert!(control::paused());
+    // Looking through an older point in time works while the backup is paused.
+    p.press("Browse files");
+    p.wait("a.txt");
+    p.press("Back");
+    p.press("Resume");
+    assert!(!control::paused());
+    // A second backup cannot be started on top, and removing waits.
+    assert!(!p.can_press("Verify"));
+    p.press("Stop");
+    p.idle();
+    p.wait("Stopped");
+    assert!(p.config().state("docs").stopped_by_person);
+    std::env::remove_var("GBACKUP_SLOW_KBS");
+    p.back_up();
+    p.wait_until("the list", |p| p.points() == 2);
+
+    // The drive is pulled out during a backup: said in plain words, and it goes on once it is back.
+    p.write("docs/new.txt", "new");
+    std::env::set_var("GBACKUP_SLOW_KBS", "20");
+    std::fs::write(p.at("docs/r9.bin"), secrets::generate_password().repeat(30_000)).unwrap();
+    p.press("Back Up Now");
+    p.window.run_steps(10);
+    std::fs::rename(p.at("drive"), p.at("drive-away")).unwrap();
+    p.wait("not connected");
+    assert!(!p.sees("Your files are safe") && !p.sees("Backup complete"));
+    std::env::remove_var("GBACKUP_SLOW_KBS");
+    p.idle();
+    // With the drive away the page says so, and not "0 restore points".
+    p.reopen();
+    p.wait("Connect it to see its points in time");
+    let _ = std::fs::remove_dir_all(p.at("drive"));
+    std::fs::rename(p.at("drive-away"), p.at("drive")).unwrap();
+    p.press("Look again");
+    p.wait("Restore all…");
+    p.back_up();
+    std::fs::create_dir_all(p.at("all")).unwrap();
+    p.wait("Restore all…");
+    p.will_pick("all");
+    p.press("Restore all…");
+    p.idle();
+    same(&p.at("docs"), &p.at("all"));
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+#[test]
+fn rename_remove_and_connect_again() {
+    let mut p = Person::new("remove");
+    p.set_up();
+    let password = secrets::keychain_password("docs").unwrap();
+    // A walkthrough left half-way is still there, and Cancel ends it.
+    p.press("New backup");
+    p.will_pick("docs");
+    p.press("Add another folder…");
+    p.press("Settings");
+    p.press("Done");
+    assert!(p.sees("Which folders should be protected?"), "the answers are gone");
+    p.press("Cancel");
+
+    // Remove, and "No, keep it".
+    p.press("Remove this backup…");
+    p.wait("Also delete the backed-up files");
+    p.press("No, keep it");
+    assert_eq!(p.config().plans.len(), 1);
+    // Remove it: what is backed up stays, and so does its password.
+    p.press("Remove this backup…");
+    p.wait("Also delete the backed-up files");
+    p.press("Yes, remove it");
+    assert!(p.config().plans.is_empty() && p.at("drive/GBackup/docs/config").is_file());
+    assert_eq!(secrets::keychain_password("docs").unwrap(), password);
+
+    // "I already have a backup": a wrong password says so, the right one opens it.
+    p.press("Set up a backup");
+    p.will_pick("drive");
+    p.press("I already have a backup");
+    p.type_into(0, "not-it");
+    p.press("Connect");
+    p.wait("wrong password");
+    p.press("Cancel");
+    p.will_pick("drive");
+    p.press("I already have a backup");
+    p.type_into(0, &password);
+    p.press("Connect");
+    p.wait("Restore all…");
+    std::fs::create_dir_all(p.at("back")).unwrap();
+    p.will_pick("back");
+    p.press("Restore all…");
+    p.idle();
+    same(&p.at("docs"), &p.at("back"));
+
+    // The keychain lost the password: it can be typed again.
+    secrets::delete_password("docs").unwrap();
+    p.reopen();
+    p.wait("The recovery password is needed");
+    p.type_into(0, &password);
+    p.press("Save");
+    p.wait("Backups and restores work again");
+    assert_eq!(secrets::keychain_password("docs").unwrap(), password);
+
+    // Remove it with its files: this backup's folder goes, what lies beside it stays.
+    p.write("drive/GBackup/other/keep.txt", "keep");
+    p.press("Remove this backup…");
+    p.wait("Also delete the backed-up files");
+    p.press("Also delete the backed-up files");
+    p.press("Remove it and delete the backed-up files");
+    p.wait_until("the backup to go", |p| p.config().plans.is_empty());
+    assert!(!p.at("drive/GBackup/docs").exists());
+    assert_eq!(p.read("drive/GBackup/other/keep.txt"), "keep");
+    assert_eq!(p.read("docs/a.txt"), "first", "the person's own files");
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+/// With a question open, no key takes the answer that cannot be undone, and none reaches what lies behind.
+#[test]
+fn keys_never_answer_a_question_that_destroys() {
+    use egui::Key;
+    let mut p = Person::new("keys");
+    p.set_up();
+    let twice = |p: &mut Person, key: Key| {
+        for _ in 0..2 {
+            p.window.key_press(key);
+            p.window.run_steps(2);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        p.window.run_steps(3);
+        assert!(!p.window.state().busy(), "{key:?} started a job behind the question");
+        assert_eq!(p.config().plans.len(), 1, "{key:?} removed the backup");
+        assert!(p.at("drive/GBackup/docs/config").is_file(), "{key:?} deleted the backed-up files");
+    };
+    let keys = [Key::Enter, Key::Delete, Key::Backspace, Key::Space, Key::Escape];
+    for with_files in [false, true] {
+        for key in keys {
+            // Asked for with the keyboard, so the button behind holds the focus.
+            p.window.query_all_by_label_contains("Remove this backup…").next().unwrap().focus();
+            p.window.run_steps(2);
+            p.window.key_press(Key::Enter);
+            p.window.run_steps(2);
+            p.wait("Also delete the backed-up files");
+            if with_files {
+                p.press("Also delete the backed-up files");
+                assert!(p.sees("This will be deleted for good:"));
+            }
+            twice(&mut p, key);
+            if p.sees("Are you sure?") {
+                // Space on the tick box may untick it; the question itself is still open.
+                p.press("No, keep it");
+            }
+            assert!(!p.sees("Are you sure?"));
+        }
+    }
+    // Shorter history, asked in the page.
+    for key in keys {
+        p.choose("Smart (recommended)", "Recent only");
+        twice(&mut p, key);
+        assert_eq!(p.config().plans[0].retention, gbackup_core::config::Retention::Smart, "{key:?} shortened the history");
+        if p.sees("Keep it as it was") {
+            p.press("Keep it as it was");
+        }
+    }
+    // Quit while a backup runs: only Escape and the button answer, and Escape stays.
+    std::env::set_var("GBACKUP_SLOW_KBS", "20");
+    std::fs::write(p.at("docs/r.bin"), secrets::generate_password().repeat(30_000)).unwrap();
+    p.press("Back Up Now");
+    for key in keys {
+        let ctx = p.window.ctx.clone();
+        p.window.state_mut().quit(&ctx);
+        p.window.run_steps(2);
+        assert!(p.sees("A backup is running"));
+        for _ in 0..2 {
+            p.window.key_press(key);
+            p.window.run_steps(2);
+        }
+        assert!(!p.window.state().quitting, "{key:?} quit in the middle of a backup");
+        assert!(p.window.state().busy() && !control::stopping() && !control::paused(), "{key:?} reached the backup behind the question");
+        if p.sees("Keep running") {
+            p.press("Keep running");
+        }
+    }
+    std::env::remove_var("GBACKUP_SLOW_KBS");
+    p.press("Stop");
+    p.idle();
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+/// Pictures of every page in the smallest window, to look at: drawn without a screen.
+/// `GBACKUP_SHOTS=<folder> GBACKUP_SHOT_LANGS=de,pl cargo test -p gbackup-app shots -- --ignored`
+#[test]
+#[ignore]
+fn shots() {
+    let out = PathBuf::from(std::env::var("GBACKUP_SHOTS").expect("GBACKUP_SHOTS"));
+    std::fs::create_dir_all(&out).unwrap();
+    let mut p = Person::new("shots");
+    p.set_up();
+    std::fs::create_dir_all(p.at("A second folder with quite a long name/photos of the summer")).unwrap();
+    let mut config = p.config();
+    let second = p.at("A second folder with quite a long name/photos of the summer");
+    config.plans[0].sources.push(second);
+    config.save().unwrap();
+    for lang in std::env::var("GBACKUP_SHOT_LANGS").unwrap_or("en,de".into()).split(',') {
+        let mut config = p.config();
+        config.settings.language = lang.into();
+        config.save().unwrap();
+        let mut window = Harness::builder().with_size([820.0, 560.0]).with_accessibility_check(false).allow_missing_glyphs().wgpu().build_eframe(|cc| App::new(cc));
+        let mut snap = |window: &mut Harness<'static, App>, name: &str| {
+            for _ in 0..12 {
+                window.step();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let picture = window.render().unwrap();
+            let file = std::fs::File::create(out.join(format!("{lang}-{name}.png"))).unwrap();
+            let mut png = png::Encoder::new(file, picture.width(), picture.height());
+            png.set_color(png::ColorType::Rgba);
+            png.write_header().unwrap().write_image_data(picture.as_raw()).unwrap();
+        };
+        snap(&mut window, "plan");
+        let mut state = p.config().state("docs");
+        state.files_before = Some(12_345);
+        p.config().save_state("docs", &state).unwrap();
+        snap(&mut window, "fewer");
+        state.files_before = None;
+        state.last_error = Some(format!("folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders", p.at("docs").display()));
+        p.config().save_state("docs", &state).unwrap();
+        window.set_size(egui::vec2(820.0, 1500.0));
+        snap(&mut window, "error-whole-page");
+        window.set_size(egui::vec2(820.0, 560.0));
+        state.last_error = None;
+        p.config().save_state("docs", &state).unwrap();
+        window.state_mut().pending_remove = Some("docs".into());
+        snap(&mut window, "remove");
+        window.state_mut().pending_remove = None;
+        window.state_mut().settings_open = true;
+        snap(&mut window, "settings");
+        window.state_mut().settings_open = false;
+        for step in 0..=5 {
+            let mut form = crate::app::new_plan_form(true);
+            form.step = step;
+            form.name = "documents".into();
+            form.sources = vec![p.at("docs"), p.at("A second folder with quite a long name/photos of the summer")];
+            form.destination = p.at("drive/GBackup/docs").display().to_string();
+            window.state_mut().form = Some(form);
+            snap(&mut window, &format!("walk{step}"));
+        }
+        window.state_mut().form = None;
+        window.state_mut().autobrowse = Some("docs".into());
+        window.run_steps(3);
+        std::thread::sleep(Duration::from_millis(900));
+        snap(&mut window, "browse");
+    }
+    let _ = std::fs::remove_dir_all(&p.root);
+}

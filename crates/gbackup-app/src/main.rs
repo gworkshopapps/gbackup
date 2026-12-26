@@ -6,6 +6,8 @@ mod access_help;
 #[cfg(target_os = "macos")]
 mod access_mac;
 mod app;
+#[cfg(test)]
+mod everyday;
 mod i18n;
 mod jobs;
 mod logo;

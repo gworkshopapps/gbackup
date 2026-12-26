@@ -15,6 +15,8 @@ impl App {
         let mut ask_remove = None;
         let mut job_click: Option<(Plan, JobAct)> = None;
         let mut ask_rename: Option<String> = None;
+        // Many backups scroll; the buttons below stay in the window.
+        egui::ScrollArea::vertical().max_height((ui.available_height() - 210.0).max(110.0)).show(ui, |ui| {
         for plan in &self.config.plans {
             let (_, color) = health(&self.config, plan);
             // Marked only while its own page (or its file browser) is what the right side shows.
@@ -93,6 +95,7 @@ impl App {
                 }
             });
         }
+        });
         if let Some((plan, act)) = job_click {
             self.job_act(ctx, &plan, act);
         }

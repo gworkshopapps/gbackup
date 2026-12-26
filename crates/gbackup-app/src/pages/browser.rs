@@ -121,7 +121,7 @@ impl App {
 
     /// Ask where to put it, then restore one file or folder from a point in time.
     pub(crate) fn restore_item(&mut self, ctx: &egui::Context, plan: Plan, snapshot: String, path: String) {
-        let Some(target) = rfd::FileDialog::new().set_title(tr("Restore into this folder")).pick_folder().map(safe_restore_target) else { return };
+        let Some(target) = pick_folder("Restore into this folder").map(safe_restore_target) else { return };
         let name = plan.name.clone();
         self.browser = None;
         self.start(ctx, &name, "Restoring", move |sink| {

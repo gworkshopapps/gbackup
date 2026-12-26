@@ -16,12 +16,12 @@ pub(crate) fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &
     ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| {
         if ui.button(ic(icon::FOLDER, "Leave out a folder…")).clicked() {
-            for dir in rfd::FileDialog::new().pick_folders().unwrap_or_default() {
+            for dir in pick("", Pick::Folders) {
                 add_rule(excludes, gbackup_core::filters::exactly(&dir));
             }
         }
         if ui.button(ic(icon::FILE, "Leave out a file…")).clicked() {
-            for file in rfd::FileDialog::new().pick_files().unwrap_or_default() {
+            for file in pick("", Pick::Files) {
                 add_rule(excludes, gbackup_core::filters::exactly(&file));
             }
         }

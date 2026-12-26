@@ -1,6 +1,6 @@
 # Known limits
 
-What GBackup does not do, and what has not been tested yet. As of version 0.7.18.
+What GBackup does not do, and what has not been tested yet. As of version 0.7.22.
 
 ## Your password
 
@@ -23,6 +23,7 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.18
 ## Where a backup can go
 
 - **Give each computer its own backup folder.** Two computers sharing one is not tested.
+- **Backups made by other programs cannot be opened,** those of restic included. The other way round works: restic can read a backup GBackup made.
 - **One backup goes to one place.** For a second copy, make a second backup, or a [recovery drive](12-recovery-drive.md).
 - **Cloud storage is a preview.** It is set up at the command line, and no cloud service has been tested from start to end yet. Do not let it be your only copy. See [Back up to cloud storage](04-cloud.md).
 
@@ -39,7 +40,7 @@ Every version restores files in automatic tests and compares them with the origi
 
 - restoring a whole folder on a real Linux PC (a virtual one has been tried)
 - restoring a whole folder from a NAS or a USB drive and comparing every file
-- losing the connection, or pulling out the drive, during a restore
+- pulling out a real USB drive during a restore (it has been tried with a disk image: the restore waits and carries on, or says that the files are not complete)
 
 What has been tried on real computers, with every file compared: restoring a whole folder from Mac to Windows and from Windows to Mac.
 

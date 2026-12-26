@@ -2,7 +2,7 @@
 
 Normally a restore fetches your files from the backup destination. Over the internet that can take hours.
 
-**Fast restore keeps a second copy of the backup on this computer** (or on a drive attached to it). Restores then read from that copy: no download, and they work with no connection at all.
+**Fast restore keeps a second copy of the backup on this computer** (or on a drive attached to it). Restores then read from that copy: no download, and they work with no connection at all. When the destination is not connected, the page lists the points in time of the local copy.
 
 ## The trade
 

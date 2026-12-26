@@ -28,6 +28,8 @@ gbackup plan share papers --add smb://192.168.0.2/Backups   # another address fo
 gbackup plan remove papers             # removes the plan, never the backed-up data
 ```
 
+Folders later on: `gbackup plan folders documents --add ~/Music`, or `--remove`. Developer build files: `gbackup plan filter documents --on build-files`, or `--off`.
+
 Extra exclusions: `--exclude '**/*.iso'`. To include build files: `--keep-build-files`.
 
 A backup that already exists, and a copy to keep somewhere safe:
@@ -52,7 +54,7 @@ In the app, **Settings** and a running backup's page have **Open the log**, and 
 
 ## For scripts and AI agents
 
-Add `--json` to any command for structured output on standard output. Progress and notes go to standard error, so the JSON stays clean. `--quiet` turns progress off.
+Add `--json` to any command for structured output on standard output. Progress and notes go to standard error, so the JSON stays clean. `--quiet` turns progress off. A command ends with 0 when it went well, with 1 when it did not, and `check` with 2 when it found a problem in the backup.
 
 ```sh
 gbackup --json status

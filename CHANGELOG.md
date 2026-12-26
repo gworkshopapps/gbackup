@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.7.22
+
+A second full review, with the everyday actions done one by one in the app. Those are now automatic tests on every system.
+
+**Your files**
+
+- **Leaving out one folder leaves out only that one.** A chosen folder with a comma or brackets in its name, such as `Smith, John` or `Photos [2019]`, was read as several rules or as a pattern: other folders were left out instead. If you chose such a folder, look at **Left out** on the backup's page and choose it again.
+- **A backup that suddenly holds far fewer files is no longer shown as green.** An emptied folder or a drive that was not there used to end in "Your files are safe". Now the page says what happened, and nothing older is removed until it is settled.
+- **Old points in time are thinned out again.** One file that was skipped every time kept the clean-up from ever running, so the backup kept growing. If that was so for you, the next backup removes what your history rule says.
+- **Command line:** `restore --overwrite` replaces a link that lies where a file goes. It used to write through it, into the file the link points to.
+- **Windows:** a backup kept inside a folder it protects no longer backs itself up.
+
+**Saying what is so**
+
+- A failed automatic backup, or damage found by the weekly check, is told by a notification also while the window is closed.
+- `gbackup status` and AI assistants no longer say "protected" when a check found damage or files were skipped.
+- Only reading everything back counts as "verified".
+- A full drive, a folder that is gone and a drive that is not connected are said in plain words, with what to do.
+
+**In the app**
+
+- **Take a folder out of a backup:** Remove, beside each folder.
+- When the destination is not connected, the points in time of the fast-restore copy are listed, to browse and restore.
+- All points in time can be reached, not only the newest 50, and on a network drive the list shows as soon as it is read.
+- When the keychain has lost the recovery password, the page asks for it.
+- Browsing works while a backup is paused. Deleting a backup with its files shows as a job. Connecting to a backup and removing one no longer hold up the window.
+- A half-filled walkthrough is kept when you look at something else. **Check for updates** shows its answer. On Windows, the path in the file browser leads up folder by folder.
+
+**Command line and assistants**
+
+- A backup cannot be given a name that differs from another only in upper and lower case. A refused rename no longer moves the other backup's password.
+- An AI assistant cannot choose a history rule that keeps less, and a rule that would leave out everything, or that cannot be read, is refused everywhere.
+- Problem reports no longer hold a single name in backticks, and storage sign-ins are not printed.
+- `plan folders --remove`, `plan filter --on/--off build-files`. A typing mistake ends with 1; 2 is only for a check that found a problem.
+
 ## 0.7.21
 
 - **An update download that breaks off is tried again by itself**, up to three times. Before, a slow moment at the server ended the update with a message and you had to press again.

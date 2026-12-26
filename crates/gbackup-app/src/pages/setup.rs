@@ -15,7 +15,7 @@ impl App {
     /// The walkthrough for setting up a backup: one decision per page.
     /// Ask where the existing backup is.
     pub(crate) fn pick_existing(&mut self) {
-        let Some(folder) = rfd::FileDialog::new().set_title(tr("Choose the drive or folder that holds the backup")).pick_folder() else { return };
+        let Some(folder) = pick_folder("Choose the drive or folder that holds the backup") else { return };
         let error = not_found_in(&folder);
         self.connect = Some(Connect { found: error.is_none(), folder, password: String::new(), error, opening: None });
     }
@@ -201,11 +201,9 @@ impl App {
                     }
                     ui.add_space(4.0);
                     if ui.button(ic(icon::FOLDER, "Add another folder…")).clicked() {
-                        if let Some(dirs) = rfd::FileDialog::new().pick_folders() {
-                            for d in dirs {
-                                if !form.sources.contains(&d) {
-                                    form.sources.push(d);
-                                }
+                        for d in pick("", Pick::Folders) {
+                            if !form.sources.contains(&d) {
+                                form.sources.push(d);
                             }
                         }
                     }
@@ -267,7 +265,7 @@ impl App {
                             form.places = space::connected_places();
                         }
                         if ui.button(ic(icon::FOLDER_OPEN, "Choose another folder…")).clicked() {
-                            if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                            if let Some(d) = pick_folder("") {
                                 // A folder that already is a backup is used as it is.
                                 form.destination = if d.join("config").is_file() {
                                     d.display().to_string()
@@ -376,7 +374,7 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.add(egui::TextEdit::singleline(&mut form.fast_path).desired_width(400.0).hint_text(tr("Folder for the local copy")));
                             if ui.button(tr("Choose…")).clicked() {
-                                if let Some(d) = rfd::FileDialog::new().pick_folder() {
+                                if let Some(d) = pick_folder("") {
                                     form.fast_path = d.join(format!("GBackup-fast-restore-{}", form.name)).display().to_string();
                                 }
                             }

@@ -65,7 +65,7 @@ gbackup plan filter documents --skip '*.psd' --skip 'Old Stuff'
 gbackup plan filter documents --unskip '*.psd'
 ```
 
-When creating a plan, `--filter <name>` chooses filters, `--no-filters` starts with none, and `--exclude` adds your own.
+When creating a plan, `--filter <name>` chooses filters, `--no-filters` starts with none (developer build files are then included too), and `--exclude` adds your own.
 
 ## If you back up the Applications folder on purpose
 

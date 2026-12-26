@@ -269,7 +269,7 @@ impl App {
                         &mut cols[2],
                         "Restore points",
                         // Not read yet, or out of reach: that is not none.
-                        &if info.loading || info.snapshots.is_err() { "–".to_string() } else { grouped(snaps.len() as u64) },
+                        &if info.snapshots.is_err() || info.loading && snaps.is_empty() { "–".to_string() } else { grouped(snaps.len() as u64) },
                         &if fast > 0 { format!("{fast} with fast restore") } else { "to go back to".into() },
                         None,
                     );
@@ -305,9 +305,9 @@ impl App {
                 ui.label(RichText::new(tr(if plan.sources.len() == 1 { "Folder" } else { "Folders" })).color(DIM));
                 ui.vertical(|ui| {
                     for folder in &plan.sources {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(folder.display().to_string());
+                        ui.horizontal_top(|ui| {
                             if plan.sources.len() == 1 {
+                                ui.add(egui::Label::new(folder.display().to_string()).wrap());
                                 return;
                             }
                             // Asked again inside the little menu: a slip must not leave a folder unprotected.
@@ -325,12 +325,14 @@ impl App {
                                     }
                                 });
                             });
+                            // After the button, so a long path cannot push it away or break it.
+                            ui.add(egui::Label::new(folder.display().to_string()).wrap());
                         });
                     }
                     // One more folder, from the next backup on. One that is already protected changes nothing.
                     let add = ui.add_enabled(!busy, egui::Button::new(ic(icon::FOLDER, "Add another folder…")).small());
                     if add.on_hover_text(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).clicked() {
-                        if let (Some(folders), Ok(mut fresh)) = (rfd::FileDialog::new().pick_folders(), Config::load()) {
+                        if let (folders, Ok(mut fresh)) = (pick("", Pick::Folders), Config::load()) {
                             let added = fresh.plan_mut(&plan.name).map(|p| folders.iter().filter(|f| p.add_source(f)).count()).unwrap_or(0);
                             if added > 0 {
                                 self.keep(fresh);
@@ -366,7 +368,7 @@ impl App {
                     row(ui, "Last verified", format!("{}  ({})", date_text(t), tr(human::ago(Some(t)))));
                 }
                 ui.label(RichText::new(tr("Automatic")).color(DIM));
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     let mut chosen = plan.schedule;
                     egui::ComboBox::from_id_salt("schedule").selected_text(tr(chosen.describe())).show_ui(ui, |ui| {
                         let daily = match plan.schedule {
@@ -518,7 +520,7 @@ impl App {
                 ui.label(RichText::new(tr("Recovery drive")).color(DIM));
                 ui.vertical(|ui| {
                     if ui.add_enabled(!busy, egui::Button::new(ic(icon::USB, "Make a recovery drive…")).small()).clicked() {
-                        if let Some(drive) = rfd::FileDialog::new().set_title(tr("Choose the drive for the recovery copy")).pick_folder() {
+                        if let Some(drive) = pick_folder("Choose the drive for the recovery copy") {
                             let plan = plan.clone();
                             let name = plan.name.clone();
                             self.start(ctx, &name, "Making a recovery drive", move |sink| {
@@ -587,7 +589,8 @@ impl App {
             ui.label(RichText::new(tr("Points in time you can restore")).strong());
             permissions_note(ui);
             match &info.snapshots {
-                _ if info.loading => {
+                // Read again after every job: what is known stays on show meanwhile.
+                known if info.loading && !known.as_ref().is_ok_and(|s| !s.is_empty()) => {
                     ui.horizontal(|ui| {
                         ui.spinner();
                         ui.label(RichText::new(tr("Reading the backup…")).color(DIM));
@@ -614,7 +617,7 @@ impl App {
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
-                                if let Some(target) = rfd::FileDialog::new().set_title(tr("Restore into this folder")).pick_folder().map(safe_restore_target) {
+                                if let Some(target) = pick_folder("Restore into this folder").map(safe_restore_target) {
                                     let (p, id) = (plan.clone(), s.id.clone());
                                     self.start(ctx, &plan.name, "Restoring", move |sink| {
                                         let config = Config::load().map_err(|e| e.to_string())?;

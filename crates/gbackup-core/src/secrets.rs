@@ -8,8 +8,46 @@ const SERVICE: &str = "gbackup";
 /// Environment override, used by scripts, CI and headless servers with no keychain.
 pub const PASSWORD_ENV: &str = "GBACKUP_PASSWORD";
 
-fn entry(plan: &str) -> Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, plan).map_err(|e| Error::Keychain(e.to_string()))
+/// Tests keep passwords here, in memory: never in this computer's own keychain.
+static IN_MEMORY: std::sync::Mutex<Option<std::collections::HashMap<String, String>>> = std::sync::Mutex::new(None);
+
+#[doc(hidden)]
+pub fn keep_in_memory_for_tests() {
+    *IN_MEMORY.lock().unwrap() = Some(Default::default());
+}
+
+struct Entry(String);
+
+fn entry(plan: &str) -> Result<Entry> {
+    Ok(Entry(plan.to_string()))
+}
+
+impl Entry {
+    fn real(&self) -> keyring::Result<keyring::Entry> {
+        keyring::Entry::new(SERVICE, &self.0)
+    }
+
+    fn get_password(&self) -> keyring::Result<String> {
+        if let Some(kept) = IN_MEMORY.lock().ok().as_deref().and_then(Option::as_ref) {
+            return kept.get(&self.0).cloned().ok_or(keyring::Error::NoEntry);
+        }
+        self.real()?.get_password()
+    }
+
+    fn set_password(&self, password: &str) -> keyring::Result<()> {
+        if let Some(kept) = IN_MEMORY.lock().ok().as_deref_mut().and_then(Option::as_mut) {
+            kept.insert(self.0.clone(), password.to_string());
+            return Ok(());
+        }
+        self.real()?.set_password(password)
+    }
+
+    fn delete_credential(&self) -> keyring::Result<()> {
+        if let Some(kept) = IN_MEMORY.lock().ok().as_deref_mut().and_then(Option::as_mut) {
+            return kept.remove(&self.0).map(|_| ()).ok_or(keyring::Error::NoEntry);
+        }
+        self.real()?.delete_credential()
+    }
 }
 
 /// Set to skip the keychain entirely (tests, headless machines).

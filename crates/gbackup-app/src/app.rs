@@ -231,10 +231,11 @@ impl App {
         let (config, settings_problem) = load_settings();
         i18n::set(if config.settings.language.is_empty() { i18n::system_language() } else { &config.settings.language });
         style(&cc.egui_ctx);
+        #[cfg(not(test))]
         tray::watch_dock_clicks(&cc.egui_ctx);
         // Said before the first notification: left unsaid, the library asks macOS for
         // an app called "use_default", and a "Choose Application" window comes up.
-        #[cfg(target_os = "macos")]
+        #[cfg(all(target_os = "macos", not(test)))]
         let _ = notify_rust::set_application("io.gworkshop.gbackup");
         let selected = config.plans.first().map(|p| p.name.clone());
         let app = Self {
@@ -508,6 +509,9 @@ impl App {
         }
         let (title, body) = (title.to_string(), body.to_string());
         gbackup_core::logfile::write(&format!("told the person: {title}"));
+        if cfg!(test) {
+            return;
+        }
         // Never on the window's own thread: on a Mac, showing one there runs the
         // window's events inside the event being handled, and the app is ended.
         std::thread::spawn(move || notify_rust::Notification::new().appname("GBackup").summary(&title).body(&body).show().map(|_| ()));
@@ -565,7 +569,7 @@ impl App {
         // The File, Edit, View and Help menus, rewritten when the language changes.
         if self.menu_lang != i18n::current() {
             self.menu_lang = i18n::current();
-            self.menu_bar = MenuBar::install();
+            self.menu_bar = if cfg!(test) { None } else { MenuBar::install() };
         }
 
         // Menu bar / tray menu.
@@ -647,6 +651,7 @@ fn load_settings() -> (Config, Option<String>) {
 mod settings_tests {
     #[test]
     fn settings_that_cannot_be_read_are_a_problem_not_a_fresh_start() {
+        let _alone = crate::everyday::alone();
         let dir = std::env::temp_dir().join(format!("gbackup-settings-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::env::set_var("GBACKUP_HOME", &dir);
@@ -663,6 +668,7 @@ mod settings_tests {
 mod job_tests {
     #[test]
     fn a_stopped_or_paused_job_leaves_no_switch_behind() {
+        let _alone = crate::everyday::alone();
         use gbackup_core::control;
         let (outcome, stopped) = super::job_outcome(|| {
             control::stop();

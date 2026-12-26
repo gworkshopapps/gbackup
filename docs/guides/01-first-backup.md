@@ -18,7 +18,7 @@ macOS keeps Photos, Mail, Messages and some other folders locked until you allow
 
 Tick the folders you could not re-create. Documents, Desktop and Pictures are offered; **Add another folder** picks any other.
 
-You can add more later: on the backup's page, **Add another folder** is under the list of folders. The new folder is in the backup from the next one on.
+You can add more later: on the backup's page, **Add another folder** is under the list of folders. The new folder is in the backup from the next one on. With more than one folder, **Remove** beside a folder takes it out again: points in time from before still have it.
 
 ## 2. What to leave out
 
@@ -60,6 +60,8 @@ A backup with a schedule is then checked by itself once a week, see [Automatic b
 |---|---|---|
 | Green | Protected | The last backup went well. If anything was skipped, it was only locked files of the system itself. |
 | Yellow | Backed up, some items skipped | The backup went well, but something that may be yours could not be read, if only one file. |
+| Yellow | Far fewer files than before | The last backup holds less than half the files of the one before, or none. A folder may have been emptied, or its drive was not connected. Older points in time still have the files, and none are removed until the files are back or you press **That is right, I removed them**. |
+| Yellow | The folders were empty | There was nothing to back up. |
 | Yellow | Not backed up yet, or Backup is getting old | There is no backup yet, or the last one is more than 3 days old. |
 | Red | Needs attention | The last backup failed. The page says why. |
 | Red | The backup has a problem | A check found stored data damaged or missing. Keep your files, press **Back Up Now**, then **Verify**. See below. |

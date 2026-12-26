@@ -346,7 +346,7 @@ impl eframe::App for App {
                         if ui.add_enabled(!working, yes.min_size(egui::vec2(140.0, 36.0))).clicked() {
                             answer = Some(true);
                         }
-                        if ui.add(egui::Button::new(tr("No, keep it")).min_size(egui::vec2(140.0, 36.0))).clicked() {
+                        if ui.add(egui::Button::new(tr("No, keep it")).min_size(egui::vec2(140.0, 36.0))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                             answer = Some(false);
                         }
                     });

@@ -22,7 +22,43 @@ pub(crate) fn open_in_system(path: &std::path::Path) {
     } else {
         "xdg-open"
     };
+    if cfg!(test) {
+        return;
+    }
     let _ = std::process::Command::new(program).arg(path).spawn();
+}
+
+/// What the system's own window asks for.
+pub(crate) enum Pick {
+    Folder,
+    Folders,
+    Files,
+}
+
+/// Ask with the system's own window. Nothing when the person cancels.
+pub(crate) fn pick(title: &str, what: Pick) -> Vec<PathBuf> {
+    #[cfg(test)]
+    {
+        let _ = (title, what);
+        return crate::everyday::picked();
+    }
+    #[cfg(not(test))]
+    {
+        let mut window = rfd::FileDialog::new();
+        if !title.is_empty() {
+            window = window.set_title(tr(title));
+        }
+        match what {
+            Pick::Folder => window.pick_folder().map(|f| vec![f]),
+            Pick::Folders => window.pick_folders(),
+            Pick::Files => window.pick_files(),
+        }
+        .unwrap_or_default()
+    }
+}
+
+pub(crate) fn pick_folder(title: &str) -> Option<PathBuf> {
+    pick(title, Pick::Folder).into_iter().next()
 }
 
 /// What to paste into a bug report: version, system and the recent log, with
@@ -65,6 +101,9 @@ pub(crate) fn diagnostics() -> String {
 /// Whether GBackup may read everything, looked up at most every few seconds
 /// (it is asked for on every frame the backup's page is drawn).
 pub(crate) fn full_access() -> Option<bool> {
+    if cfg!(test) {
+        return None;
+    }
     static SEEN: Mutex<Option<(Instant, Option<bool>)>> = Mutex::new(None);
     let mut seen = SEEN.lock().ok()?;
     if let Some((when, answer)) = *seen {

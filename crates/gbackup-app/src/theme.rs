@@ -127,7 +127,8 @@ pub(crate) fn style(ctx: &egui::Context) {
     v.override_text_color = Some(TEXT);
     v.selection.bg_fill = ACCENT.gamma_multiply(0.35);
     v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, LINE);
-    v.widgets.inactive.bg_fill = Color32::from_rgb(38, 43, 54);
+    // Tick boxes and round choices are drawn with this one: unticked, they must still be seen on a card.
+    v.widgets.inactive.bg_fill = Color32::from_rgb(74, 84, 104);
     v.widgets.inactive.weak_bg_fill = Color32::from_rgb(38, 43, 54);
     v.widgets.hovered.weak_bg_fill = Color32::from_rgb(50, 57, 71);
     v.widgets.active.weak_bg_fill = Color32::from_rgb(58, 66, 82);
