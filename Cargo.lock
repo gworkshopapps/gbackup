@@ -2350,7 +2350,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup"
-version = "0.7.24"
+version = "0.7.25"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup-app"
-version = "0.7.24"
+version = "0.7.25"
 dependencies = [
  "arboard",
  "chrono",
@@ -2390,7 +2390,7 @@ dependencies = [
 
 [[package]]
 name = "gbackup-core"
-version = "0.7.24"
+version = "0.7.25"
 dependencies = [
  "bytes",
  "chrono",

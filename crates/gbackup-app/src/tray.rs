@@ -359,8 +359,9 @@ impl App {
             lines.push(TrayLine::Sep);
         } else if !self.config.plans.is_empty() {
             for plan in self.config.plans.iter().take(5) {
-                let last = human::ago(self.config.state(&plan.name).last_success_unix);
-                lines.push(TrayLine::Info(format!("{}  {}", plan.name, tr(format!("·  last backup {last}")))));
+                let [status, when, next] = glance(&self.config.state(&plan.name), plan.schedule, self.auto.get(&plan.name), false, chrono::Utc::now().timestamp());
+                lines.push(TrayLine::Info(format!("{}:  {}, {}", plan.name, tr(status.big), tr(when.big))));
+                lines.push(TrayLine::Info(format!("      {}:  {}", tr("Next backup"), tr(next.big))));
             }
             lines.push(TrayLine::Sep);
         }

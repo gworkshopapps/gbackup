@@ -51,9 +51,18 @@ impl App {
                             job_at = job_row_icons(ui, job, quiet);
                         }
                         // The name takes what is left and is cut short rather than pushed off the edge.
+                        // Under it, how long ago its last backup was.
                         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                             let name = RichText::new(&plan.name);
-                            ui.add(egui::Label::new(if selected { name.strong().color(Color32::WHITE) } else { name }).truncate().selectable(false));
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                ui.add(egui::Label::new(if selected { name.strong().color(Color32::WHITE) } else { name }).truncate().selectable(false));
+                                let ago = match self.config.state(&plan.name).last_success_unix {
+                                    Some(t) => tr(human::ago(Some(t))),
+                                    None => tr("no backup yet"),
+                                };
+                                ui.add(egui::Label::new(RichText::new(ago).size(11.0).color(quiet)).truncate().selectable(false));
+                            });
                         });
                     });
                 });

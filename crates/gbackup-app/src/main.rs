@@ -8,6 +8,7 @@ mod access_mac;
 mod app;
 #[cfg(test)]
 mod everyday;
+mod glance;
 mod i18n;
 mod jobs;
 mod logo;
@@ -39,6 +40,7 @@ pub(crate) use access::*;
 pub(crate) use access_help::*;
 pub(crate) use app::*;
 pub(crate) use jobs::*;
+pub(crate) use glance::*;
 pub(crate) use menu::*;
 pub(crate) use room::*;
 pub(crate) use run::*;

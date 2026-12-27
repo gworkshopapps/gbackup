@@ -18,7 +18,7 @@ impl App {
 
     pub(crate) fn plan_ui(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, plan: Plan) {
         let state = self.config.state(&plan.name);
-        let (label, color) = health(&self.config, &plan);
+        let (_, color) = health(&self.config, &plan);
         let busy = self.busy();
 
         // The name and the buttons share a line; the status has one of its own, so
@@ -44,25 +44,21 @@ impl App {
                 });
             });
         });
-        ui.horizontal_wrapped(|ui| {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-            ui.painter().circle_filled(rect.center(), 5.0, color);
-            ui.label(RichText::new(tr(label)).color(color).strong());
-            ui.label(RichText::new(tf("·  last backup {}", &[&tr(human::ago(state.last_success_unix))])).color(DIM));
-        });
-        // One quiet line about the automatic schedule. No pop-ups, no nagging.
-        match self.auto.get(&plan.name) {
-            Some(Auto::Held { hold, .. }) => {
-                ui.label(RichText::new(tr(hold.describe())).color(WARN));
-            }
-            Some(Auto::Waiting { next_unix }) => {
-                ui.label(RichText::new(tr(format!("Next automatic backup: {}", date_text(*next_unix)))).color(DIM));
-            }
-            // Once it runs, the page shows that itself.
-            Some(Auto::Due) if self.running_plan().as_deref() != Some(plan.name.as_str()) => {
-                ui.label(RichText::new(tr("Automatic backup is starting.")).color(DIM));
-            }
-            _ => {}
+        // Status, when, next: before anything else.
+        let running = self.run.lock().ok().is_some_and(|r| r.as_ref().is_some_and(|r| r.plan == plan.name && r.kind == "Backing up" && r.outcome.is_none()));
+        let facts = glance(&state, plan.schedule, self.auto.get(&plan.name), running, chrono::Utc::now().timestamp());
+        ui.add_space(6.0);
+        glance_ui(ui, &facts);
+        // Why it failed, right here. (While its own card below still tells it, once is enough.)
+        let told_below = self.run.lock().ok().is_some_and(|r| r.as_ref().is_some_and(|r| r.plan == plan.name && matches!(r.outcome, Some(Err(_)))));
+        if let (Some(why), false, false) = (&state.last_error, running, told_below) {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr(why)).size(15.0).color(if state.waiting_for_destination { WARN } else { BAD }));
+        }
+        // Why it waits, in a full sentence.
+        if let Some(Auto::Held { hold, .. }) = self.auto.get(&plan.name) {
+            ui.add_space(4.0);
+            ui.label(RichText::new(tr(hold.describe())).color(WARN));
         }
         ui.add_space(10.0);
         // Scheduled, and yet nothing would run after a restart: offered here, once answered it is gone.
@@ -270,24 +266,16 @@ impl App {
                 let checked = state.last_check_unix.max(state.last_verified_unix);
                 // Not wanted and never done: not mentioned.
                 let show_checked = (by_itself || checked.is_some()) && state.check_problem.is_none();
-                ui.columns(3 + usize::from(show_checked) + usize::from(skipped), |cols| {
+                ui.columns(2 + usize::from(show_checked) + usize::from(skipped), |cols| {
                     cell(
                         &mut cols[0],
-                        "Last backup",
-                        &human::ago(state.last_success_unix),
-                        &state.last_success_unix.map(short_date).unwrap_or_else(|| "Run the first backup".into()),
-                        // Colour only when it means something.
-                        (color != GOOD && state.last_unreadable == 0).then_some(color),
-                    );
-                    cell(
-                        &mut cols[1],
                         "Protected",
                         &state.last_bytes_processed.map(human::bytes).unwrap_or_else(|| "Nothing yet".into()),
                         &state.last_files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default(),
                         None,
                     );
                     cell(
-                        &mut cols[2],
+                        &mut cols[1],
                         "Restore points",
                         // Not read yet, or out of reach: that is not none.
                         &if info.snapshots.is_err() || info.loading && snaps.is_empty() { "–".to_string() } else { grouped(snaps.len() as u64) },
@@ -301,7 +289,7 @@ impl App {
                         };
                         // One that could not be made says so.
                         let missed = by_itself && state.last_check_error.is_some();
-                        cell(&mut cols[3], "Backup checked", &when, if missed { "last try failed" } else { how }, missed.then_some(WARN));
+                        cell(&mut cols[2], "Backup checked", &when, if missed { "last try failed" } else { how }, missed.then_some(WARN));
                     }
                     if skipped {
                         let last = cols.len() - 1;

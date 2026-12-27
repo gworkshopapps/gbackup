@@ -22,6 +22,26 @@ pub(crate) fn date_text(unix: i64) -> String {
     }
 }
 
+/// "today 8:14 AM", "yesterday 11:50 PM", and from then on the date. By the
+/// calendar of this computer: ten minutes after midnight, 11:50 PM was yesterday.
+pub(crate) fn day_text(unix: i64) -> String {
+    day_text_at(unix, chrono::Local::now())
+}
+
+fn day_text_at<Z: chrono::TimeZone>(unix: i64, now: chrono::DateTime<Z>) -> String
+where
+    Z::Offset: std::fmt::Display,
+{
+    let Some(then) = chrono::DateTime::from_timestamp(unix, 0).map(|t| t.with_timezone(&now.timezone())) else { return String::new() };
+    let time = then.format(if i18n::current() == "en" { "%-I:%M %p" } else { "%H:%M" }).to_string();
+    match (now.date_naive() - then.date_naive()).num_days() {
+        0 => tf("today {}", &[&time]),
+        1 => tf("yesterday {}", &[&time]),
+        -1 => tf("tomorrow {}", &[&time]),
+        _ => date_text(unix),
+    }
+}
+
 /// The same without the year when it is this one, for narrow places.
 pub(crate) fn short_date(unix: i64) -> String {
     let year = chrono::Local::now().format("%Y").to_string();
@@ -356,6 +376,33 @@ pub(crate) fn row_backdrop(ui: &egui::Ui, slot: egui::layers::ShapeIdx, rect: eg
         (false, false) => Color32::from_rgb(26, 30, 38),
     };
     ui.painter().set(slot, egui::Shape::rect_filled(rect, 8.0, fill));
+}
+
+#[cfg(test)]
+mod day_tests {
+    use super::*;
+    use chrono::{FixedOffset, TimeZone};
+
+    #[test]
+    fn days_are_told_by_the_calendar_of_the_viewer() {
+        let _alone = crate::everyday::alone();
+        i18n::set("en");
+        // Texas in winter, and a place where it is already the next day.
+        let (here, there) = (FixedOffset::west_opt(6 * 3600).unwrap(), FixedOffset::east_opt(9 * 3600).unwrap());
+        let at = |z: FixedOffset, d, h, m| z.with_ymd_and_hms(2026, 12, d, h, m, 0).unwrap();
+        let backup = at(here, 26, 23, 50).timestamp();
+        assert_eq!(day_text_at(backup, at(here, 26, 23, 58)), "today 11:50 PM");
+        assert_eq!(day_text_at(backup, at(here, 27, 0, 10)), "yesterday 11:50 PM");
+        assert_eq!(day_text_at(backup, at(there, 27, 15, 10)), "today 2:50 PM");
+        // Neither today nor yesterday, and a clock that was wrong: the date itself.
+        for later in [at(here, 28, 0, 10), at(here, 31, 12, 0), at(here, 24, 12, 0)] {
+            assert_eq!(day_text_at(backup, later), date_text(backup));
+        }
+        assert_eq!(day_text_at(backup, at(here, 25, 23, 0)), "tomorrow 11:50 PM");
+        i18n::set("de");
+        assert_eq!(day_text_at(backup, at(here, 27, 0, 10)), "gestern 23:50");
+        i18n::set("en");
+    }
 }
 
 #[cfg(test)]

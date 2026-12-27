@@ -33,14 +33,17 @@ fn pressable(node: &egui_kittest::Node<'_>) -> bool {
 }
 
 /// A file that cannot be made smaller, so sending it slowly takes its time.
-fn noise() -> Vec<u8> {
+/// Slowness (`SLOW`) counts from 4 MB on: 2 seconds for each 4 MB.
+const SLOW: &str = "2000";
+
+fn noise(megabytes: usize) -> Vec<u8> {
     let mut x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64 | 1;
-    (0..1_000_000)
-        .map(|_| {
+    (0..megabytes * 125_000)
+        .flat_map(|_| {
             x ^= x << 13;
             x ^= x >> 7;
             x ^= x << 17;
-            (x >> 24) as u8
+            x.to_le_bytes()
         })
         .collect()
 }
@@ -153,17 +156,29 @@ impl Person {
 
     #[track_caller]
     fn press_nth(&mut self, words: &str, n: usize) {
-        // Into view first, and pressed where it then is.
-        for press in [false, true] {
+        // Into view first, and pressed once it stands still: scrolling glides, and
+        // a list that has just been read moves what is below or above it.
+        let (mut at, mut press) = (egui::Pos2::ZERO, false);
+        for round in 0..40 {
             {
                 let node = self.window.query_all_by_label_contains(words).filter(|n| pressable(n)).nth(n);
                 let node = node.unwrap_or_else(|| panic!("no button {words:?}; on show: {}", self.all_words()));
                 assert!(!node.accesskit_node().is_disabled(), "{words:?} cannot be pressed now");
-                if press { node.click() } else { node.scroll_to_me() }
+                press = node.rect().min == at;
+                at = node.rect().min;
+                if press {
+                    node.click();
+                } else if round == 0 {
+                    node.scroll_to_me();
+                }
             }
-            // Scrolling glides: half a second of it.
-            self.window.run_steps(if press { 3 } else { 30 });
+            self.window.run_steps(if press { 3 } else if round == 0 { 30 } else { 5 });
+            if press {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
+        panic!("{words:?} never stands still");
     }
 
     /// Open a drop-down list that shows `now`, and choose `new`.
@@ -172,10 +187,14 @@ impl Person {
             let list = self.window.query_all_by_role(egui::accesskit::Role::ComboBox).find(|n| n.value().is_some_and(|v| v == now));
             let list = list.unwrap_or_else(|| panic!("no list that shows {now:?}; on show: {}", self.all_words()));
             list.scroll_to_me();
-            list.click();
         }
+        self.window.run_steps(30);
+        self.window.query_all_by_role(egui::accesskit::Role::ComboBox).find(|n| n.value().is_some_and(|v| v == now)).unwrap().click();
         self.window.run_steps(3);
-        self.press(new);
+        // The open list needs no scrolling: it is where it is, a moment after it opens.
+        self.window.run_steps(12);
+        self.window.query_all_by_label_contains(new).find(pressable).unwrap_or_else(|| panic!("{new:?} is not in the list")).click();
+        self.window.run_steps(3);
     }
 
     fn can_press(&self, words: &str) -> bool {
@@ -228,6 +247,7 @@ impl Person {
         self.press("Next");
         self.press("Create backup");
         self.wait("Write down your recovery password");
+        assert!(self.sees("None yet") && self.sees("no backup yet") && self.sees("Next backup"), "{}", self.all_words());
         self.press("I saved it. Start the first backup");
         self.wait("Backup complete");
         self.wait("Restore all…");
@@ -276,6 +296,21 @@ fn first_backup_then_back_again() {
     assert!(p.sees("Welcome to GBackup"));
     p.set_up();
     assert!(p.sees("2 files"), "{}", p.all_words());
+    // The status of the last backup, when it was and when the next one is stand at the top; its age in the side list too.
+    let newest = p.config().state("docs").last_success_unix.unwrap();
+    assert!(p.sees("Worked") && p.sees("When it was") && p.sees("just now") && p.sees(&crate::day_text(newest)) && p.sees("Next backup") && p.sees("12:00 PM"), "{}", p.all_words());
+    let set_back = |p: &Person, secs: i64| {
+        let mut state = p.config().state("docs");
+        state.last_success_unix = Some(newest - secs);
+        p.config().save_state("docs", &state).unwrap();
+    };
+    for (secs, words) in [(11 * 3600, "11 h ago"), (30 * 3600, "1 day ago"), (5 * 86_400, "5 days ago")] {
+        set_back(&p, secs);
+        p.window.run_steps(3);
+        assert!(p.sees(&crate::day_text(newest - secs)), "{}", p.all_words());
+        assert!(p.window.query_all_by_label(words).count() >= 2, "{words}: {}", p.all_words());
+    }
+    set_back(&p, 0);
 
     // Run now, pressed twice fast: one backup, no error.
     p.write("docs/a.txt", "second");
@@ -392,6 +427,10 @@ fn folders_schedule_history_and_left_out() {
     std::fs::remove_dir_all(p.at("docs")).unwrap();
     p.press("Back Up Now");
     p.wait("take it out of this backup under Folders");
+    // Opened again later: "Failed", with the reason right under it and not only at the end of the page.
+    p.reopen();
+    p.wait("Failed");
+    assert!(p.sees("the last good one: ") && p.window.query_all_by_label_contains("take it out of this backup under Folders").any(|n| n.rect().min.y < 300.0), "{}", p.all_words());
     let _ = std::fs::remove_dir_all(&p.root);
 }
 
@@ -401,9 +440,9 @@ fn pause_stop_and_a_drive_that_goes_away() {
     p.set_up();
     for i in 0..6 {
         p.write(&format!("docs/big{i}.bin"), &"0123456789abcdef".repeat(1000).chars().map(|c| ((c as u8) + i) as char).collect::<String>());
-        std::fs::write(p.at(&format!("docs/r{i}.bin")), noise()).unwrap();
+        std::fs::write(p.at(&format!("docs/r{i}.bin")), noise(12)).unwrap();
     }
-    std::env::set_var("GBACKUP_SLOW_KBS", "20");
+    std::env::set_var("GBACKUP_SLOW_KBS", SLOW);
     p.press("Back Up Now");
     assert!(p.window.state().busy());
     p.press("Pause");
@@ -422,12 +461,13 @@ fn pause_stop_and_a_drive_that_goes_away() {
     assert!(p.config().state("docs").stopped_by_person);
     std::env::remove_var("GBACKUP_SLOW_KBS");
     p.back_up();
-    p.wait_until("the list", |p| p.points() == 2);
+    // Stopped while its last piece was going out, the backup may still have become whole: then there are three.
+    p.wait_until("the list", |p| (2..=3).contains(&p.points()));
 
     // The drive is pulled out during a backup: said in plain words, and it goes on once it is back.
     p.write("docs/new.txt", "new");
-    std::env::set_var("GBACKUP_SLOW_KBS", "20");
-    std::fs::write(p.at("docs/r9.bin"), noise()).unwrap();
+    std::env::set_var("GBACKUP_SLOW_KBS", SLOW);
+    std::fs::write(p.at("docs/r9.bin"), noise(72)).unwrap();
     p.press("Back Up Now");
     p.window.run_steps(10);
     std::fs::rename(p.at("drive"), p.at("drive-away")).unwrap();
@@ -504,6 +544,7 @@ fn rename_remove_and_connect_again() {
     p.type_into(0, &password);
     p.press("Save");
     p.wait("Backups and restores work again");
+    p.wait("Restore all…");
     assert_eq!(secrets::keychain_password("docs").unwrap(), password);
 
     // Remove it with its files: this backup's folder goes, what lies beside it stays.
@@ -567,8 +608,8 @@ fn keys_never_answer_a_question_that_destroys() {
         }
     }
     // Quit while a backup runs: only Escape and the button answer, and Escape stays.
-    std::env::set_var("GBACKUP_SLOW_KBS", "20");
-    std::fs::write(p.at("docs/r.bin"), noise()).unwrap();
+    std::env::set_var("GBACKUP_SLOW_KBS", SLOW);
+    std::fs::write(p.at("docs/r.bin"), noise(72)).unwrap();
     p.press("Back Up Now");
     for key in keys {
         let ctx = p.window.ctx.clone();

@@ -16,14 +16,29 @@ pub fn bytes(n: u64) -> String {
 }
 
 pub fn ago(unix: Option<i64>) -> String {
-    let Some(t) = unix else { return "never".into() };
-    let secs = (chrono::Utc::now().timestamp() - t).max(0);
+    unix.map_or("never".into(), |t| ago_at(t, chrono::Utc::now().timestamp()))
+}
+
+/// How long ago that was at the moment `now`.
+pub fn ago_at(t: i64, now: i64) -> String {
+    let secs = (now - t).max(0);
     match secs {
         0..=59 => "just now".to_string(),
         60..=3599 => format!("{} min ago", secs / 60),
         3600..=86_399 => format!("{} h ago", secs / 3600),
         86_400..=172_799 => "1 day ago".to_string(),
         _ => format!("{} days ago", secs / 86_400),
+    }
+}
+
+/// How long until then, for something still to come.
+pub fn until(unix: i64, now: i64) -> String {
+    match (unix - now).max(0) {
+        0..=59 => "now".to_string(),
+        s @ 60..=3599 => format!("in {} min", s / 60),
+        s @ 3600..=86_399 => format!("in {} h", s / 3600),
+        86_400..=172_799 => "in 1 day".to_string(),
+        s => format!("in {} days", s / 86_400),
     }
 }
 

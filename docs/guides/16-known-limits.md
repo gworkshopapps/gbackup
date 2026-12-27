@@ -1,6 +1,6 @@
 # Known limits
 
-What GBackup does not do, and what has not been tested yet. As of version 0.7.24.
+What GBackup does not do, and what has not been tested yet. As of version 0.7.25.
 
 ## Your password
 

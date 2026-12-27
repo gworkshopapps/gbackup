@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.25
+
+- **Three things at a glance, at the top of every backup's page:** whether the last backup worked, when it was, and when the next one is. Each in large letters, with how long and the time: "Worked", "11 h ago, yesterday 8:10 PM", "in 9 h, today 6:00 PM". When the last one failed, was stopped or was cut off, it says that, with how old the last good one is.
+- The icon's menu says the same three things for each backup, and the list on the left shows how long ago the last one was.
+
 ## 0.7.24
 
 - **Quitting warns you when backups are scheduled.** They run only while GBackup is running. Now it names them and asks first: **Keep running** closes the window and goes on quietly behind the icon, **Quit and stop the backups** really quits. On a Mac this also holds for Quit in the Dock's menu. Logging out, restarting and shutting down are never held up.
