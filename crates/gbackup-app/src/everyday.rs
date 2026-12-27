@@ -779,3 +779,107 @@ fn shots() {
     }
     let _ = std::fs::remove_dir_all(&p.root);
 }
+
+/// The pictures for the website and the README: made-up names, paths and numbers only.
+/// `GBACKUP_SHOTS=<folder> cargo test -p gbackup-app site_pictures -- --ignored` (before 6 PM, so the next backup is still to come)
+#[test]
+#[ignore]
+fn site_pictures() {
+    use crate::{Browser, BrowseData, Connect, Info};
+    use gbackup_core::{config::PlanState, Entry, FileVersion, Listing, SnapshotInfo};
+    use std::sync::Arc;
+    let out = PathBuf::from(std::env::var("GBACKUP_SHOTS").expect("GBACKUP_SHOTS"));
+    let p = Person::new("site");
+    let now = chrono::Utc::now().timestamp();
+    let (hour, day) = (3600, 86_400);
+    let mut config = p.config();
+    for (name, files, bytes, added, ago) in [("Pictures", 12_480u64, 86_400_000_000u64, 212_000_000u64, 2 * hour), ("Documents", 3_215, 4_800_000_000, 18_000_000, 2 * hour - 240)] {
+        let plan = toml_plan(name);
+        config.add_plan(plan).unwrap();
+        let state = PlanState {
+            last_success_unix: Some(now - ago),
+            last_attempt_unix: Some(now - ago - 60),
+            last_files: Some(files),
+            last_bytes_processed: Some(bytes),
+            last_bytes_added: Some(added),
+            last_unreadable_own: Some(0),
+            last_check_unix: Some(now - 2 * day),
+            ..Default::default()
+        };
+        config.save_state(name, &state).unwrap();
+    }
+    config.save().unwrap();
+    let mut window = Harness::builder().with_size([1200.0, 872.0]).with_pixels_per_point(2.0).with_accessibility_check(false).wgpu().build_eframe(|cc| App::new(cc));
+    let settle = |window: &mut Harness<'static, App>| {
+        for _ in 0..25 {
+            window.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    settle(&mut window);
+    window.state_mut().at_login = true;
+    let points: Vec<SnapshotInfo> = (0..14i64)
+        .rev()
+        .map(|n| SnapshotInfo {
+            id: format!("{n:064}"),
+            short_id: format!("{n:08}"),
+            time_unix: now - 2 * hour - n * day,
+            hostname: "sams-mac".into(),
+            paths: vec!["/Users/sam/Pictures".into()],
+            files: Some(12_480 - 9 * n as u64),
+            bytes: Some(86_400_000_000 - 210_000_000 * n as u64),
+            bytes_added: Some(if n == 13 { 1_400_000_000 } else { 90_000_000 + (n as u64 * 7919 % 11) * 41_000_000 }),
+            fast_restore: false,
+        })
+        .collect();
+    window.state().info.lock().unwrap().insert("Pictures".into(), Info { loading: false, snapshots: Ok(points), fast_bytes: None, fast_free: None, dest_used: Some(91_300_000_000), dest_free: Some(1_640_000_000_000) });
+    settle(&mut window);
+    picture(&mut window, &out.join("gbackup-main-dark@2x.png"));
+
+    let plan = window.state().config.plan("Documents").unwrap().clone();
+    let entry = |name: &str, kb: u64, ago: i64| Entry { name: name.into(), path: format!("/Users/sam/Documents/Letters/{name}"), is_dir: false, size: kb * 1000, modified_unix: Some(now - ago) };
+    let data = BrowseData {
+        loading: false,
+        listing: Some(Ok(Listing {
+            snapshot: "latest".into(),
+            time_unix: now - 2 * hour,
+            path: "/Users/sam/Documents/Letters".into(),
+            root: "/Users/sam/Documents".into(),
+            entries: vec![entry("Garden plan.docx", 300, 40 * day), entry("Letter to the bank.docx", 212, 9 * day), entry("Recipe book.docx", 460, 3 * hour)],
+        })),
+        found: None,
+        versions: Some((
+            "/Users/sam/Documents/Letters/Recipe book.docx".into(),
+            Ok([(460, 2 * hour), (420, day + 2 * hour), (380, 4 * day + 2 * hour), (340, 12 * day + 2 * hour)].map(|(kb, ago)| FileVersion { snapshot: "latest".into(), time_unix: now - ago, size: kb * 1000, modified_unix: Some(now - ago) }).to_vec()),
+        )),
+    };
+    window.state_mut().selected = Some("Documents".into());
+    window.state_mut().browser = Some(Browser { plan, snapshot: "latest".into(), time_unix: now - 2 * hour, query: String::new(), data: Arc::new(Mutex::new(data)) });
+    settle(&mut window);
+    picture(&mut window, &out.join("gbackup-versions-dark@2x.png"));
+
+    window.state_mut().browser = None;
+    window.state_mut().connect = Some(Connect { folder: "/Volumes/Backup Drive/GBackup/documents".into(), found: true, password: String::new(), error: None, opening: None });
+    settle(&mut window);
+    picture(&mut window, &out.join("gbackup-existing-backup-dark@2x.png"));
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+fn toml_plan(name: &str) -> gbackup_core::Plan {
+    gbackup_core::Plan {
+        snapshot_tag: None,
+        name: name.into(),
+        sources: vec![format!("/Users/sam/{name}").into()],
+        excludes: Vec::new(),
+        filters: gbackup_core::filters::recommended(),
+        share: None,
+        share_also: Vec::new(),
+        destination: format!("/Volumes/Backup Drive/GBackup/{}", name.to_lowercase()),
+        destination_options: Default::default(),
+        fast_restore: None,
+        skip_build_files: true,
+        schedule: gbackup_core::schedule::Schedule::Daily { hour: 18, minute: 0 },
+        retention: gbackup_core::config::Retention::Smart,
+        retries: 8,
+    }
+}
