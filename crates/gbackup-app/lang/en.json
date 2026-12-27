@@ -576,5 +576,6 @@
 "no space left on the drive that is written to ({}). Make room on it, then try again": "no space left on the drive that is written to ({}). Make room on it, then try again",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "the backup's drive or network folder is not connected. Connect it to see its points in time",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` would leave out everything. Name a folder, a file or a file type",
-"`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }"
+"`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }",
+"Found on {}.": "Found on {}."
 }

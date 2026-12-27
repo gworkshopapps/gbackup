@@ -576,5 +576,6 @@
 "no space left on the drive that is written to ({}). Make room on it, then try again": "書き込み先のドライブに空きがありません（{}）。空きを作ってからやり直してください",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "バックアップのドライブまたはネットワークフォルダが接続されていません。接続すると時点の一覧が表示されます",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` ではすべてが除外されます。フォルダ、ファイル、またはファイルの種類を指定してください",
-"`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` は GBackup が読めない規則です。[ や { には閉じる ] や } が必要です"
+"`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` は GBackup が読めない規則です。[ や { には閉じる ] や } が必要です",
+"Found on {}.": "検出日時: {}"
 }

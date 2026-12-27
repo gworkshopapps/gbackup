@@ -135,6 +135,9 @@ impl App {
         if state.check_problem.is_some() {
             card(ui, |ui| {
                 ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
+                if let Some(t) = state.check_problem_unix {
+                    ui.label(RichText::new(tf("Found on {}.", &[&date_text(t)])).color(DIM));
+                }
                 ui.label(tr("Some of what is stored at the destination is damaged or missing. Keep the files on this computer. Two steps put it right:"));
                 ui.add_space(4.0);
                 // The way out, step by step, each with its own button. A backup made

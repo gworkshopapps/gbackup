@@ -576,5 +576,6 @@
 "no space left on the drive that is written to ({}). Make room on it, then try again": "plus de place sur le disque de destination ({}). Libérez de l'espace, puis réessayez",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "le disque ou dossier réseau de la sauvegarde n'est pas connecté. Connectez-le pour voir ses points dans le temps",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` exclurait tout. Indiquez un dossier, un fichier ou un type de fichier",
-"`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` n'est pas une règle lisible par GBackup. Un [ ou { doit avoir son ] ou } fermant"
+"`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` n'est pas une règle lisible par GBackup. Un [ ou { doit avoir son ] ou } fermant",
+"Found on {}.": "Constaté le {}."
 }

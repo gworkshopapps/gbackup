@@ -305,6 +305,19 @@ pub enum Health {
 }
 
 impl PlanState {
+    /// Before 0.7.19 a check that lost its connection (a laptop that slept) put
+    /// every piece it could not read down as damage. A record of that kind, and
+    /// of nothing else, is no finding: the check did not finish. The weekly
+    /// check then looks again by itself.
+    fn drop_false_alarm(&mut self) {
+        let unread = |piece: &str| piece.starts_with(crate::engine::UNREAD) && piece.contains("the backend");
+        // Since then the time is noted with every finding, and each unread piece is read again first.
+        if self.check_problem_unix.is_none() && self.check_problem.as_ref().is_some_and(|p| p.split("; ").all(unread)) {
+            self.check_problem = None;
+            self.last_check_error = Some("the check could not finish, because the backup's drive or the connection went away. Nothing was found damaged".into());
+        }
+    }
+
     pub fn health(&self, now: i64) -> Health {
         match (&self.last_error, self.last_success_unix) {
             _ if self.check_problem.is_some() => Health::Damaged,
@@ -501,10 +514,9 @@ impl Config {
     }
 
     pub fn state(&self, plan: &str) -> PlanState {
-        std::fs::read_to_string(self.state_file(plan))
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
+        let mut state: PlanState = std::fs::read_to_string(self.state_file(plan)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        state.drop_false_alarm();
+        state
     }
 
     pub fn save_state(&self, plan: &str, state: &PlanState) -> Result<()> {
@@ -576,6 +588,22 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lost_connection_noted_as_damage_is_no_alarm() {
+        let lost = "error reading pack 0819397b : `rustic_core` experienced an error related to `the backend`.\n\nMessage:\nFailed to open the file";
+        let after = |problem: &str, when: Option<i64>| {
+            let mut s = PlanState { check_problem: Some(problem.into()), check_problem_unix: when, last_success_unix: Some(1000), last_unreadable_own: Some(0), ..Default::default() };
+            s.drop_false_alarm();
+            s
+        };
+        let s = after(&format!("{lost}; {lost}"), None);
+        assert!(s.check_problem.is_none() && s.last_check_error.is_some() && s.health(1000) == Health::Protected);
+        // Anything else found with it, or found by a version that reads twice, stays.
+        assert_eq!(after(&format!("{lost}; pack 12 is missing"), None).health(1000), Health::Damaged);
+        assert_eq!(after("error reading pack 0819397b : the data does not match its checksum", None).health(1000), Health::Damaged);
+        assert_eq!(after(lost, Some(900)).health(1000), Health::Damaged);
+    }
 
     #[test]
     fn a_folder_is_added_once_and_never_inside_another() {

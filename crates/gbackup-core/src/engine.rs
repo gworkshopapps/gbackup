@@ -741,7 +741,9 @@ pub fn plan_lock(config: &Config, plan: &str) -> Result<PlanLock> {
 pub fn save_run(config: &Config, plan: &str, state: &mut crate::config::PlanState) -> Result<()> {
     let now = config.state(plan);
     state.check_problem = now.check_problem;
-    state.check_problem_unix = now.check_problem_unix;
+    // Found by a version that did not note when: before this run, then. Else a
+    // backup made since could never be told from one made before.
+    state.check_problem_unix = now.check_problem_unix.or(state.check_problem.as_ref().and(state.last_attempt_unix).map(|t| t - 1));
     state.last_check_error = now.last_check_error;
     state.last_check_unix = now.last_check_unix;
     state.last_verified_unix = now.last_verified_unix;
@@ -1632,7 +1634,7 @@ fn check_as(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventSink
 }
 
 /// How the engine words a piece of the backup it could not read.
-const UNREAD: &str = "error reading pack ";
+pub(crate) const UNREAD: &str = "error reading pack ";
 
 /// A piece that could not be read is not a damaged one: the drive or the
 /// connection may only have gone away for a while (a laptop that slept). Once

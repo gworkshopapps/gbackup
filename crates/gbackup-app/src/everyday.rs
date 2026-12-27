@@ -32,6 +32,19 @@ fn pressable(node: &egui_kittest::Node<'_>) -> bool {
     !matches!(node.accesskit_node().role(), Role::Label | Role::Window | Role::TextInput | Role::PasswordInput)
 }
 
+/// A file that cannot be made smaller, so sending it slowly takes its time.
+fn noise() -> Vec<u8> {
+    let mut x = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() as u64 | 1;
+    (0..1_000_000)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 24) as u8
+        })
+        .collect()
+}
+
 struct Person {
     window: Harness<'static, App>,
     root: PathBuf,
@@ -388,7 +401,7 @@ fn pause_stop_and_a_drive_that_goes_away() {
     p.set_up();
     for i in 0..6 {
         p.write(&format!("docs/big{i}.bin"), &"0123456789abcdef".repeat(1000).chars().map(|c| ((c as u8) + i) as char).collect::<String>());
-        std::fs::write(p.at(&format!("docs/r{i}.bin")), secrets::generate_password().repeat(30_000)).unwrap();
+        std::fs::write(p.at(&format!("docs/r{i}.bin")), noise()).unwrap();
     }
     std::env::set_var("GBACKUP_SLOW_KBS", "20");
     p.press("Back Up Now");
@@ -414,7 +427,7 @@ fn pause_stop_and_a_drive_that_goes_away() {
     // The drive is pulled out during a backup: said in plain words, and it goes on once it is back.
     p.write("docs/new.txt", "new");
     std::env::set_var("GBACKUP_SLOW_KBS", "20");
-    std::fs::write(p.at("docs/r9.bin"), secrets::generate_password().repeat(30_000)).unwrap();
+    std::fs::write(p.at("docs/r9.bin"), noise()).unwrap();
     p.press("Back Up Now");
     p.window.run_steps(10);
     std::fs::rename(p.at("drive"), p.at("drive-away")).unwrap();
@@ -555,7 +568,7 @@ fn keys_never_answer_a_question_that_destroys() {
     }
     // Quit while a backup runs: only Escape and the button answer, and Escape stays.
     std::env::set_var("GBACKUP_SLOW_KBS", "20");
-    std::fs::write(p.at("docs/r.bin"), secrets::generate_password().repeat(30_000)).unwrap();
+    std::fs::write(p.at("docs/r.bin"), noise()).unwrap();
     p.press("Back Up Now");
     for key in keys {
         let ctx = p.window.ctx.clone();
@@ -575,6 +588,36 @@ fn keys_never_answer_a_question_that_destroys() {
     std::env::remove_var("GBACKUP_SLOW_KBS");
     p.press("Stop");
     p.idle();
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+/// The alarm of an old version that had only lost its connection is gone when
+/// GBackup opens. A real one ticks off its first step once a backup is made,
+/// and Verify ends it.
+#[test]
+fn an_alarm_ends_the_way_the_page_says() {
+    let mut p = Person::new("alarm");
+    p.set_up();
+    let mut state = p.config().state("docs");
+    let lost = "error reading pack 0819397b : `rustic_core` experienced an error related to `the backend`.";
+    state.check_problem = Some(format!("{lost}; {lost}"));
+    p.config().save_state("docs", &state).unwrap();
+    p.reopen();
+    assert!(p.sees("Your files are safe") && !p.sees("The backup has a problem"), "{}", p.all_words());
+
+    // Found by a version that did not note when.
+    state.check_problem = Some("pack 12 is missing".into());
+    p.config().save_state("docs", &state).unwrap();
+    p.reopen();
+    p.wait("The backup has a problem");
+    std::thread::sleep(Duration::from_millis(1100));
+    p.back_up();
+    let steps = p.window.query_all_by_label_contains("Back Up Now").filter(pressable).count();
+    assert_eq!(steps, 1, "step 1 is not ticked off after a backup: {}", p.all_words());
+    assert!(p.sees("Found on"));
+    p.press_nth("Verify", 1);
+    p.wait("Every stored byte was read back and is intact");
+    assert!(!p.sees("The backup has a problem"));
     let _ = std::fs::remove_dir_all(&p.root);
 }
 

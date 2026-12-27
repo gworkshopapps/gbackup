@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.23
+
+- **A false "The backup has a problem" clears itself.** Before 0.7.19, a Verify that lost its connection, for example because the laptop went to sleep, noted every piece it could not read as damage. That note stayed, red, through later versions and later backups. GBackup now sees that nothing but a lost connection is behind it, and the weekly check looks again by itself. Real damage stays red.
+- **The two steps on that card tick off as they should.** For a problem found by an older version, step 1 stayed open however often you backed up. The card also says when the problem was found.
+
 ## 0.7.22
 
 A second full review, with the everyday actions done one by one in the app. Those are now automatic tests on every system.
