@@ -21,7 +21,8 @@ fn fact(big: impl Into<String>, small: impl Into<String>, color: Color32) -> Fac
 pub(crate) fn glance(state: &PlanState, schedule: Schedule, auto: Option<&Auto>, running: bool, now: i64) -> [Fact; 3] {
     let good = state.last_success_unix;
     // The last try did not end well: then its time is told, and that of the last good one beside it.
-    let newest_failed = state.last_attempt_unix.is_some_and(|a| good.is_none_or(|g| a > g)) && (state.last_error.is_some() || state.stopped_by_person || state.in_progress);
+    // (A good backup clears all three marks, so no times are compared: two can fall into one second.)
+    let newest_failed = state.last_error.is_some() || state.stopped_by_person || state.in_progress;
     let status = if running {
         fact("Running now", "", ACCENT)
     } else if state.check_problem.is_some() {
@@ -113,6 +114,9 @@ mod tests {
         let facts = glance(&failed, hourly, None, false, NOW);
         assert_eq!((facts[0].big.as_str(), facts[0].color, facts[1].small.as_str()), ("Failed", BAD, "the last good one: 2 days ago"));
         assert!(facts[2].big.starts_with("in "));
+        // Failed in the very second of the last good one: still told as failed.
+        let quick = PlanState { last_success_unix: failed.last_attempt_unix, ..failed };
+        assert_eq!(glance(&quick, hourly, None, false, NOW)[1].small, "the last good one: 10 min ago");
         // Stopped by hand, away, low battery, running, damaged, skipped, emptied.
         let stopped = PlanState { stopped_by_person: true, last_attempt_unix: Some(NOW - 60), ..ok.clone() };
         assert_eq!(told(stopped, hourly, Some(Auto::Held { hold: Hold::StoppedByPerson, since_unix: NOW }), false)[..], ["Stopped", told(ok.clone(), hourly, None, false)[1].replace("30", "1").as_str(), "On hold"]);
