@@ -225,11 +225,15 @@ impl App {
     }
 
     /// Quit. With a job running the person is asked once more, because the
-    /// job ends with the app; it picks up where it was the next time.
+    /// job ends with the app; it picks up where it was the next time. With
+    /// backups scheduled too: none runs until GBackup is opened again.
     pub(crate) fn quit(&mut self, ctx: &egui::Context) {
         if self.busy() && !self.checking() && !control::stopping() {
             self.show_window(ctx);
             self.confirm_quit = true;
+        } else if self.has_schedule() {
+            self.show_window(ctx);
+            self.confirm_stop = true;
         } else {
             self.quitting = true;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);

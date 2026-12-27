@@ -15,6 +15,10 @@ impl eframe::App for App {
         if !self.update_asked {
             self.update_asked = true;
             self.keep_daily_check();
+            // Moved since it was set to start at login? A test's copy never touches that.
+            if std::env::var_os("GBACKUP_HOME").is_none() {
+                std::thread::spawn(gbackup_core::autostart::repair);
+            }
             if self.config.settings.check_updates {
                 self.check_for_update(ctx);
             }
@@ -131,11 +135,12 @@ impl eframe::App for App {
                 ui.label(RichText::new(tr(text)).color(DIM));
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if primary(ui, "Quit GBackup", true).clicked() {
-                        answer = Some(true);
-                    }
-                    if ui.add(egui::Button::new(tr("Keep running")).min_size(egui::vec2(120.0, 36.0))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    // The safe answer is the one that stands out.
+                    if primary(ui, "Keep running", true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                         answer = Some(false);
+                    }
+                    if ui.add(egui::Button::new(tr("Quit GBackup")).min_size(egui::vec2(120.0, 36.0))).clicked() {
+                        answer = Some(true);
                     }
                 });
             });
@@ -147,6 +152,57 @@ impl eframe::App for App {
                 }
                 Some(false) => self.confirm_quit = false,
                 None if !self.busy() || self.checking() => self.confirm_quit = false,
+                None => {}
+            }
+        }
+
+        // Quit with backups scheduled: they run only while GBackup is open.
+        if self.confirm_stop {
+            let mut answer: Option<bool> = None;
+            let (mut login, was) = (self.at_login, self.at_login);
+            let icon_there = self.config.settings.menu_bar_icon && !self.tray_failed;
+            let planned: Vec<String> = self.config.plans.iter().filter(|p| p.schedule != Schedule::Off).map(|p| format!("{}:  {}", p.name, tr(p.schedule.describe()))).collect();
+            dialog(&ctx, "quit-with-schedule", |ui| {
+                ui.set_width(480.0);
+                ui.label(RichText::new(ic(icon::WARNING, "Your scheduled backups will stop")).size(18.0).strong().color(WARN));
+                ui.add_space(4.0);
+                ui.label(tr("While GBackup is not running, these do not run either:"));
+                egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
+                    for line in &planned {
+                        ui.label(RichText::new(line).strong());
+                    }
+                });
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr(if icon_there { "Keep it running, and the window closes while GBackup goes on quietly behind its icon." } else { "Keep it running, and GBackup stays open out of the way." })).color(DIM));
+                ui.add_space(8.0);
+                ui.checkbox(&mut login, tr("Start GBackup when I log in"));
+                ui.add_space(12.0);
+                ui.horizontal(|ui| {
+                    if primary(ui, "Keep running", true).clicked() {
+                        answer = Some(false);
+                    }
+                    if ui.add(egui::Button::new(tr("Quit and stop the backups")).min_size(egui::vec2(120.0, 36.0))).clicked() {
+                        answer = Some(true);
+                    }
+                    if ui.add(egui::Button::new(tr("Cancel")).min_size(egui::vec2(100.0, 36.0))).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        self.confirm_stop = false;
+                    }
+                });
+            });
+            if login != was {
+                self.start_at_login(login);
+            }
+            match answer {
+                Some(true) => {
+                    self.confirm_stop = false;
+                    self.quitting = true;
+                    gbackup_core::logfile::write("quit by the person, with backups scheduled");
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Some(false) => {
+                    self.confirm_stop = false;
+                    ctx.send_viewport_cmd(if self.tray.is_some() { egui::ViewportCommand::Visible(false) } else { egui::ViewportCommand::Minimized(true) });
+                }
                 None => {}
             }
         }

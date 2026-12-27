@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.24
+
+- **Quitting warns you when backups are scheduled.** They run only while GBackup is running. Now it names them and asks first: **Keep running** closes the window and goes on quietly behind the icon, **Quit and stop the backups** really quits. On a Mac this also holds for Quit in the Dock's menu. Logging out, restarting and shutting down are never held up.
+- **Starting by itself after a restart is offered where it matters.** The walkthrough has **Start GBackup when I log in**, ticked, on the page about how often to back up. A scheduled backup on a computer where GBackup does not start by itself says so on its page, with a button that turns it on.
+- When the app was moved to another folder, starting at login follows it. Before, it silently stopped.
+- When something is running and you quit, **Keep running** is now the button that stands out.
+
 ## 0.7.23
 
 - **A false "The backup has a problem" clears itself.** Before 0.7.19, a Verify that lost its connection, for example because the laptop went to sleep, noted every piece it could not read as damage. That note stayed, red, through later versions and later backups. GBackup now sees that nothing but a lost connection is behind it, and the weekly check looks again by itself. Real damage stays red.

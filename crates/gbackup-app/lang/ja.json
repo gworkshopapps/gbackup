@@ -570,12 +570,20 @@
 "Opening the backup": "バックアップを開く",
 "Opening the backup…": "バックアップを開いています…",
 "Could not look for a newer version. Is the internet connection working?": "新しいバージョンを確認できませんでした。インターネットに接続されていますか？",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "GBackup が開いている間に実行されます。再起動後に自動で開くには、設定でログイン時の起動をオンにしてください。",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "そのフォルダにはすでにバックアップがあり、そのまま接続します。ここで選んだフォルダ、予定、履歴は使われません。あとでそのページでフォルダを追加し、自動をオンにできます。",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "フォルダが見つかりません: {}。元に戻すか、ドライブを接続するか、「フォルダ」でこのバックアップから外してください",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "書き込み先のドライブに空きがありません（{}）。空きを作ってからやり直してください",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "バックアップのドライブまたはネットワークフォルダが接続されていません。接続すると時点の一覧が表示されます",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` ではすべてが除外されます。フォルダ、ファイル、またはファイルの種類を指定してください",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` は GBackup が読めない規則です。[ や { には閉じる ] や } が必要です",
-"Found on {}.": "検出日時: {}"
+"Found on {}.": "検出日時: {}",
+"Your scheduled backups will stop": "予定されたバックアップが止まります",
+"While GBackup is not running, these do not run either:": "GBackup が動いていない間は、次のバックアップも実行されません:",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "実行したままにすると、ウィンドウは閉じ、GBackup はアイコンの裏で静かに続きます。",
+"Keep it running, and GBackup stays open out of the way.": "実行したままにすると、GBackup は邪魔にならないように開いたままになります。",
+"Quit and stop the backups": "終了してバックアップを止める",
+"After a restart this backup does not run": "再起動後、このバックアップは実行されません",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "予定されたバックアップは GBackup が開いている間に実行されますが、まだ自動では開きません。ログイン時に、アイコンだけで静かに起動させましょう。",
+"No, I open it myself": "いいえ、自分で開きます",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "バックアップは GBackup が開いている間に実行されます。チェックを入れると、再起動後にアイコンだけで静かに自動起動します。"
 }

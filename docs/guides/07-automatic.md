@@ -14,7 +14,9 @@ New backups made in the app start as "every day at 12:00 PM".
 
 ## Start GBackup when you log in
 
-Automatic backups run while GBackup is open. To have it open by itself, tick **Start GBackup when I log in** in Settings. It then starts quietly each time you log in: no window, only its icon in the menu bar (Mac) or the system tray (Windows and Linux). Click the icon and choose **Open GBackup** when you want the window.
+Automatic backups run while GBackup is open. To have it open by itself, tick **Start GBackup when I log in**: in the walkthrough, on the page of a scheduled backup that says it does not run after a restart, or at any time in Settings. It then starts quietly each time you log in: no window, only its icon in the menu bar (Mac) or the system tray (Windows and Linux). Click the icon and choose **Open GBackup** when you want the window.
+
+**Quitting stops them.** When you quit GBackup while backups are scheduled, it names them and asks first. **Keep running** closes the window and leaves GBackup at work behind its icon.
 
 At a terminal: `gbackup autostart on`, `gbackup autostart off`, or just `gbackup autostart` to see which it is.
 

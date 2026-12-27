@@ -570,12 +570,20 @@
 "Opening the backup": "Apertura de la copia",
 "Opening the backup…": "Abriendo la copia…",
 "Could not look for a newer version. Is the internet connection working?": "No se pudo buscar una versión más reciente. ¿Funciona la conexión a internet?",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "Funciona mientras GBackup está abierto. Para que se abra solo tras reiniciar, marca en Ajustes que GBackup se inicie al iniciar sesión.",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "En esa carpeta ya hay una copia y se conectará tal como está. Las carpetas, el horario y el historial elegidos aquí no se usan. Después puedes añadir carpetas y activar Automático en su página.",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "carpeta no encontrada: {}. Vuelve a ponerla, conecta su unidad o quítala de esta copia en Carpetas",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "no queda espacio en la unidad de destino ({}). Libera espacio e inténtalo de nuevo",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "la unidad o carpeta de red de la copia no está conectada. Conéctala para ver sus puntos en el tiempo",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` dejaría fuera todo. Indica una carpeta, un archivo o un tipo de archivo",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` no es una regla que GBackup pueda leer. Un [ o { necesita su ] o } de cierre",
-"Found on {}.": "Encontrado el {}."
+"Found on {}.": "Encontrado el {}.",
+"Your scheduled backups will stop": "Tus copias programadas se detendrán",
+"While GBackup is not running, these do not run either:": "Mientras GBackup no esté en marcha, estas tampoco se harán:",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "Déjalo en marcha: la ventana se cierra y GBackup sigue en silencio tras su icono.",
+"Keep it running, and GBackup stays open out of the way.": "Déjalo en marcha: GBackup sigue abierto sin molestar.",
+"Quit and stop the backups": "Salir y detener las copias",
+"After a restart this backup does not run": "Tras reiniciar, esta copia no se hace",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "Las copias programadas se hacen mientras GBackup está abierto, y aún no se abre solo. Haz que se inicie al iniciar sesión: en silencio, solo con su icono.",
+"No, I open it myself": "No, lo abro yo",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "Las copias se hacen mientras GBackup está abierto. Marcado, se inicia solo tras reiniciar: en silencio, solo con su icono."
 }

@@ -32,6 +32,17 @@ pub(crate) fn dock_clicked() -> bool {
     false
 }
 
+/// Set when "Quit" is chosen in the Dock's own menu, which goes past GBackup's.
+#[cfg(target_os = "macos")]
+static DOCK_QUIT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn dock_quit_asked() -> bool {
+    #[cfg(target_os = "macos")]
+    return DOCK_QUIT.swap(false, std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(target_os = "macos"))]
+    false
+}
+
 /// macOS tells a running app "open again" when its Dock icon is clicked. The
 /// window library does not listen for that, so a window closed to the menu bar
 /// stayed away. This teaches the app's delegate to answer it.
@@ -49,6 +60,29 @@ pub(crate) fn watch_dock_clicks(ctx: &egui::Context) {
         Bool::YES
     }
 
+    /// Asked by macOS before it ends the app. Logging out, restarting and shutting
+    /// down say so in the event they send ('why?') and are never held up; a plain
+    /// "Quit" from the Dock is answered in GBackup's own way instead.
+    unsafe extern "C-unwind" fn may_end(_this: *mut AnyObject, _cmd: Sel, _app: *mut AnyObject) -> usize {
+        const NOW: usize = 1;
+        const NOT_YET: usize = 0;
+        let Some(ctx) = DOCK_CLICK_WAKES.get() else { return NOW };
+        unsafe {
+            let manager: *mut AnyObject = msg_send![objc2::class!(NSAppleEventManager), sharedAppleEventManager];
+            let event: *mut AnyObject = msg_send![manager, currentAppleEvent];
+            if event.is_null() {
+                return NOW;
+            }
+            let why: *mut AnyObject = msg_send![event, attributeDescriptorForKeyword: u32::from_be_bytes(*b"why?")];
+            if !why.is_null() {
+                return NOW;
+            }
+        }
+        DOCK_QUIT.store(true, std::sync::atomic::Ordering::Relaxed);
+        ctx.request_repaint();
+        NOT_YET
+    }
+
     let Some(mtm) = MainThreadMarker::new() else { return };
     if DOCK_CLICK_WAKES.set(ctx.clone()).is_err() {
         return;
@@ -64,6 +98,8 @@ pub(crate) fn watch_dock_clicks(ctx: &egui::Context) {
         let types: &std::ffi::CStr = if cfg!(target_arch = "aarch64") { c"B@:@B" } else { c"c@:@c" };
         let imp: Imp = std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, Bool) -> Bool, Imp>(reopen);
         let _ = objc2::ffi::class_addMethod(class, sel!(applicationShouldHandleReopen:hasVisibleWindows:), imp, types.as_ptr());
+        let imp: Imp = std::mem::transmute::<unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize, Imp>(may_end);
+        let _ = objc2::ffi::class_addMethod(class, sel!(applicationShouldTerminate:), imp, c"Q@:@".as_ptr());
     }
 }
 

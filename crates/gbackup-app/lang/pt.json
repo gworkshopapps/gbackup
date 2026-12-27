@@ -570,12 +570,20 @@
 "Opening the backup": "Abertura do backup",
 "Opening the backup…": "Abrindo o backup…",
 "Could not look for a newer version. Is the internet connection working?": "Não foi possível procurar uma versão mais nova. A internet está funcionando?",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "Funciona enquanto o GBackup está aberto. Para que ele abra sozinho após reiniciar, marque nas Configurações o início ao fazer login.",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "Já existe um backup nessa pasta, e ele será conectado como está. As pastas, o horário e o histórico escolhidos aqui não são usados. Depois você pode adicionar pastas e ligar o Automático na página dele.",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "pasta não encontrada: {}. Coloque-a de volta, conecte a unidade dela ou retire-a deste backup em Pastas",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "não há mais espaço na unidade de destino ({}). Libere espaço e tente de novo",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "a unidade ou pasta de rede do backup não está conectada. Conecte-a para ver os pontos no tempo",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` deixaria tudo de fora. Indique uma pasta, um arquivo ou um tipo de arquivo",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` não é uma regra que o GBackup consiga ler. Um [ ou { precisa do ] ou } de fechamento",
-"Found on {}.": "Encontrado em {}."
+"Found on {}.": "Encontrado em {}.",
+"Your scheduled backups will stop": "Seus backups agendados vão parar",
+"While GBackup is not running, these do not run either:": "Enquanto o GBackup não estiver em execução, estes também não rodam:",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "Deixe em execução: a janela fecha e o GBackup continua em silêncio atrás do ícone.",
+"Keep it running, and GBackup stays open out of the way.": "Deixe em execução: o GBackup fica aberto sem atrapalhar.",
+"Quit and stop the backups": "Sair e parar os backups",
+"After a restart this backup does not run": "Após reiniciar, este backup não roda",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "Os backups agendados rodam enquanto o GBackup está aberto, e ele ainda não abre sozinho. Faça-o iniciar no login: em silêncio, só com o ícone.",
+"No, I open it myself": "Não, eu mesmo abro",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "Os backups rodam enquanto o GBackup está aberto. Marcado, ele inicia sozinho após reiniciar: em silêncio, só com o ícone."
 }

@@ -170,11 +170,7 @@ impl App {
                 "So scheduled backups run without you opening the app. It starts quietly, with only its icon in the menu bar or system tray.",
             );
             if at_login != was {
-                let result = gbackup_core::autostart::app_binary().ok_or_else(|| "The GBackup app could not be found.".to_string()).and_then(|app| gbackup_core::autostart::set(at_login, &app).map_err(|e| e.to_string()));
-                if let Err(e) = result {
-                    self.toast = Some((e, Instant::now()));
-                }
-                self.at_login = gbackup_core::autostart::enabled();
+                self.start_at_login(at_login);
             }
             option(
                 ui,

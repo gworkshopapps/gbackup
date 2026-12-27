@@ -570,12 +570,20 @@
 "Opening the backup": "Back-up openen",
 "Opening the backup…": "Back-up wordt geopend…",
 "Could not look for a newer version. Is the internet connection working?": "Kon niet naar een nieuwere versie zoeken. Werkt de internetverbinding?",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "Dit werkt zolang GBackup open is. Zet in Instellingen het starten bij inloggen aan om het na een herstart vanzelf te openen.",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "In die map staat al een back-up en die wordt verbonden zoals hij is. De hier gekozen mappen, planning en geschiedenis worden niet gebruikt. Daarna kun je op de pagina ervan mappen toevoegen en Automatisch aanzetten.",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "map niet gevonden: {}. Zet hem terug, sluit de schijf aan of haal hem bij Mappen uit deze back-up",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "geen ruimte meer op de doelschijf ({}). Maak ruimte en probeer het opnieuw",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "de schijf of netwerkmap van de back-up is niet verbonden. Verbind hem om de momenten te zien",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` zou alles weglaten. Noem een map, een bestand of een bestandstype",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` is geen regel die GBackup kan lezen. Bij een [ of { hoort een sluitende ] of }",
-"Found on {}.": "Gevonden op {}."
+"Found on {}.": "Gevonden op {}.",
+"Your scheduled backups will stop": "Je geplande back-ups stoppen",
+"While GBackup is not running, these do not run either:": "Zolang GBackup niet draait, draaien deze ook niet:",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "Laat het draaien: het venster sluit en GBackup gaat stil door achter zijn pictogram.",
+"Keep it running, and GBackup stays open out of the way.": "Laat het draaien: GBackup blijft open zonder in de weg te zitten.",
+"Quit and stop the backups": "Afsluiten, back-ups staken",
+"After a restart this backup does not run": "Na een herstart draait deze back-up niet",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "Geplande back-ups draaien zolang GBackup open is, en het opent nog niet vanzelf. Laat het starten bij het inloggen: stil, met alleen zijn pictogram.",
+"No, I open it myself": "Nee, ik open het zelf",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "Back-ups draaien zolang GBackup open is. Aangevinkt start het na een herstart vanzelf: stil, met alleen zijn pictogram."
 }

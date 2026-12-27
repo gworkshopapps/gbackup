@@ -570,12 +570,20 @@
 "Opening the backup": "백업 열기",
 "Opening the backup…": "백업을 여는 중…",
 "Could not look for a newer version. Is the internet connection working?": "새 버전을 확인하지 못했습니다. 인터넷이 연결되어 있나요?",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "GBackup이 열려 있는 동안 작동합니다. 다시 시작한 뒤 자동으로 열리게 하려면 설정에서 로그인 시 시작을 켜세요.",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "그 폴더에는 이미 백업이 있으며 그대로 연결합니다. 여기서 선택한 폴더, 일정, 기록은 사용되지 않습니다. 이후 해당 페이지에서 폴더를 추가하고 자동을 켤 수 있습니다.",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "폴더를 찾을 수 없음: {}. 폴더를 되돌리거나 드라이브를 연결하거나 폴더 항목에서 이 백업에서 빼세요",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "대상 드라이브에 공간이 없습니다({}). 공간을 확보한 뒤 다시 시도하세요",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "백업 드라이브 또는 네트워크 폴더가 연결되어 있지 않습니다. 연결하면 시점 목록이 표시됩니다",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` 규칙은 모든 것을 제외합니다. 폴더, 파일 또는 파일 형식을 지정하세요",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}`은(는) GBackup이 읽을 수 없는 규칙입니다. [ 또는 {에는 닫는 ] 또는 }가 필요합니다",
-"Found on {}.": "발견 시각: {}"
+"Found on {}.": "발견 시각: {}",
+"Your scheduled backups will stop": "예약된 백업이 중지됩니다",
+"While GBackup is not running, these do not run either:": "GBackup이 실행되지 않는 동안에는 다음 백업도 실행되지 않습니다:",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "계속 실행하면 창은 닫히고 GBackup은 아이콘 뒤에서 조용히 계속됩니다.",
+"Keep it running, and GBackup stays open out of the way.": "계속 실행하면 GBackup은 방해되지 않게 열려 있습니다.",
+"Quit and stop the backups": "종료하고 백업 중지",
+"After a restart this backup does not run": "다시 시작한 뒤에는 이 백업이 실행되지 않습니다",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "예약된 백업은 GBackup이 열려 있는 동안 실행되지만 아직 자동으로 열리지 않습니다. 로그인할 때 아이콘만 표시된 채 조용히 시작하게 하세요.",
+"No, I open it myself": "아니요, 직접 열겠습니다",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "백업은 GBackup이 열려 있는 동안 실행됩니다. 선택하면 다시 시작한 뒤 아이콘만 표시된 채 조용히 자동으로 시작합니다."
 }

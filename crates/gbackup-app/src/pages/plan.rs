@@ -65,6 +65,24 @@ impl App {
             _ => {}
         }
         ui.add_space(10.0);
+        // Scheduled, and yet nothing would run after a restart: offered here, once answered it is gone.
+        if plan.schedule != Schedule::Off && !self.at_login && !self.config.settings.no_login_start {
+            card(ui, |ui| {
+                ui.label(RichText::new(ic(icon::WARNING, "After a restart this backup does not run")).size(16.0).strong().color(WARN));
+                ui.label(tr("Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon."));
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    if primary(ui, "Start GBackup when I log in", true).clicked() {
+                        self.start_at_login(true);
+                    }
+                    if ui.add(egui::Button::new(tr("No, I open it myself")).min_size(egui::vec2(100.0, 36.0))).clicked() {
+                        self.config.settings.no_login_start = true;
+                        self.save_settings();
+                    }
+                });
+            });
+            ui.add_space(6.0);
+        }
         self.access_notice(ui, ctx, &plan);
 
         // The keychain has no password for it (a new or repaired computer): it can be typed here.

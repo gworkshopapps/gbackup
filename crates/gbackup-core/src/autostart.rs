@@ -91,6 +91,38 @@ pub fn enabled() -> bool {
     }
 }
 
+/// What the entry says, as the system keeps it.
+fn written() -> Option<String> {
+    #[cfg(unix)]
+    {
+        std::fs::read_to_string(entry().ok()?).ok()
+    }
+    #[cfg(windows)]
+    {
+        let out = quiet(std::process::Command::new("reg").args(["query", RUN_KEY, "/v", "GBackup"])).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+}
+
+/// The program an entry starts: what stands between the marks around it.
+fn program_in(entry: &str) -> Option<PathBuf> {
+    let (open, close) = if entry.contains("<array>") { ("<array><string>", "</string>") } else { ("\"", "\" --hidden") };
+    let text = entry.split_once(open)?.1.split_once(close)?.0;
+    Some(PathBuf::from(text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("\\\"", "\"")))
+}
+
+/// An app that was moved or renamed would silently not start any more: an entry
+/// whose program is gone is pointed at this one. Another copy's entry stays.
+pub fn repair() {
+    let gone = written().and_then(|e| program_in(&e)).is_some_and(|p| !p.exists());
+    let Some(app) = app_binary().filter(|_| gone) else { return };
+    // Not from the disk image, or from where macOS puts unopened downloads: gone tomorrow.
+    if app.starts_with("/Volumes") || app.to_string_lossy().contains("/AppTranslocation/") {
+        return;
+    }
+    crate::logfile::write(&format!("start at login: pointed at {} again ({})", app.display(), if set(true, &app).is_ok() { "done" } else { "failed" }));
+}
+
 /// Turn starting at login on or off. `app` is the GBackup app to start.
 pub fn set(on: bool, app: &Path) -> Result<()> {
     let app_text = app.to_str().ok_or_else(|| Error::Invalid("the app's path is not plain text".into()))?;
@@ -157,5 +189,19 @@ pub fn set(on: bool, app: &Path) -> Result<()> {
         } else {
             Err(Error::Invalid(format!("Windows would not change the start-up entry: {}", String::from_utf8_lossy(&done.stderr).trim())))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::program_in;
+
+    #[test]
+    fn the_program_of_an_entry_is_read_back() {
+        let mac = "<key>ProgramArguments</key><array><string>/Applications/A &amp; B.app/Contents/MacOS/GBackup</string><string>--hidden</string></array>";
+        assert_eq!(program_in(mac).unwrap().to_str(), Some("/Applications/A & B.app/Contents/MacOS/GBackup"));
+        assert_eq!(program_in("Exec=\"/opt/g b/gbackup-app\" --hidden\nIcon=gbackup").unwrap().to_str(), Some("/opt/g b/gbackup-app"));
+        assert_eq!(program_in("    GBackup    REG_SZ    \"C:\\Users\\Sam\\GBackup-App.exe\" --hidden\r\n").unwrap().to_str(), Some("C:\\Users\\Sam\\GBackup-App.exe"));
+        assert_eq!(program_in("something else"), None);
     }
 }

@@ -70,6 +70,8 @@ pub(crate) struct NewPlan {
     pub(crate) room: RoomCheck,
     /// Chosen folders that may not be read.
     pub(crate) refused: RefusedCheck,
+    /// Start GBackup at login: ticked, and there to be unticked.
+    pub(crate) at_login: bool,
     /// The person chose to go on without full access (macOS).
     pub(crate) access_answered: bool,
 }
@@ -161,6 +163,8 @@ pub(crate) struct App {
     pub(crate) tray_menu_at: Option<Instant>,
     /// Asked to quit while a job runs: the person is asked once more.
     pub(crate) confirm_quit: bool,
+    /// Asked to quit while backups are scheduled: they stop with GBackup, so that is said first.
+    pub(crate) confirm_stop: bool,
     pub(crate) dock_badge: String,
     /// What each plan's automatic schedule is doing, refreshed by the scheduler tick.
     pub(crate) auto: BTreeMap<String, Auto>,
@@ -190,6 +194,7 @@ pub(crate) struct App {
 pub(crate) fn new_plan_form(first_run: bool) -> NewPlan {
     NewPlan {
         skip_build_files: true,
+        at_login: true,
         step: if first_run { 0 } else { 1 },
         first_run,
         filters: gbackup_core::filters::recommended(),
@@ -282,6 +287,7 @@ impl App {
             tray_lines: Vec::new(),
             tray_menu_at: None,
             confirm_quit: false,
+            confirm_stop: false,
             started_hidden: std::env::args().any(|a| a == "--hidden"),
             hide_frames: 4,
             dock_badge: String::new(),
@@ -375,6 +381,25 @@ impl App {
 
     pub(crate) fn busy(&self) -> bool {
         self.run.lock().map(|r| r.as_ref().is_some_and(|r| r.outcome.is_none())).unwrap_or(false)
+    }
+
+    /// Backups that run by themselves, which they do only while GBackup is open.
+    pub(crate) fn has_schedule(&self) -> bool {
+        self.settings_problem.is_none() && self.config.plans.iter().any(|p| p.schedule != Schedule::Off)
+    }
+
+    /// Start GBackup at login, or not, and say so when the system refuses.
+    pub(crate) fn start_at_login(&mut self, on: bool) {
+        // A copy with its own settings folder is a test, never the person's GBackup.
+        if std::env::var_os("GBACKUP_HOME").is_some() {
+            self.at_login = on;
+            return;
+        }
+        let result = gbackup_core::autostart::app_binary().ok_or_else(|| "The GBackup app could not be found.".to_string()).and_then(|app| gbackup_core::autostart::set(on, &app).map_err(|e| e.to_string()));
+        if let Err(e) = result {
+            self.toast = Some((e, Instant::now()));
+        }
+        self.at_login = gbackup_core::autostart::enabled();
     }
 
     /// The weekly check is what is running: it gives way to anything else.
@@ -584,6 +609,11 @@ impl App {
             }
         }
 
+        // "Quit" in the Dock's own menu.
+        if tray::dock_quit_asked() {
+            self.quit(ctx);
+        }
+
         // The Dock icon was clicked while the window was closed to the menu bar.
         if tray::dock_clicked() {
             self.show_window(ctx);
@@ -610,6 +640,10 @@ impl App {
                 // way, so the running job is neither cut off nor out of reach.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            } else if self.has_schedule() {
+                // Without the icon, closing the window is quitting.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.quit(ctx);
             }
         }
 

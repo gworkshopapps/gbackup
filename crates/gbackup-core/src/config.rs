@@ -381,6 +381,9 @@ pub struct Settings {
     /// The person has been told about problem reports. Nothing is sent before.
     #[serde(default)]
     pub reports_notice_seen: bool,
+    /// The person does not want GBackup to start at login, so the page no longer offers it.
+    #[serde(default)]
+    pub no_login_start: bool,
     /// The person chose to back up without Full Disk Access (macOS), so
     /// scheduled backups no longer stop to ask. One started by hand still does.
     #[serde(default)]
@@ -389,7 +392,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, auto_check: true, problem_reports: true, check_updates: true, auto_update: true, daily_check: None, reports_notice_seen: false, without_full_access: false }
+        Self { menu_bar_icon: true, dock_progress: true, notify_on_problems: true, language: String::new(), show_donate: true, wait_on_low_battery: true, keep_awake: false, auto_check: true, problem_reports: true, check_updates: true, auto_update: true, daily_check: None, reports_notice_seen: false, no_login_start: false, without_full_access: false }
     }
 }
 

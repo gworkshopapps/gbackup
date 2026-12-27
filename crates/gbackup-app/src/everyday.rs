@@ -585,9 +585,59 @@ fn keys_never_answer_a_question_that_destroys() {
             p.press("Keep running");
         }
     }
-    std::env::remove_var("GBACKUP_SLOW_KBS");
     p.press("Stop");
     p.idle();
+    std::env::remove_var("GBACKUP_SLOW_KBS");
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+/// Quitting stops the backups that run by themselves, and a restart does too
+/// unless GBackup starts at login: both are said, with the way out beside it.
+#[test]
+fn quitting_and_restarting_never_stop_backups_unsaid() {
+    use egui::Key;
+    let mut p = Person::new("quit");
+    p.set_up();
+    let quit = |p: &mut Person| {
+        let ctx = p.window.ctx.clone();
+        p.window.state_mut().quit(&ctx);
+        p.window.run_steps(3);
+    };
+    quit(&mut p);
+    assert!(p.sees("Your scheduled backups will stop") && p.sees("docs:  Every day at 12:00 PM"), "{}", p.all_words());
+    assert!(!p.window.state().quitting);
+    for key in [Key::Enter, Key::Delete, Key::Backspace, Key::Space, Key::Escape] {
+        for _ in 0..2 {
+            p.window.key_press(key);
+            p.window.run_steps(2);
+        }
+        assert!(!p.window.state().quitting, "{key:?} quit");
+        quit(&mut p);
+    }
+    p.press("Keep running");
+    assert!(!p.window.state().quitting && !p.sees("Your scheduled backups will stop"));
+
+    // After a restart: offered on the page, turned on with one press.
+    p.window.state_mut().at_login = false;
+    p.window.run_steps(3);
+    assert!(p.sees("After a restart this backup does not run"));
+    p.press("Start GBackup when I log in");
+    assert!(p.window.state().at_login && !p.sees("After a restart this backup does not run"));
+    // "No" is remembered.
+    p.window.state_mut().at_login = false;
+    p.window.run_steps(3);
+    p.press("No, I open it myself");
+    assert!(!p.sees("After a restart this backup does not run") && p.config().settings.no_login_start);
+
+    quit(&mut p);
+    p.press("Quit and stop the backups");
+    assert!(p.window.state().quitting);
+
+    // Nothing scheduled: nothing to say, it just quits.
+    p.window.state_mut().quitting = false;
+    p.choose("Every day at 12:00 PM", "Off");
+    quit(&mut p);
+    assert!(p.window.state().quitting && !p.sees("Your scheduled backups will stop"));
     let _ = std::fs::remove_dir_all(&p.root);
 }
 
@@ -663,6 +713,11 @@ fn shots() {
         window.state_mut().pending_remove = Some("docs".into());
         snap(&mut window, "remove");
         window.state_mut().pending_remove = None;
+        window.state_mut().confirm_stop = true;
+        window.state_mut().at_login = false;
+        snap(&mut window, "quit");
+        window.state_mut().confirm_stop = false;
+        snap(&mut window, "restart-card");
         window.state_mut().settings_open = true;
         snap(&mut window, "settings");
         window.state_mut().settings_open = false;

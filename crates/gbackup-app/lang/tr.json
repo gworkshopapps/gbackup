@@ -570,12 +570,20 @@
 "Opening the backup": "Yedeği açma",
 "Opening the backup…": "Yedek açılıyor…",
 "Could not look for a newer version. Is the internet connection working?": "Yeni sürüm aranamadı. İnternet bağlantısı çalışıyor mu?",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "GBackup açıkken çalışır. Yeniden başlatmadan sonra kendiliğinden açılması için Ayarlar'da oturum açınca başlatmayı işaretleyin.",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "O klasörde zaten bir yedek var ve olduğu gibi bağlanır. Burada seçilen klasörler, zamanlama ve geçmiş kullanılmaz. Sonra sayfasında klasör ekleyip Otomatik'i açabilirsiniz.",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "klasör bulunamadı: {}. Geri koyun, sürücüsünü bağlayın ya da Klasörler bölümünde bu yedekten çıkarın",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "hedef sürücüde yer kalmadı ({}). Yer açıp yeniden deneyin",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "yedeğin sürücüsü veya ağ klasörü bağlı değil. Zaman noktalarını görmek için bağlayın",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` her şeyi dışarıda bırakır. Bir klasör, dosya veya dosya türü belirtin",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` GBackup'ın okuyabileceği bir kural değil. [ veya { için kapanış ] veya } gerekir",
-"Found on {}.": "Bulunma zamanı: {}"
+"Found on {}.": "Bulunma zamanı: {}",
+"Your scheduled backups will stop": "Zamanlanmış yedekleriniz duracak",
+"While GBackup is not running, these do not run either:": "GBackup çalışmadığı sürece bunlar da çalışmaz:",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "Çalışır bırakın: pencere kapanır, GBackup simgesinin ardında sessizce sürer.",
+"Keep it running, and GBackup stays open out of the way.": "Çalışır bırakın: GBackup ortalıkta durmadan açık kalır.",
+"Quit and stop the backups": "Çık ve yedekleri durdur",
+"After a restart this backup does not run": "Yeniden başlatmadan sonra bu yedek çalışmaz",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "Zamanlanmış yedekler GBackup açıkken çalışır ve henüz kendiliğinden açılmıyor. Oturum açınca sessizce, yalnızca simgesiyle başlasın.",
+"No, I open it myself": "Hayır, kendim açarım",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "Yedekler GBackup açıkken çalışır. İşaretliyse yeniden başlatmadan sonra sessizce, yalnızca simgesiyle kendiliğinden başlar."
 }

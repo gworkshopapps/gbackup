@@ -149,7 +149,7 @@ impl App {
 
     /// Asked once, when there is a backup with a schedule. Nothing is put in place before the answer.
     pub(crate) fn ask_daily_check(&mut self, ctx: &egui::Context) {
-        if !gbackup_core::daily::to_ask(&self.config) || !self.config.settings.reports_notice_seen || self.form.is_some() || self.confirm_quit || self.ask_access.is_some() || self.pending_remove.is_some() || self.renaming.is_some() {
+        if !gbackup_core::daily::to_ask(&self.config) || !self.config.settings.reports_notice_seen || self.form.is_some() || self.confirm_quit || self.confirm_stop || self.ask_access.is_some() || self.pending_remove.is_some() || self.renaming.is_some() {
             return;
         }
         let mut answer = None;

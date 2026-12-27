@@ -570,12 +570,20 @@
 "Opening the backup": "Ouverture de la sauvegarde",
 "Opening the backup…": "Ouverture de la sauvegarde…",
 "Could not look for a newer version. Is the internet connection working?": "Impossible de chercher une version plus récente. La connexion internet fonctionne-t-elle ?",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "Cela fonctionne tant que GBackup est ouvert. Pour qu'il s'ouvre seul après un redémarrage, cochez dans les réglages le démarrage de GBackup à la connexion.",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "Il y a déjà une sauvegarde dans ce dossier, et elle est connectée telle quelle. Les dossiers, l'horaire et l'historique choisis ici ne sont pas utilisés. Ensuite, vous pourrez ajouter des dossiers et activer Automatique sur sa page.",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "dossier introuvable : {}. Remettez-le, connectez son disque ou retirez-le de cette sauvegarde sous Dossiers",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "plus de place sur le disque de destination ({}). Libérez de l'espace, puis réessayez",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "le disque ou dossier réseau de la sauvegarde n'est pas connecté. Connectez-le pour voir ses points dans le temps",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` exclurait tout. Indiquez un dossier, un fichier ou un type de fichier",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` n'est pas une règle lisible par GBackup. Un [ ou { doit avoir son ] ou } fermant",
-"Found on {}.": "Constaté le {}."
+"Found on {}.": "Constaté le {}.",
+"Your scheduled backups will stop": "Vos sauvegardes planifiées s'arrêteront",
+"While GBackup is not running, these do not run either:": "Tant que GBackup n'est pas ouvert, celles-ci ne se font pas non plus :",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "Laissez-le tourner : la fenêtre se ferme et GBackup continue discrètement derrière son icône.",
+"Keep it running, and GBackup stays open out of the way.": "Laissez-le tourner : GBackup reste ouvert sans gêner.",
+"Quit and stop the backups": "Quitter et arrêter les sauvegardes",
+"After a restart this backup does not run": "Après un redémarrage, cette sauvegarde ne se fait pas",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "Les sauvegardes planifiées se font tant que GBackup est ouvert, et il ne s'ouvre pas encore seul. Faites-le démarrer à la connexion : discrètement, avec seulement son icône.",
+"No, I open it myself": "Non, je l'ouvre moi-même",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "Les sauvegardes se font tant que GBackup est ouvert. Coché, il démarre seul après un redémarrage : discrètement, avec seulement son icône."
 }

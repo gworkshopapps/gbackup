@@ -570,12 +570,20 @@
 "Opening the backup": "打开备份",
 "Opening the backup…": "正在打开备份…",
 "Could not look for a newer version. Is the internet connection working?": "无法检查新版本。互联网连接正常吗？",
-"This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.": "GBackup 打开时才会运行。要在重启后自动打开，请在设置中勾选登录时启动。",
 "There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.": "该文件夹中已有备份，将按原样连接。此处选择的文件夹、计划和历史不会被使用。之后可以在其页面添加文件夹并打开自动备份。",
 "folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders": "找不到文件夹：{}。请将其放回、连接其驱动器，或在“文件夹”中将其从此备份移除",
 "no space left on the drive that is written to ({}). Make room on it, then try again": "目标驱动器空间不足（{}）。请腾出空间后重试",
 "the backup's drive or network folder is not connected. Connect it to see its points in time": "备份的驱动器或网络文件夹未连接。连接后可查看各时间点",
 "`{}` would leave out everything. Name a folder, a file or a file type": "`{}` 会排除所有内容。请指定文件夹、文件或文件类型",
 "`{}` is not a rule GBackup can read. A [ or { in it needs its closing ] or }": "`{}` 不是 GBackup 能识别的规则。[ 或 { 需要对应的 ] 或 }",
-"Found on {}.": "发现于 {}。"
+"Found on {}.": "发现于 {}。",
+"Your scheduled backups will stop": "计划的备份将停止",
+"While GBackup is not running, these do not run either:": "GBackup 未运行时，以下备份也不会运行：",
+"Keep it running, and the window closes while GBackup goes on quietly behind its icon.": "保持运行：窗口会关闭，GBackup 在图标后安静地继续工作。",
+"Keep it running, and GBackup stays open out of the way.": "保持运行：GBackup 会保持打开，不妨碍您。",
+"Quit and stop the backups": "退出并停止备份",
+"After a restart this backup does not run": "重启后此备份不会运行",
+"Scheduled backups run while GBackup is open, and it does not open by itself yet. Let it start when you log in: quietly, with only its icon.": "计划的备份在 GBackup 打开时运行，而它还不会自动打开。让它在登录时安静启动，只显示图标。",
+"No, I open it myself": "不，我自己打开",
+"Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.": "备份在 GBackup 打开时运行。勾选后，重启后它会安静地自动启动，只显示图标。"
 }

@@ -333,7 +333,9 @@ impl App {
                     ui.label(RichText::new(tr("It runs by itself. If the drive is not connected at that time, it waits and starts when it is.")).color(DIM));
                     if !self.at_login {
                         // Said here, where it matters: closed means no backups.
-                        ui.label(RichText::new(tr("This works while GBackup is open. To have it open by itself after a restart, tick \"Start GBackup when I log in\" in Settings.")).color(DIM));
+                        ui.add_space(4.0);
+                        ui.checkbox(&mut form.at_login, tr("Start GBackup when I log in"));
+                        ui.label(RichText::new(tr("Backups run while GBackup is open. Ticked, it starts by itself after a restart: quietly, with only its icon.")).color(DIM).small());
                     }
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
@@ -503,6 +505,10 @@ impl App {
                 retention: form.retention,
                 retries: 8,
             };
+            if form.at_login && form.schedule != Schedule::Off && !self.at_login && !form.checked_destination.1 {
+                self.start_at_login(true);
+            }
+            let Some(form) = self.form.as_ref() else { return };
             let existing = engine::destination_holds_backup(&plan);
             let given = form.existing_password.clone();
             self.setting_up = self.form.take();
