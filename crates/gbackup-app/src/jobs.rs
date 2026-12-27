@@ -123,7 +123,7 @@ pub(crate) fn job_buttons(ui: &mut egui::Ui, state: JobState) -> Option<JobAct> 
 pub(crate) fn row_icon(ui: &mut egui::Ui, glyph: &str, quiet: Color32, lit: Color32) -> egui::Rect {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
     let over = ui.ctx().pointer_hover_pos().is_some_and(|p| rect.expand(3.0).contains(p));
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(16.0), if over { lit } else { quiet });
+    paint_icon(ui.painter(), rect.center(), glyph, 16.0, if over { lit } else { quiet });
     rect.expand(3.0)
 }
 
@@ -141,7 +141,7 @@ pub(crate) fn job_row_icons(ui: &mut egui::Ui, state: JobState, quiet: Color32) 
             };
             let (rect, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
             let over = ui.ctx().pointer_hover_pos().is_some_and(|p| rect.expand(3.0).contains(p));
-            act.paint(ui.painter(), rect.center(), 11.0, if over { lit } else { quiet });
+            act.paint(ui.painter(), rect.center(), 12.0, if over { lit } else { quiet });
             (act, rect.expand(3.0))
         })
         .collect()

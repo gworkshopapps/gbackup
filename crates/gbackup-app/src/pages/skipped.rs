@@ -87,7 +87,7 @@ impl App {
                                 ui.add(egui::Label::new(RichText::new(path).color(DIM).small()).truncate()).on_hover_text(path);
                             }
                             if paths.len() > MOST {
-                                log |= ui.small_button(tr("The rest is in the log")).clicked();
+                                log |= ui.add(small(tr("The rest is in the log"))).clicked();
                             }
                         });
                     }

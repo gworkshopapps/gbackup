@@ -48,7 +48,7 @@ pub(crate) fn filter_picker(ui: &mut egui::Ui, skip_build: &mut bool, filters: &
     let mut remove = None;
     for (i, pattern) in excludes.iter().enumerate() {
         ui.horizontal(|ui| {
-            if ui.small_button(ic(icon::X, "Remove")).clicked() {
+            if ui.add(small(ic(icon::X, "Remove"))).clicked() {
                 remove = Some(i);
             }
             ui.add(egui::Label::new(RichText::new(rule_text(pattern)).monospace().size(12.5)).truncate());
@@ -124,7 +124,7 @@ impl App {
             if primary(ui, "Save", true).clicked() {
                 done = Some(true);
             }
-            if ui.button(tr("Cancel")).clicked() {
+            if ui.add(second(tr("Cancel"))).clicked() {
                 done = Some(false);
             }
         });

@@ -142,6 +142,10 @@ pub(crate) fn style(ctx: &egui::Context) {
         s.spacing.scroll.bar_inner_margin = 10.0;
         s.spacing.scroll.bar_outer_margin = 0.0;
         s.spacing.button_padding = egui::vec2(14.0, 7.0);
+        // Between a tick box and its words.
+        s.spacing.icon_spacing = 8.0;
+        // What explains a tick box starts where its words do.
+        s.spacing.indent = s.spacing.icon_width + 8.0;
         for (style, size) in [
             (egui::TextStyle::Body, 13.5),
             (egui::TextStyle::Button, 13.5),

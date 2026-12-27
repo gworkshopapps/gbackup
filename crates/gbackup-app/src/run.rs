@@ -201,9 +201,36 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
     let ending = run.ending();
     // Reading stands still while the destination takes its time: then sending is what moves.
     let sending_counts = ending || (sending.going > 0 && run.speed < sent_speed);
+    let narrow = ui.available_width() < 570.0;
+    // The three figures hold their places from the first moment; one
+    // that is not known yet shows a dash, so nothing pops in later.
+    let (done, left) = match (run.bytes, run.total) {
+        (true, Some(total)) => {
+            let left = if gbackup_core::control::paused() {
+                "Paused".to_string()
+            } else if sending_counts {
+                time_to_end(total.saturating_sub(run.done), run.speed.max(sent_speed), sending.going, sent_speed).filter(|s| *s > 0).map_or("working it out".into(), |s| format!("about {}", human::duration(s)))
+            } else if run.speed > 1.0 && total > run.done {
+                format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
+            } else {
+                "working it out".into()
+            };
+            (format!("{} of {}", human::bytes(run.reached()), human::bytes(total)), left)
+        }
+        (_, Some(total)) => (format!("{} of {}", run.done, total), "–".to_string()),
+        _ => ("–".to_string(), "–".to_string()),
+    };
+    let ran = human::duration(run.started.elapsed().as_secs());
+    let figures = |ui: &mut egui::Ui| {
+        ui.columns(3, |cols| {
+            for (col, (label, value)) in cols.iter_mut().zip([("DONE", &done), ("TIME LEFT", &left), ("RUNNING FOR", &ran)]) {
+                stat(col, label, value);
+            }
+        });
+    };
     ui.horizontal(|ui| {
         // Smaller in a narrow window, so the figures beside it keep to one line.
-        let ring = if ui.available_width() < 570.0 { 120.0 } else { 150.0 };
+        let ring = if narrow { 120.0 } else { 150.0 };
         gauge(ui, frac, ring);
         ui.add_space(12.0);
         ui.vertical(|ui| {
@@ -250,37 +277,15 @@ pub(crate) fn running_ui(ui: &mut egui::Ui, run: &Run) {
             } else {
                 sparkline(ui, &run.speed_history, 48.0);
             }
-            // The three figures hold their places from the first moment; one
-            // that is not known yet shows a dash, so nothing pops in later.
-            ui.horizontal(|ui| {
-                let (done, left) = match (run.bytes, run.total) {
-                    (true, Some(total)) => {
-                        let left = if gbackup_core::control::paused() {
-                            "Paused".to_string()
-                        } else if sending_counts {
-                            time_to_end(total.saturating_sub(run.done), run.speed.max(sent_speed), sending.going, sent_speed).filter(|s| *s > 0).map_or("working it out".into(), |s| format!("about {}", human::duration(s)))
-                        } else if run.speed > 1.0 && total > run.done {
-                            format!("about {}", human::duration(((total - run.done) as f64 / run.speed) as u64))
-                        } else {
-                            "working it out".into()
-                        };
-                        (format!("{} of {}", human::bytes(run.reached()), human::bytes(total)), left)
-                    }
-                    (_, Some(total)) => (format!("{} of {}", run.done, total), "–".to_string()),
-                    _ => ("–".to_string(), "–".to_string()),
-                };
-                ui.scope(|ui| {
-                    ui.set_min_width(135.0);
-                    stat(ui, "DONE", &done);
-                });
-                ui.scope(|ui| {
-                    ui.set_min_width(90.0);
-                    stat(ui, "TIME LEFT", &left);
-                });
-                stat(ui, "RUNNING FOR", &human::duration(run.started.elapsed().as_secs()));
-            });
+            if !narrow {
+                figures(ui);
+            }
         });
     });
+    // Under the ring where there is no room beside it.
+    if narrow {
+        figures(ui);
+    }
     if let Some((until, attempt, max_attempts)) = run.retry {
         // Counts down to the next try; gone once the try has begun.
         let left = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;

@@ -52,15 +52,15 @@ impl App {
         // Why it failed, right here. (While its own card below still tells it, once is enough.)
         let told_below = self.run.lock().ok().is_some_and(|r| r.as_ref().is_some_and(|r| r.plan == plan.name && matches!(r.outcome, Some(Err(_)))));
         if let (Some(why), false, false) = (&state.last_error, running, told_below) {
-            ui.add_space(4.0);
-            ui.label(RichText::new(tr(why)).size(15.0).color(if state.waiting_for_destination { WARN } else { BAD }));
+            ui.add_space(6.0);
+            card(ui, |ui| ui.label(RichText::new(tr(why)).size(15.0).color(if state.waiting_for_destination { WARN } else { BAD })));
         }
         // Why it waits, in a full sentence.
         if let Some(Auto::Held { hold, .. }) = self.auto.get(&plan.name) {
             ui.add_space(4.0);
             ui.label(RichText::new(tr(hold.describe())).color(WARN));
         }
-        ui.add_space(10.0);
+        ui.add_space(6.0);
         // Scheduled, and yet nothing would run after a restart: offered here, once answered it is gone.
         if plan.schedule != Schedule::Off && !self.at_login && !self.config.settings.no_login_start {
             card(ui, |ui| {
@@ -114,6 +114,7 @@ impl App {
         let recovery = self.recovery.lock().ok().and_then(|r| r.clone()).filter(|(p, _)| p == &plan.name);
         if let Some((_, password)) = recovery {
             card(ui, |ui| {
+                ui.spacing_mut().interact_size.y = LIST; // the password level with its buttons
                 ui.label(RichText::new(tr("Write down your recovery password")).strong().color(WARN));
                 ui.label(RichText::new(tr("It is saved in this computer's keychain, but if this computer is lost it is the only way to open the backup.")).color(DIM));
                 ui.horizontal(|ui| {
@@ -148,6 +149,7 @@ impl App {
         let mut told = false; // the green card already says what was skipped
         if state.check_problem.is_some() {
             card(ui, |ui| {
+                ui.spacing_mut().interact_size.y = LIST; // each step level with its button
                 ui.label(RichText::new(ic(icon::WARNING, "The backup has a problem")).size(18.0).strong().color(BAD));
                 if let Some(t) = state.check_problem_unix {
                     ui.label(RichText::new(tf("Found on {}.", &[&date_text(t)])).color(DIM));
@@ -221,7 +223,7 @@ impl App {
                             // Already in the person's language (built with `tf` where it was made).
                             ui.label(msg.as_str());
                         });
-                        dismiss = ui.small_button(tr("Dismiss")).clicked();
+                        dismiss = ui.add(small(tr("Dismiss"))).clicked();
                     }
                     Some(Err(msg)) if msg == STOPPED => {
                         ui.label(RichText::new(ic(icon::STOP, "Stopped")).strong());
@@ -230,7 +232,7 @@ impl App {
                             "Verifying" => "The check was stopped. Nothing was changed.",
                             _ => "Nothing already sent is lost, and the next backup picks up from here.",
                         })).color(DIM));
-                        dismiss = ui.small_button(tr("Dismiss")).clicked();
+                        dismiss = ui.add(small(tr("Dismiss"))).clicked();
                     }
                     Some(Err(msg)) => {
                         ui.label(RichText::new(tr(format!("{} did not finish", run.kind))).color(BAD).strong());
@@ -239,7 +241,7 @@ impl App {
                         if run.kind == "Backing up" {
                             ui.label(RichText::new(tr("Nothing already uploaded is lost. The next backup picks up where this one stopped.")).color(DIM));
                         }
-                        dismiss = ui.small_button(tr("Dismiss")).clicked();
+                        dismiss = ui.add(small(tr("Dismiss"))).clicked();
                     }
                 });
                 ui.add_space(6.0);
@@ -266,35 +268,37 @@ impl App {
                 let checked = state.last_check_unix.max(state.last_verified_unix);
                 // Not wanted and never done: not mentioned.
                 let show_checked = (by_itself || checked.is_some()) && state.check_problem.is_none();
-                ui.columns(2 + usize::from(show_checked) + usize::from(skipped), |cols| {
-                    cell(
-                        &mut cols[0],
+                figures(ui, 2 + usize::from(show_checked) + usize::from(skipped), |ui, i| match i {
+                    0 => cell(
+                        ui,
                         "Protected",
                         &state.last_bytes_processed.map(human::bytes).unwrap_or_else(|| "Nothing yet".into()),
-                        &state.last_files.map(|f| if f == 1 { "1 file".to_string() } else { format!("{f} files") }).unwrap_or_default(),
+                        &state.last_files.map(|f| if f == 1 { tr("1 file") } else { tf("{} files", &[&grouped(f)]) }).unwrap_or_default(),
                         None,
-                    );
-                    cell(
-                        &mut cols[1],
+                    ),
+                    1 => cell(
+                        ui,
                         "Restore points",
                         // Not read yet, or out of reach: that is not none.
                         &if info.snapshots.is_err() || info.loading && snaps.is_empty() { "–".to_string() } else { grouped(snaps.len() as u64) },
                         &if fast > 0 { format!("{fast} with fast restore") } else { "to go back to".into() },
                         None,
-                    );
-                    if show_checked {
+                    ),
+                    2 if show_checked => {
                         let (when, how) = match checked {
                             Some(t) => (human::ago(Some(t)), if state.last_verified_unix == checked { "every byte" } else { "by itself" }),
                             None => (tr("soon"), "by itself"),
                         };
-                        // One that could not be made says so.
-                        let missed = by_itself && state.last_check_error.is_some();
-                        cell(&mut cols[2], "Backup checked", &when, if missed { "last try failed" } else { how }, missed.then_some(WARN));
+                        // One that broke off says so, and why when pointed at. It is made again by
+                        // itself, so it only asks for attention once the last good one is old.
+                        let missed = state.last_check_error.as_ref().filter(|_| by_itself);
+                        let old = checked.is_none_or(|t| chrono::Utc::now().timestamp() - t > 14 * 86_400);
+                        let shown = ui.scope(|ui| cell(ui, "Backup checked", &when, if missed.is_some() { "the newest check did not finish" } else { how }, (missed.is_some() && old).then_some(WARN))).response;
+                        if let Some(why) = missed {
+                            shown.on_hover_text(tr(why));
+                        }
                     }
-                    if skipped {
-                        let last = cols.len() - 1;
-                        show_skipped = cell_button(&mut cols[last], "Skipped", &grouped(state.last_unreadable), "See why", color != GOOD);
-                    }
+                    _ => show_skipped = cell_button(ui, "Skipped", &grouped(state.last_unreadable), "See why", color != GOOD),
                 });
             });
             if show_skipped {
@@ -309,19 +313,23 @@ impl App {
 
         card(ui, |ui| {
             // Long values wrap inside the card instead of running off its edge.
-            let value_width = (ui.available_width() - 250.0).max(280.0);
-            egui::Grid::new("details").num_columns(2).spacing([24.0, 9.0]).max_col_width(value_width).show(ui, |ui| {
-                ui.label(RichText::new(tr(if plan.sources.len() == 1 { "Folder" } else { "Folders" })).color(DIM));
-                ui.vertical(|ui| {
+            {
+                ui.spacing_mut().item_spacing.y = 10.0;
+                let one = plan.sources.len() == 1;
+                let label_width = label_room(ui, &["Folders", "Goes to", "Room there", "Last backup", "Last verified", "Automatic", "History kept", "Left out", "Fast restore", "Recovery password", "Recovery drive", "Network addresses", "Remove"]);
+                detail(ui, label_width, if one { "Folder" } else { "Folders" }, if one { WORDS } else { SMALL }, |ui| {
                     for folder in &plan.sources {
                         ui.horizontal_top(|ui| {
-                            if plan.sources.len() == 1 {
+                            if one {
                                 ui.add(egui::Label::new(folder.display().to_string()).wrap());
                                 return;
                             }
                             // Asked again inside the little menu: a slip must not leave a folder unprotected.
-                            ui.add_enabled_ui(!busy, |ui| {
-                                ui.menu_button(RichText::new(tr("Remove")).small(), |ui| {
+                            ui.allocate_ui_with_layout(egui::vec2(0.0, SMALL), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                if busy {
+                                    ui.disable();
+                                }
+                                egui::containers::menu::MenuButton::from_button(small(tr("Remove"))).ui(ui, |ui| {
                                     ui.set_max_width(300.0);
                                     ui.label(RichText::new(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).color(DIM));
                                     if ui.button(tr("Stop backing up this folder")).clicked() {
@@ -335,11 +343,14 @@ impl App {
                                 });
                             });
                             // After the button, so a long path cannot push it away or break it.
-                            ui.add(egui::Label::new(folder.display().to_string()).wrap());
+                            ui.vertical(|ui| {
+                                ui.add_space((SMALL - WORDS) / 2.0);
+                                ui.add(egui::Label::new(folder.display().to_string()).wrap());
+                            });
                         });
                     }
                     // One more folder, from the next backup on. One that is already protected changes nothing.
-                    let add = ui.add_enabled(!busy, egui::Button::new(ic(icon::FOLDER, "Add another folder…")).small());
+                    let add = ui.add_enabled(!busy, small(ic(icon::FOLDER, "Add another folder…")));
                     if add.on_hover_text(tr("Changes apply from the next backup. Files already backed up stay in the older points in time.")).clicked() {
                         if let (folders, Ok(mut fresh)) = (pick("", Pick::Folders), Config::load()) {
                             let added = fresh.plan_mut(&plan.name).map(|p| folders.iter().filter(|f| p.add_source(f)).count()).unwrap_or(0);
@@ -349,8 +360,7 @@ impl App {
                         }
                     }
                 });
-                ui.end_row();
-                row(ui, "Goes to", plan.destination.clone());
+                row(ui, label_width, "Goes to", plan.destination.clone());
                 {
                     // A backup running now knows how big the folders are and how far it is.
                     let live = self.run.lock().ok().and_then(|r| {
@@ -361,9 +371,7 @@ impl App {
                         None => (engine::plan_space(&state, info.dest_used, info.dest_free, None), state.last_success_unix.is_none()),
                     };
                     if !room_lines(&room, still_coming).is_empty() {
-                        ui.label(RichText::new(tr("Room there")).color(DIM));
-                        room_ui(ui, &room, still_coming);
-                        ui.end_row();
+                        detail(ui, label_width, "Room there", WORDS, |ui| room_ui(ui, &room, still_coming));
                     }
                 }
                 if let Some(t) = state.last_success_unix {
@@ -371,15 +379,16 @@ impl App {
                     if let (Some(b), Some(a)) = (state.last_bytes_processed, state.last_bytes_added) {
                         s.push_str(&tr(format!("   ({} checked, {} new)", human::bytes(b), human::bytes(a))));
                     }
-                    row(ui, "Last backup", s);
+                    row(ui, label_width, "Last backup", s);
                 }
                 if let Some(t) = state.last_verified_unix {
-                    row(ui, "Last verified", format!("{}  ({})", date_text(t), tr(human::ago(Some(t)))));
+                    row(ui, label_width, "Last verified", format!("{}  ({})", date_text(t), tr(human::ago(Some(t)))));
                 }
-                ui.label(RichText::new(tr("Automatic")).color(DIM));
-                let when = |ui: &mut egui::Ui| {
+                // Side by side where there is room, else one above the other.
+                let narrow = ui.available_width() - label_width < 380.0;
+                let mut when = |ui: &mut egui::Ui| {
                     let mut chosen = plan.schedule;
-                    egui::ComboBox::from_id_salt("schedule").selected_text(tr(chosen.describe())).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt("schedule").selected_text(schedule_text(chosen)).show_ui(ui, |ui| {
                         let daily = match plan.schedule {
                             Schedule::Daily { hour, minute } => Schedule::Daily { hour, minute },
                             _ => Schedule::Daily { hour: 12, minute: 0 },
@@ -391,15 +400,20 @@ impl App {
                             Schedule::Every { hours: 12 },
                             daily,
                         ] {
-                            ui.selectable_value(&mut chosen, option, tr(option.describe()));
+                            ui.selectable_value(&mut chosen, option, schedule_text(option));
                         }
                     });
                     if let Schedule::Daily { hour, minute } = chosen {
-                        ui.horizontal(|ui| {
+                        let mut time = |ui: &mut egui::Ui| {
                             if let Some((h, m)) = time_field(ui, egui::Id::new(("schedule-time", &plan.name)), hour, minute) {
                                 chosen = Schedule::Daily { hour: h, minute: m };
                             }
-                        });
+                        };
+                        if narrow {
+                            ui.horizontal(time);
+                        } else {
+                            time(ui);
+                        }
                     }
                     if chosen != plan.schedule {
                         if let Ok(mut fresh) = Config::load() {
@@ -412,15 +426,8 @@ impl App {
                         }
                     }
                 };
-                // Side by side where there is room, else one above the other.
-                if value_width < 360.0 {
-                    ui.vertical(when);
-                } else {
-                    ui.horizontal(when);
-                }
-                ui.end_row();
-                ui.label(RichText::new(tr("History kept")).color(DIM));
-                ui.vertical(|ui| {
+                detail(ui, label_width, "Automatic", LIST, |ui| if narrow { when(ui) } else { ui.horizontal(when).inner });
+                detail(ui, label_width, "History kept", LIST, |ui| {
                     let mut chosen = plan.retention;
                     egui::ComboBox::from_id_salt("retention").selected_text(tr(chosen.short())).show_ui(ui, |ui| {
                         let recent = match plan.retention {
@@ -469,9 +476,7 @@ impl App {
                         }
                     }
                 });
-                ui.end_row();
-                ui.label(RichText::new(tr("Left out")).color(DIM));
-                ui.vertical(|ui| {
+                detail(ui, label_width, "Left out", WORDS, |ui| {
                     let mut names: Vec<String> = gbackup_core::filters::LIBRARY
                         .iter()
                         .filter(|f| plan.filters.iter().any(|x| x == f.id))
@@ -484,11 +489,10 @@ impl App {
                         names.push(tr(format!("{} of your own", plan.excludes.len())));
                     }
                     ui.label(if names.is_empty() { tr("Nothing: everything in the folder is backed up") } else { names.join(", ") });
-                    if ui.small_button(ic(icon::FUNNEL, "Change…")).clicked() {
+                    if ui.add(small(ic(icon::FUNNEL, "Change…"))).clicked() {
                         self.filter_edit = Some((plan.name.clone(), plan.skip_build_files, plan.filters.clone(), plan.excludes.clone(), String::new()));
                     }
                 });
-                ui.end_row();
                 match &plan.fast_restore {
                     Some(path) => {
                         let mut s = tf("On, at {}", &[&path.display().to_string()]);
@@ -503,21 +507,21 @@ impl App {
                             s.push('\n');
                             s.push_str(&tr("Behind: missing the newest backup"));
                         }
-                        row(ui, "Fast restore", s);
+                        row(ui, label_width, "Fast restore", s);
                     }
-                    None => row(ui, "Fast restore", RichText::new(tr("Off. Restores download from the destination.")).color(DIM)),
+                    None => row(ui, label_width, "Fast restore", RichText::new(tr("Off. Restores download from the destination.")).color(DIM)),
                 }
-                ui.label(RichText::new(tr("Recovery password")).color(DIM));
-                ui.vertical(|ui| {
+                detail(ui, label_width, "Recovery password", SMALL, |ui| {
                     let shown = self.revealed.as_ref().filter(|(p, _)| p == &plan.name).map(|(_, r)| r.clone());
                     match shown {
                         Some(Ok(password)) => {
                             ui.horizontal(|ui| {
+                                ui.set_min_height(SMALL);
                                 ui.label(RichText::new(&password).monospace().size(15.0));
-                                if ui.small_button(tr("Copy")).clicked() {
+                                if ui.add(small(tr("Copy"))).clicked() {
                                     ctx.copy_text(password.clone());
                                 }
-                                if ui.small_button(tr("Hide")).clicked() {
+                                if ui.add(small(tr("Hide"))).clicked() {
                                     self.revealed = None;
                                 }
                             });
@@ -527,16 +531,14 @@ impl App {
                             ui.label(RichText::new(tr(e)).color(BAD));
                         }
                         None => {
-                            if ui.small_button(ic(icon::SHIELD_CHECK, "Show recovery password")).clicked() {
+                            if ui.add(small(ic(icon::SHIELD_CHECK, "Show recovery password"))).clicked() {
                                 self.revealed = Some((plan.name.clone(), secrets::get_password(&plan.name).map_err(|e| e.to_string())));
                             }
                         }
                     }
                 });
-                ui.end_row();
-                ui.label(RichText::new(tr("Recovery drive")).color(DIM));
-                ui.vertical(|ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(ic(icon::USB, "Make a recovery drive…")).small()).clicked() {
+                detail(ui, label_width, "Recovery drive", SMALL, |ui| {
+                    if ui.add_enabled(!busy, small(ic(icon::USB, "Make a recovery drive…"))).clicked() {
                         if let Some(drive) = pick_folder("Choose the drive for the recovery copy") {
                             let plan = plan.clone();
                             let name = plan.name.clone();
@@ -552,22 +554,21 @@ impl App {
                     }
                     ui.label(RichText::new(tr("A full copy of this backup, GBackup itself and the steps to follow, on a USB drive. It restores on any computer with no network.")).color(DIM).small());
                 });
-                ui.end_row();
                 let addresses = plan.share_addresses();
                 if !addresses.is_empty() || (cfg!(target_os = "macos") && plan.destination.starts_with("/Volumes/")) {
-                    ui.label(RichText::new(tr("Network addresses")).color(DIM));
-                    ui.vertical(|ui| {
+                    detail(ui, label_width, "Network addresses", SMALL, |ui| {
                         for address in &addresses {
                             let trial = self.share_trials.lock().ok().and_then(|t| t.get(&(plan.name.clone(), address.clone())).copied());
                             ui.horizontal(|ui| {
+                                ui.set_min_height(SMALL);
                                 // Shown without the user name.
                                 let shown = address.split_once("://").map(|(s, r)| format!("{s}://{}", r.rsplit('@').next().unwrap_or(r))).unwrap_or_else(|| address.clone());
                                 ui.label(RichText::new(shown).monospace());
-                                if ui.small_button(ic(icon::X, "Forget")).clicked() {
+                                if ui.add(small(ic(icon::X, "Forget"))).clicked() {
                                     let address = address.clone();
                                     self.change_share(&plan.name, |plan| plan.remove_share_address(&address));
                                 }
-                                if cfg!(target_os = "macos") && ui.add_enabled(trial != Some(None), egui::Button::new(tr("Check")).small()).clicked() {
+                                if cfg!(target_os = "macos") && ui.add_enabled(trial != Some(None), small(tr("Check"))).clicked() {
                                     self.try_share(ui.ctx(), &plan.name, address);
                                 }
                             });
@@ -582,23 +583,19 @@ impl App {
                                 ui.label(RichText::new(tr(trial.map_or("Checking…", Trial::words))).color(color).small());
                             }
                         }
-                        if ui.small_button(ic(icon::PLUS, "Add address…")).clicked() {
+                        if ui.add(small(ic(icon::PLUS, "Add address…"))).clicked() {
                             self.adding_share = Some((plan.name.clone(), String::new(), None));
                         }
                         ui.label(RichText::new(tr("When the share drops, GBackup reconnects it by itself and the backup carries on. Each address that answers is tried, the home network first.")).color(DIM).small());
                     });
-                    ui.end_row();
                 }
-                ui.label(RichText::new(tr("Remove")).color(DIM));
-                if ui.add_enabled(!busy, egui::Button::new(ic(icon::TRASH, "Remove this backup…")).small()).clicked() {
-                    self.pending_remove = Some(plan.name.clone());
-                    self.remove_files = false;
-                }
-                ui.end_row();
-                if let Some(e) = &state.last_error {
-                    row(ui, "Last error", RichText::new(tr(e)).color(BAD));
-                }
-            });
+                detail(ui, label_width, "Remove", SMALL, |ui| {
+                    if ui.add_enabled(!busy, small(ic(icon::TRASH, "Remove this backup…"))).clicked() {
+                        self.pending_remove = Some(plan.name.clone());
+                        self.remove_files = false;
+                    }
+                });
+            }
         });
         ui.add_space(6.0);
 
@@ -643,7 +640,7 @@ impl App {
                                 ui.vertical(about);
                             }
                             ui.horizontal(|ui| {
-                            ui.set_min_height(if narrow { 34.0 } else { 42.0 });
+                            ui.set_min_height(if narrow { 34.0 } else { ui.text_style_height(&egui::TextStyle::Body) + 2.0 + ui.text_style_height(&egui::TextStyle::Small) });
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore all…"))).clicked() {
@@ -679,7 +676,7 @@ impl App {
                             }
                             // Last, so the text gets the room the buttons leave and never lies under them.
                             if !narrow {
-                                ui.with_layout(egui::Layout::top_down(egui::Align::Min), about);
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| ui.vertical(about));
                             }
                             });
                             });
@@ -752,7 +749,9 @@ fn skipped_strip(ui: &mut egui::Ui, state: &gbackup_core::config::PlanState) -> 
     let words = if state.last_unreadable == 1 { tr("1 item skipped") } else { tf("{} items skipped", &[&grouped(state.last_unreadable)]) };
     egui::Frame::new().fill(if own { WARN.gamma_multiply(0.16) } else { Color32::from_rgb(30, 35, 45) }).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 8)).show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.label(RichText::new(if own { icon::WARNING } else { icon::INFO }).size(20.0).color(if own { WARN } else { TEXT }));
+            ui.set_min_height(LIST);
+            let (at, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+            paint_icon(ui.painter(), at.center(), if own { icon::WARNING } else { icon::INFO }, 20.0, if own { WARN } else { TEXT });
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let pressed = see_button(ui, "See why", own);
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

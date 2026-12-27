@@ -66,7 +66,7 @@ pub(crate) fn card<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -
 /// the list beside it. Returns the new time once it is a real one: on Enter,
 /// on leaving the field, or on a pick.
 pub(crate) fn time_field(ui: &mut egui::Ui, id: egui::Id, hour: u8, minute: u8) -> Option<(u8, u8)> {
-    let shown = schedule::clock(hour, minute);
+    let shown = clock_text(hour, minute);
     // What is being typed lives here until it is accepted or abandoned.
     let mut text: String = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| shown.clone());
     let unreadable = schedule::parse_clock(&text).is_none();
@@ -87,7 +87,7 @@ pub(crate) fn time_field(ui: &mut egui::Ui, id: egui::Id, hour: u8, minute: u8) 
     egui::ComboBox::from_id_salt(id.with("list")).width(18.0).selected_text("").show_ui(ui, |ui| {
         for h in 0..24u8 {
             for m in [0u8, 30] {
-                ui.selectable_value(&mut picked, (h, m), tr(schedule::clock(h, m)));
+                ui.selectable_value(&mut picked, (h, m), clock_text(h, m));
             }
         }
     });
@@ -114,10 +114,91 @@ pub(crate) fn primary(ui: &mut egui::Ui, text: &str, enabled: bool) -> egui::Res
     )
 }
 
-pub(crate) fn row(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) {
-    ui.label(RichText::new(tr(label)).color(DIM));
-    ui.label(value);
-    ui.end_row();
+/// The room the widest of these labels needs, so that the values beside them start on one line.
+pub(crate) fn label_room(ui: &egui::Ui, labels: &[&str]) -> f32 {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    labels.iter().map(|l| ui.painter().layout_no_wrap(tr(l), font.clone(), DIM).size().x.ceil()).fold(0.0, f32::max)
+}
+
+/// How high the first line of a value is, for `detail`: words, a small button, a list to choose from.
+pub(crate) const WORDS: f32 = 16.0;
+pub(crate) const SMALL: f32 = 26.0;
+pub(crate) const LIST: f32 = 30.0;
+
+/// One line of a list of facts: the label at the left, level with the first
+/// line of its value however long that is, and the value over all the room left.
+pub(crate) fn detail<R>(ui: &mut egui::Ui, room: f32, label: &str, high: f32, value: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(egui::vec2(room, high), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_size(egui::vec2(room, high));
+            ui.label(RichText::new(tr(label)).color(DIM));
+        });
+        ui.add_space(14.0);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            value(ui)
+        })
+        .inner
+    })
+    .inner
+}
+
+pub(crate) fn row(ui: &mut egui::Ui, room: f32, label: &str, value: impl Into<egui::WidgetText>) {
+    detail(ui, room, label, WORDS, |ui| ui.label(value));
+}
+
+/// A button for use among text: lower than the others, never flat.
+pub(crate) fn small(text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(RichText::new(text.into()).size(12.5)).small().corner_radius(6).min_size(egui::vec2(0.0, SMALL))
+}
+
+/// The quieter button beside the main one (Cancel, Back), as high as that.
+pub(crate) fn second(text: impl Into<String>) -> egui::Button<'static> {
+    egui::Button::new(text.into()).corner_radius(8).min_size(egui::vec2(90.0, 36.0))
+}
+
+/// Words that must stay on one line: set smaller where they are too long for it, never broken in two.
+pub(crate) fn fitted(ui: &mut egui::Ui, words: &str, size: f32, color: Color32) {
+    let (wide, room) = (ui.painter().layout_no_wrap(words.to_string(), egui::FontId::proportional(size), color).size().x, ui.available_width());
+    let fits = if wide > room { (size * room / wide * 0.99).max(12.0) } else { size };
+    // The line keeps its height, so what is under it stays level with its neighbours.
+    ui.allocate_ui_with_layout(egui::vec2(room, size * 1.2), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_height(size * 1.2);
+        ui.label(RichText::new(words).size(fits).strong().color(color));
+    });
+}
+
+/// An icon with the middle of what is drawn at `center`. (Set as text it hangs
+/// a little low: the line it stands on is made for letters.)
+pub(crate) fn paint_icon(painter: &egui::Painter, center: egui::Pos2, glyph: &str, size: f32, color: Color32) {
+    let drawn = painter.layout_no_wrap(glyph.into(), egui::FontId::proportional(size), color);
+    painter.galley(center - drawn.mesh_bounds.center().to_vec2(), drawn, color);
+}
+
+/// A time of day: "6:00 PM" in English, "18:00" everywhere else.
+pub(crate) fn clock_text(hour: u8, minute: u8) -> String {
+    if i18n::current() == "en" { schedule::clock(hour, minute) } else { format!("{hour:02}:{minute:02}") }
+}
+
+/// How often a backup runs, in the current language.
+pub(crate) fn schedule_text(s: Schedule) -> String {
+    match s {
+        Schedule::Daily { hour, minute } => tf("Every day at {}", &[&clock_text(hour, minute)]),
+        _ => tr(s.describe()),
+    }
+}
+
+/// `n` figures side by side, or two by two where each would get too little room for its words.
+pub(crate) fn figures(ui: &mut egui::Ui, n: usize, mut one: impl FnMut(&mut egui::Ui, usize)) {
+    let across = if ui.available_width() / (n as f32) < 145.0 { 2 } else { n };
+    for first in (0..n).step_by(across) {
+        ui.add_space(if first > 0 { 8.0 } else { 0.0 });
+        ui.columns(across, |cols| {
+            for (i, col) in cols.iter_mut().enumerate().take(n - first) {
+                one(col, first + i);
+            }
+        });
+    }
 }
 
 /// One headline figure. Plain by default; coloured only when it needs attention.
@@ -125,7 +206,7 @@ pub(crate) fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, atten
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
         ui.label(RichText::new(tr(label)).size(12.0).color(DIM));
-        ui.label(RichText::new(tr(big)).size(21.0).strong().color(attention.unwrap_or(TEXT)));
+        fitted(ui, &tr(big), 21.0, attention.unwrap_or(TEXT));
         ui.label(RichText::new(tr(small)).size(12.0).color(DIM));
     });
 }
@@ -133,7 +214,7 @@ pub(crate) fn cell(ui: &mut egui::Ui, label: &str, big: &str, small: &str, atten
 /// A rounded, softly coloured square with an icon in it.
 pub(crate) fn icon_tile(ui: &egui::Ui, rect: egui::Rect, glyph: &str, color: Color32) {
     ui.painter().rect(rect, rect.width() * 0.24, color.gamma_multiply(0.16), egui::Stroke::new(1.0, color.gamma_multiply(0.45)), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(rect.width() * 0.52), color);
+    paint_icon(ui.painter(), rect.center(), glyph, rect.width() * 0.52, color);
 }
 
 /// A solid button that opens an explanation; yellow when it matters to the person.
@@ -148,7 +229,7 @@ pub(crate) fn cell_button(ui: &mut egui::Ui, label: &str, big: &str, small: &str
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 3.0;
         ui.label(RichText::new(tr(label)).size(12.0).color(DIM));
-        ui.label(RichText::new(tr(big)).size(21.0).strong().color(if attention { WARN } else { TEXT }));
+        fitted(ui, &tr(big), 21.0, if attention { WARN } else { TEXT });
         see_button(ui, small, attention)
     })
     .inner
@@ -278,9 +359,8 @@ pub(crate) fn stat(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.label(RichText::new(tr(label)).size(10.5).color(DIM));
-        ui.label(RichText::new(tr(value)).size(15.0).strong());
+        fitted(ui, &tr(value), 15.0, TEXT);
     });
-    ui.add_space(14.0);
 }
 
 /// Bars of new data added by each recent backup.
@@ -292,7 +372,7 @@ pub(crate) fn history_chart(ui: &mut egui::Ui, snaps: &[SnapshotInfo]) {
     let recent: Vec<&SnapshotInfo> = snaps.iter().rev().take(40).rev().collect();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 64.0), egui::Sense::hover());
     let max = recent.iter().filter_map(|s| s.bytes_added).max().unwrap_or(1).max(1) as f32;
-    let slot = (rect.width() / recent.len().max(12) as f32).min(34.0);
+    let slot = (rect.width() / recent.len().max(12) as f32).min(44.0);
     let hover = ui.input(|i| i.pointer.hover_pos());
     for (i, s) in recent.iter().enumerate() {
         let added = s.bytes_added.unwrap_or(0) as f32;

@@ -67,7 +67,7 @@ fn locked_tiles(ui: &mut egui::Ui) {
         icon_tile(ui, tile, glyph, color);
         let at = tile.right_bottom() - egui::vec2(5.0, 5.0);
         ui.painter().circle(at, 10.0, WARN, egui::Stroke::new(2.5, CARD));
-        ui.painter().text(at, egui::Align2::CENTER_CENTER, icon::LOCK_SIMPLE, egui::FontId::proportional(12.0), BG);
+        paint_icon(ui.painter(), at, icon::LOCK_SIMPLE, 12.0, BG);
     }
 }
 

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/gbackup-core", "crates/gbackup-cli", "crates/gbackup-app"]
 
 [workspace.package]
-version = "0.7.25"
+version = "0.7.26"
 edition = "2021"
 repository = "https://github.com/gworkshopapps/gbackup"
 
@@ -13,6 +13,10 @@ strip = true
 
 # Tests open many backups, and each one works its password out on purpose
 # slowly: minutes without optimisation, seconds with it.
+[profile.dev.package.egui]
+opt-level = 2
+[profile.dev.package.epaint]
+opt-level = 2
 [profile.dev.package.scrypt]
 opt-level = 3
 [profile.dev.package.salsa20]

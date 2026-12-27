@@ -42,7 +42,8 @@ pub(crate) fn glance(state: &PlanState, schedule: Schedule, auto: Option<&Auto>,
     } else if state.own_files_skipped() {
         fact("Worked", "some items skipped", WARN)
     } else {
-        fact("Worked", "everything is backed up", GOOD)
+        // What was skipped then belongs to the system: "everything" would argue with the card below.
+        fact("Worked", if state.last_unreadable > 0 { "all your own files are backed up" } else { "everything is backed up" }, GOOD)
     };
     let late = good.is_none_or(|t| now - t > 3 * 86_400);
     let color = if late { WARN } else { TEXT };
@@ -81,7 +82,7 @@ pub(crate) fn glance_ui(ui: &mut egui::Ui, facts: &[Fact; 3]) {
                         _ => None,
                     };
                     let big = tr(&fact.big);
-                    ui.label(RichText::new(sign.map_or(big.clone(), |s| ic_raw(s, &big))).size(23.0).strong().color(fact.color));
+                    fitted(ui, &sign.map_or(big.clone(), |s| ic_raw(s, &big)), 23.0, fact.color);
                     if !fact.small.is_empty() {
                         ui.label(RichText::new(tr(&fact.small)).size(14.0));
                     }
@@ -107,6 +108,7 @@ mod tests {
         let ok = PlanState { last_success_unix: Some(NOW - 1800), last_attempt_unix: Some(NOW - 1900), last_files: Some(9), last_unreadable_own: Some(0), ..Default::default() };
         assert_eq!(glance(&ok, hourly, None, false, NOW)[0], fact("Worked", "everything is backed up", GOOD));
         assert_eq!(glance(&ok, hourly, None, false, NOW)[2].big, "in 30 min");
+        assert_eq!(glance(&PlanState { last_unreadable: 3, ..ok.clone() }, hourly, None, false, NOW)[0], fact("Worked", "all your own files are backed up", GOOD));
         // Nothing yet, nothing planned.
         assert_eq!(told(PlanState::default(), Schedule::Off, None, false), ["None yet", "–", "Not planned"]);
         // The newest one failed: its time, never the green of the one before.

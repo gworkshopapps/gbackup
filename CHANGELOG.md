@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.26
+
+Every screen looked over, in the smallest window and in several languages.
+
+- **The icons in the list on the left are level:** the dot, start, rename and remove all sit in the middle of the row.
+- **The file list fits the window.** In a small window the dates ran off the right edge. Each file now has two lines, its name and then its size and date, with the buttons at the right.
+- **The view of a running backup fits too.** In a small window it was wider than the page, and "Running for" was broken in two.
+- The backup's page is easier to read: every label stands beside the first line of what it names, long paths use the whole width, and the small buttons are no longer squashed flat.
+- Large words are never broken in the middle, in any language. Outside English, times are shown as 18:00 everywhere.
+- **"Last try failed" under Backup checked no longer alarms without a reason.** It says that the newest check did not finish, and why when you point at it. It turns yellow only when the last good check is more than two weeks old.
+- When only files of the system were skipped, the top says "all your own files are backed up" instead of "everything".
+- When an action in the window and a running job were saved in the same instant, one of the two could be lost. Fixed.
+- Setting up: chosen folders show their own name first, and the first button is in view in a small window.
+
 ## 0.7.25
 
 - **Three things at a glance, at the top of every backup's page:** whether the last backup worked, when it was, and when the next one is. Each in large letters, with how long and the time: "Worked", "11 h ago, yesterday 8:10 PM", "in 9 h, today 6:00 PM". When the last one failed, was stopped or was cut off, it says that, with how old the last good one is.

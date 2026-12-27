@@ -33,7 +33,7 @@ impl App {
             ui.label(RichText::new(tr("The backup is in")).strong());
             // The button first: a long path must not push it out of the window.
             ui.horizontal(|ui| {
-                again = ui.small_button(tr("Choose another folder…")).clicked();
+                again = ui.add(small(tr("Choose another folder…"))).clicked();
                 ui.add(egui::Label::new(c.folder.display().to_string()).truncate());
             });
             if found {
@@ -51,7 +51,7 @@ impl App {
         let opening = c.opening.is_some();
         ui.horizontal(|ui| {
             go |= primary(ui, "Connect", found && !c.password.is_empty() && !opening).clicked();
-            cancel = ui.button(tr("Cancel")).clicked();
+            cancel = ui.add(second(tr("Cancel"))).clicked();
             if opening {
                 ui.spinner();
                 ui.label(RichText::new(tr("Opening the backup…")).color(DIM));
@@ -106,13 +106,15 @@ impl App {
         const PAGES: [&str; 5] = ["What to protect", "What to leave out", "Where to keep it", "How often", "Check and create"];
 
         if form.step == 0 {
-            ui.add_space(40.0);
+            // In a low window the button at the end must still be seen.
+            let roomy = ctx.content_rect().height() > 660.0;
+            ui.add_space(if roomy { 40.0 } else { 0.0 });
             ui.vertical_centered(|ui| {
-                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(96.0, 96.0)));
-                ui.add_space(10.0);
+                ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::Vec2::splat(if roomy { 96.0 } else { 56.0 })));
+                ui.add_space(if roomy { 10.0 } else { 0.0 });
                 ui.heading(tr("Welcome to GBackup"));
                 ui.label(RichText::new(tr("Let's set up your first backup. It takes about two minutes.")).color(DIM));
-                ui.add_space(18.0);
+                ui.add_space(if roomy { 18.0 } else { 4.0 });
             });
             card(ui, |ui| {
                 for (title, body) in [
@@ -122,7 +124,7 @@ impl App {
                 ] {
                     ui.label(RichText::new(tr(title)).strong());
                     ui.label(RichText::new(tr(body)).color(DIM));
-                    ui.add_space(6.0);
+                    ui.add_space(if roomy { 6.0 } else { 0.0 });
                 }
                 ui.label(RichText::new(tr("Your files are only ever read, never changed.")).color(DIM).small());
             });
@@ -190,10 +192,12 @@ impl App {
                     let mut drop = None;
                     for (i, p) in form.sources.iter().enumerate().filter(|(_, p)| !suggested.contains(p)) {
                         ui.horizontal(|ui| {
-                            if ui.small_button(tr("Remove")).clicked() {
+                            if ui.add(small(tr("Remove"))).clicked() {
                                 drop = Some(i);
                             }
-                            ui.add(egui::Label::new(p.display().to_string()).truncate());
+                            // Its own name first: of a long path only the beginning can be read.
+                            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            ui.add(egui::Label::new(format!("{name}   {}", p.display())).truncate()).on_hover_text(p.display().to_string());
                         });
                     }
                     if let Some(i) = drop {
@@ -343,9 +347,9 @@ impl App {
                             Schedule::Daily { hour, minute } => Schedule::Daily { hour, minute },
                             _ => Schedule::Daily { hour: 12, minute: 0 },
                         };
-                        egui::ComboBox::from_id_salt("wiz-schedule").selected_text(tr(form.schedule.describe())).show_ui(ui, |ui| {
+                        egui::ComboBox::from_id_salt("wiz-schedule").selected_text(schedule_text(form.schedule)).show_ui(ui, |ui| {
                             for option in [daily, Schedule::Every { hours: 1 }, Schedule::Every { hours: 6 }, Schedule::Every { hours: 12 }, Schedule::Off] {
-                                ui.selectable_value(&mut form.schedule, option, tr(if option == Schedule::Off { "Only when I press the button".to_string() } else { option.describe() }));
+                                ui.selectable_value(&mut form.schedule, option, if option == Schedule::Off { tr("Only when I press the button") } else { schedule_text(option) });
                             }
                         });
                         if let Schedule::Daily { hour, minute } = form.schedule {
@@ -425,21 +429,22 @@ impl App {
                         ui.label(RichText::new(tr("There is a backup in that folder already, and this connects to it as it is. The folders, the schedule and the history chosen here are not used. Afterwards you can add folders and switch on Automatic on its page.")).color(WARN));
                         ui.add_space(6.0);
                     }
-                    let value_width = (ui.available_width() - 220.0).max(280.0);
-                    egui::Grid::new("review").num_columns(2).spacing([24.0, 8.0]).max_col_width(value_width).show(ui, |ui| {
-                        row(ui, "Name", form.name.clone());
-                        row(ui, "Protects", form.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"));
+                    ui.add_space(4.0);
+                    let room = label_room(ui, &["Name", "Protects", "Leaves out", "Kept at", "Runs", "History", "Fast restore"]);
+                    {
+                        row(ui, room, "Name", form.name.clone());
+                        row(ui, room, "Protects", form.sources.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("\n"));
                         let mut left_out: Vec<String> = gbackup_core::filters::LIBRARY.iter().filter(|f| form.filters.iter().any(|x| x == f.id)).map(|f| tr(f.name)).collect();
                         if form.skip_build_files {
                             left_out.push(tr("Developer build files"));
                         }
                         left_out.extend(form.excludes.iter().map(|e| e.trim_start_matches("**/").to_string()));
-                        row(ui, "Leaves out", if left_out.is_empty() { tr("Nothing") } else { left_out.join(", ") });
-                        row(ui, "Kept at", form.destination.clone());
-                        row(ui, "Runs", if form.schedule == Schedule::Off { tr("Only when you press the button") } else { tr(form.schedule.describe()) });
-                        row(ui, "History", tr(form.retention.short()));
-                        row(ui, "Fast restore", if form.fast { tf("On, at {}", &[&form.fast_path]) } else { tr("Off") });
-                    });
+                        row(ui, room, "Leaves out", if left_out.is_empty() { tr("Nothing") } else { left_out.join(", ") });
+                        row(ui, room, "Kept at", form.destination.clone());
+                        row(ui, room, "Runs", if form.schedule == Schedule::Off { tr("Only when you press the button") } else { schedule_text(form.schedule) });
+                        row(ui, room, "History", tr(form.retention.short()));
+                        row(ui, room, "Fast restore", if form.fast { tf("On, at {}", &[&form.fast_path]) } else { tr("Off") });
+                    }
                 });
                 ui.add_space(6.0);
                 card(ui, |ui| {
@@ -457,7 +462,7 @@ impl App {
             ui.label(RichText::new(tr(&why_not)).color(DIM));
         }
         ui.horizontal(|ui| {
-            if form.step > 1 && ui.button(tr("Back")).clicked() {
+            if form.step > 1 && ui.add(second(tr("Back"))).clicked() {
                 form.step -= 1;
             }
             if form.step < PAGES.len() {
@@ -472,10 +477,10 @@ impl App {
             } else {
                 create = primary(ui, "Create backup", can_go_on && !busy).clicked();
             }
-            cancel = ui.button(tr("Cancel")).clicked();
+            cancel = ui.add(second(tr("Cancel"))).clicked();
             if form.step == 1 {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    want_connect = ui.button(ic(icon::PLUGS_CONNECTED, "I already have a backup")).clicked();
+                    want_connect = ui.add(second(ic(icon::PLUGS_CONNECTED, "I already have a backup"))).clicked();
                 });
             }
         });

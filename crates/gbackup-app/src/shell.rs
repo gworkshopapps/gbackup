@@ -161,7 +161,7 @@ impl eframe::App for App {
             let mut answer: Option<bool> = None;
             let (mut login, was) = (self.at_login, self.at_login);
             let icon_there = self.config.settings.menu_bar_icon && !self.tray_failed;
-            let planned: Vec<String> = self.config.plans.iter().filter(|p| p.schedule != Schedule::Off).map(|p| format!("{}:  {}", p.name, tr(p.schedule.describe()))).collect();
+            let planned: Vec<String> = self.config.plans.iter().filter(|p| p.schedule != Schedule::Off).map(|p| format!("{}:  {}", p.name, schedule_text(p.schedule))).collect();
             dialog(&ctx, "quit-with-schedule", |ui| {
                 ui.set_width(480.0);
                 ui.label(RichText::new(ic(icon::WARNING, "Your scheduled backups will stop")).size(18.0).strong().color(WARN));

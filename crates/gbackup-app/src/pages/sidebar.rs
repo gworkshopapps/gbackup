@@ -7,7 +7,7 @@ impl App {
             ui.add(egui::Image::new(&self.logo).fit_to_exact_size(egui::vec2(40.0, 40.0)));
             ui.label(RichText::new(tr("GBackup")).size(20.0).strong());
         });
-        ui.add_space(6.0);
+        ui.add_space(12.0);
         ui.label(RichText::new(tr("BACKUPS")).size(11.0).color(DIM));
         ui.add_space(4.0);
         let running = self.run.lock().ok().and_then(|r| r.as_ref().filter(|r| r.outcome.is_none() && r.kind != CHECKING).map(|r| (r.plan.clone(), r.fraction())));
@@ -31,6 +31,8 @@ impl App {
             let resp = egui::Frame::new().corner_radius(8).inner_margin(egui::Margin::symmetric(12, 9)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
+                    // As high as its two lines from the start: the dot and the icons then sit in the middle of the row.
+                    ui.set_min_height(ui.text_style_height(&egui::TextStyle::Body) + 1.0 + ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(11.0))));
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                     ui.painter().circle_filled(rect.center(), 4.5, color);
                     let working = running.as_ref().filter(|(name, _)| name == &plan.name);

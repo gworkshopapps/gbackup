@@ -13,49 +13,56 @@ pub(crate) fn file_rows(ui: &mut egui::Ui, entries: &[Entry], show_path: bool, b
         ui.label(RichText::new(tr("Nothing here.")).color(DIM));
         return acts;
     }
-    // A long name is cut short (the whole of it shows when the pointer rests on
-    // it): left to its full length, one such name pushed the size, the date and
-    // the Restore button of every row out of the window.
-    let name_room = (ui.available_width() - 520.0).max(160.0);
-    // As high as the buttons from the start, so names, sizes and dates sit on their line.
-    let high = (ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y).max(ui.spacing().interact_size.y);
-    egui::Grid::new("files").num_columns(5).spacing([20.0, 7.0]).min_row_height(high).striped(true).show(ui, |ui| {
-        for e in entries {
-            // Laid out like the buttons beside it, so the name sits on their line.
-            ui.horizontal(|ui| {
-                ui.set_max_width(name_room);
-                ui.set_min_height(high);
-                if e.is_dir {
-                    if ui.add(egui::Button::new(ic_raw(icon::FOLDER, &e.name)).truncate()).on_hover_text(tr("Open this folder")).clicked() {
-                        acts.push(RowAct::Open(e.path.clone()));
+    // Two lines a row, as in the list of points in time: the name, then its size
+    // and date. The buttons keep the right edge; a long name is cut short (the
+    // whole of it shows when the pointer rests on it), so nothing leaves the window.
+    let high = ui.text_style_height(&egui::TextStyle::Body) + 2.0 + ui.text_style_height(&egui::TextStyle::Small);
+    for (i, e) in entries.iter().enumerate() {
+        list_row(ui, i, high, |ui| {
+            if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore…"))).clicked() {
+                acts.push(RowAct::Restore(e.path.clone()));
+            }
+            if !e.is_dir && ui.button(ic(icon::CLOCK_COUNTER_CLOCKWISE, "Versions")).clicked() {
+                acts.push(RowAct::Versions(e.path.clone()));
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let (at, _) = ui.allocate_exact_size(egui::vec2(20.0, 20.0), egui::Sense::hover());
+                paint_icon(ui.painter(), at.center(), if e.is_dir { icon::FOLDER } else { icon::FILE }, 18.0, if e.is_dir { ACCENT } else { DIM });
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    if e.is_dir {
+                        // No edge of its own, in the colour of what can be pressed.
+                        ui.spacing_mut().button_padding = egui::Vec2::ZERO;
+                        ui.spacing_mut().interact_size.y = 0.0;
+                        let open = ui.add(egui::Button::new(RichText::new(&e.name).color(ACCENT)).frame(false).truncate());
+                        if open.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr("Open this folder")).clicked() {
+                            acts.push(RowAct::Open(e.path.clone()));
+                        }
+                    } else {
+                        ui.add(egui::Label::new(&e.name).truncate()).on_hover_text(&e.name);
                     }
-                } else {
-                    ui.add(egui::Label::new(ic_raw(icon::FILE, &e.name)).truncate()).on_hover_text(&e.name);
-                }
-            });
-            // The buttons come straight after the name: in a narrow window it is the date that is cut off, never a button.
-            ui.horizontal(|ui| {
-                if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore…"))).clicked() {
-                    acts.push(RowAct::Restore(e.path.clone()));
-                }
-                if !e.is_dir && ui.button(ic(icon::CLOCK_COUNTER_CLOCKWISE, "Versions")).clicked() {
-                    acts.push(RowAct::Versions(e.path.clone()));
-                }
-            });
-            for text in [if e.is_dir { String::new() } else { human::bytes(e.size) }, e.modified_unix.map(date_text).unwrap_or_default()] {
-                ui.horizontal(|ui| {
-                    ui.set_min_height(high);
-                    ui.label(RichText::new(text).color(DIM));
+                    let parent = show_path.then(|| e.path.rsplit_once(['/', '\\']).map_or("", |(p, _)| p).to_string());
+                    let about = [(!e.is_dir).then(|| human::bytes(e.size)), e.modified_unix.map(date_text), parent].into_iter().flatten().collect::<Vec<_>>().join("  ·  ");
+                    ui.add(egui::Label::new(RichText::new(about).color(DIM).small()).truncate());
                 });
-            }
-            if show_path {
-                let parent = e.path.rsplit_once(['/', '\\']).map(|(p, _)| p).unwrap_or("");
-                ui.label(RichText::new(parent).color(DIM).small());
-            }
-            ui.end_row();
-        }
-    });
+            });
+        });
+    }
     acts
+}
+
+/// A row of a list, every other one on a quiet band: filled from the right edge, buttons first.
+fn list_row(ui: &mut egui::Ui, i: usize, high: f32, content: impl FnOnce(&mut egui::Ui)) {
+    let fill = if i % 2 == 0 { Color32::from_rgb(33, 38, 47) } else { Color32::TRANSPARENT };
+    egui::Frame::new().fill(fill).corner_radius(8).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.set_min_height(high);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                content(ui);
+            });
+        });
+    });
 }
 
 impl App {
@@ -164,7 +171,7 @@ impl App {
         });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            let field = ui.add(egui::TextEdit::singleline(&mut b.query).desired_width(320.0).hint_text(tr("Find a file or folder by name")));
+            let field = ui.add(egui::TextEdit::singleline(&mut b.query).desired_width(320.0).background_color(CARD).hint_text(tr("Find a file or folder by name")));
             let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if ui.button(ic(icon::MAGNIFYING_GLASS, "Find")).clicked() || enter {
                 search = true;
@@ -182,8 +189,9 @@ impl App {
         if let Some((path, result)) = versions {
             card(ui, |ui| {
                 ui.horizontal(|ui| {
+                    ui.set_min_height(SMALL);
                     ui.label(RichText::new(tr("Saved versions")).strong());
-                    if ui.small_button(tr("Close")).clicked() {
+                    if ui.add(small(tr("Close"))).clicked() {
                         clear_versions = true;
                     }
                 });
@@ -196,16 +204,17 @@ impl App {
                         ui.label(RichText::new(tr("No saved versions found.")).color(DIM));
                     }
                     Ok(list) => {
-                        egui::Grid::new("versions").num_columns(3).spacing([22.0, 8.0]).striped(true).show(ui, |ui| {
-                            for v in &list {
-                                ui.label(date_text(v.time_unix));
-                                ui.label(RichText::new(human::bytes(v.size)).color(DIM));
+                        for (i, v) in list.iter().enumerate() {
+                            list_row(ui, i, LIST, |ui| {
                                 if ui.add_enabled(!busy, egui::Button::new(ic(icon::ARROW_COUNTER_CLOCKWISE, "Restore this version…"))).clicked() {
                                     restore = Some((v.snapshot.clone(), path.clone()));
                                 }
-                                ui.end_row();
-                            }
-                        });
+                                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.label(date_text(v.time_unix));
+                                    ui.add(egui::Label::new(RichText::new(human::bytes(v.size)).color(DIM)).truncate());
+                                });
+                            });
+                        }
                         ui.label(RichText::new(tr("Each row is a different version. Backups where the file did not change are folded together.")).color(DIM).small());
                     }
                 }
@@ -223,8 +232,9 @@ impl App {
                 });
             } else if let Some(found) = found {
                 ui.horizontal(|ui| {
+                    ui.set_min_height(SMALL);
                     ui.label(RichText::new(tr("Search results")).strong());
-                    if ui.small_button(tr("Back to folders")).clicked() {
+                    if ui.add(small(tr("Back to folders"))).clicked() {
                         go = Some(listing.as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.path.clone()));
                     }
                 });
@@ -246,7 +256,7 @@ impl App {
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             let top = l.root.rsplit(['/', '\\']).next().filter(|s| !s.is_empty()).unwrap_or("Backup");
-                            if ui.small_button(if top == "Backup" { tr(top) } else { top.to_string() }).clicked() {
+                            if ui.add(small(if top == "Backup" { tr(top) } else { top.to_string() })).clicked() {
                                 go = Some(None);
                             }
                             let below = l.path.strip_prefix(&l.root).unwrap_or("").trim_start_matches(['/', '\\']);
@@ -256,7 +266,7 @@ impl App {
                             for part in below.split(slash).filter(|p| !p.is_empty()) {
                                 so_far = format!("{}{slash}{}", so_far.trim_end_matches(slash), part);
                                 ui.label(RichText::new("/").color(DIM));
-                                if ui.small_button(part).clicked() {
+                                if ui.add(small(part)).clicked() {
                                     go = Some(Some(so_far.clone()));
                                 }
                             }
@@ -322,28 +332,31 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_files_name_sits_on_the_line_of_its_buttons() {
+    fn a_files_row_fits_the_window_and_is_level_with_its_buttons() {
         let ctx = egui::Context::default();
-        ctx.all_styles_mut(|s| s.spacing.button_padding = egui::vec2(14.0, 8.0));
-        let entry = Entry { name: "f1.bin".into(), path: "/f1.bin".into(), is_dir: false, size: 8_000_000, modified_unix: None };
-        let input = || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900.0, 600.0))), ..Default::default() };
-        let mut middle = std::collections::BTreeMap::new();
+        let entry = Entry { name: format!("{}.bin", "long name ".repeat(30)), path: "/f1.bin".into(), is_dir: false, size: 8_000_000, modified_unix: Some(1_790_000_000) };
+        // As narrow as the window can be made.
+        let input = || egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(490.0, 600.0))), ..Default::default() };
+        let mut seen = std::collections::BTreeMap::new();
         for _ in 0..3 {
             let mut out = ctx.run_ui(input(), |ui| {
-                file_rows(ui, std::slice::from_ref(&entry), false, false);
+                file_rows(ui, std::slice::from_ref(&entry), true, false);
             });
             for shape in &out.shapes {
                 if let egui::Shape::Text(t) = &shape.shape {
-                    for what in ["f1.bin", "Versions", "8.0 MB"] {
+                    for what in ["long name", "Restore", "Versions", "8.0 MB"] {
                         if t.galley.text().contains(what) {
-                            middle.insert(what, t.pos.y + t.galley.rect.center().y);
+                            seen.insert(what, t.galley.rect.translate(t.pos.to_vec2()));
                         }
                     }
                 }
             }
             out.textures_delta.clear();
         }
-        assert_eq!(middle.len(), 3, "{middle:?}");
-        assert!(middle.values().all(|y| (y - middle["Versions"]).abs() < 2.0), "not on one line: {middle:?}");
+        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert!(seen.values().all(|r| r.right() < 490.0), "out of the window: {seen:?}");
+        assert!(seen["long name"].right() < seen["Versions"].left(), "the name lies under a button: {seen:?}");
+        let both = seen["long name"].union(seen["8.0 MB"]).center().y;
+        assert!((both - seen["Versions"].center().y).abs() < 2.0, "not level: {seen:?}");
     }
 }

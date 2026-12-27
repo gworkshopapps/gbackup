@@ -565,10 +565,11 @@ pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
 /// Write to a temp file then rename, so a crash never leaves a half-written file.
 fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
     use std::io::Write;
-    // A temporary name of this program's own, so two programs saving at the
-    // same moment cannot write into each other's file; flushed to the disk
+    static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // A temporary name for this one write, so two programs, or a job and the window
+    // of one, saving at the same moment cannot take each other's file; flushed to the disk
     // before it replaces the real one, so a power cut leaves the old file whole.
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp-{}-{}", std::process::id(), WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     {
         let mut options = std::fs::OpenOptions::new();
         options.create(true).truncate(true).write(true);
@@ -591,6 +592,31 @@ fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_job_and_the_window_can_save_at_the_same_moment() {
+        let dir = std::env::temp_dir().join(format!("gbackup-both-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.json");
+        std::thread::scope(|s| {
+            for n in 0..4u8 {
+                let file = &file;
+                s.spawn(move || {
+                    for _ in 0..25 {
+                        // (Windows may refuse to replace a file in the middle of being replaced: `rename` says so.)
+                        match write_atomic(file, &[b'0' + n; 64]) {
+                            Err(Error::Io(e)) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {}
+                            other => other.unwrap(),
+                        }
+                    }
+                });
+            }
+        });
+        let kept = std::fs::read(&file).unwrap();
+        assert!(kept.len() == 64 && kept.iter().all(|b| *b == kept[0]), "two saves were mixed: {kept:?}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "a temporary file was left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn a_lost_connection_noted_as_damage_is_no_alarm() {

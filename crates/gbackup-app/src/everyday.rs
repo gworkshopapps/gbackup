@@ -712,6 +712,53 @@ fn an_alarm_ends_the_way_the_page_says() {
     let _ = std::fs::remove_dir_all(&p.root);
 }
 
+/// The dot, the start sign, the pencil and the bin of a backup in the list all sit in the middle of its row.
+#[test]
+fn the_icons_of_a_row_sit_in_its_middle() {
+    let mut p = Person::new("row");
+    p.set_up();
+    let name = p.window.query_all_by_label_contains("docs, ").next().expect("the row").rect();
+    let mut middles = Vec::new();
+    for shape in &p.window.output().shapes {
+        let (what, drawn) = match &shape.shape {
+            egui::Shape::Text(t) if [crate::icon::TRASH, crate::icon::PENCIL_SIMPLE].contains(&t.galley.text()) => (t.galley.text().to_string(), t.galley.mesh_bounds.translate(t.pos.to_vec2())),
+            egui::Shape::Path(s) if s.points.len() == 3 => ("start".into(), s.visual_bounding_rect()),
+            egui::Shape::Circle(c) if c.radius == 4.5 => ("dot".into(), c.visual_bounding_rect()),
+            _ => continue,
+        };
+        if name.contains(drawn.center()) {
+            middles.push((what, drawn.center().y - name.center().y));
+        }
+    }
+    assert_eq!(middles.len(), 4, "{middles:?}");
+    assert!(middles.iter().all(|(_, off)| off.abs() <= 0.75), "not in the middle of the row: {middles:?}");
+    let _ = std::fs::remove_dir_all(&p.root);
+}
+
+/// Words broken in two, and words that run out of the place they are drawn in.
+/// (Paths may break anywhere; Japanese, Chinese and Korean do.)
+fn broken(shapes: &[egui::epaint::ClippedShape]) -> Vec<String> {
+    let mut faults = Vec::new();
+    for shape in shapes {
+        let egui::Shape::Text(t) = &shape.shape else { continue };
+        let place = t.galley.rect.translate(t.pos.to_vec2());
+        if t.galley.text().contains(['/', '\\']) || !shape.clip_rect.intersects(place) {
+            continue;
+        }
+        if place.right() > shape.clip_rect.right() + 1.0 {
+            faults.push(format!("runs out at the right: {:?}", t.galley.text()));
+        }
+        let rows: Vec<String> = t.galley.rows.iter().map(|r| r.text()).collect();
+        let letter = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() && (c as u32) < 0x2e80);
+        for (row, next) in t.galley.rows.iter().zip(&rows).zip(rows.iter().skip(1)) {
+            if !row.0.ends_with_newline && letter(row.1.chars().last()) && letter(next.chars().next()) {
+                faults.push(format!("a word is broken: {:?} | {next:?}", row.1));
+            }
+        }
+    }
+    faults
+}
+
 /// Pictures of every page in the smallest window, to look at: drawn without a screen.
 /// `GBACKUP_SHOTS=<folder> GBACKUP_SHOT_LANGS=de,pl cargo test -p gbackup-app shots -- --ignored`
 #[test]
@@ -719,6 +766,27 @@ fn an_alarm_ends_the_way_the_page_says() {
 fn shots() {
     let out = PathBuf::from(std::env::var("GBACKUP_SHOTS").expect("GBACKUP_SHOTS"));
     std::fs::create_dir_all(&out).unwrap();
+    every_page(Some(out), std::env::var("GBACKUP_SHOT_LANGS").unwrap_or("en,de".into()).split(',').collect());
+}
+
+/// The same pages without pictures: in every language, and in the letters of this system.
+#[test]
+fn no_word_is_broken_or_cut_off_in_any_language() {
+    // First that such faults are seen at all.
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(Default::default(), |ui| {
+        ui.set_max_width(60.0);
+        ui.label("Fehlgeschlagen");
+        ui.set_clip_rect(egui::Rect::from_min_size(ui.cursor().min, egui::vec2(60.0, 60.0)));
+        ui.add(egui::Label::new("goes on and on and on").extend());
+    });
+    out.textures_delta.clear();
+    assert_eq!(broken(&out.shapes).len(), 2, "{:?}", broken(&out.shapes));
+    every_page(None, crate::i18n::LANGS.iter().map(|(code, ..)| *code).collect());
+}
+
+/// Goes through every page and dialog. `out`: where pictures are wanted.
+fn every_page(out: Option<PathBuf>, langs: Vec<&str>) {
     let mut p = Person::new("shots");
     p.set_up();
     std::fs::create_dir_all(p.at("A second folder with quite a long name/photos of the summer")).unwrap();
@@ -726,17 +794,29 @@ fn shots() {
     let second = p.at("A second folder with quite a long name/photos of the summer");
     config.plans[0].sources.push(second);
     config.save().unwrap();
-    for lang in std::env::var("GBACKUP_SHOT_LANGS").unwrap_or("en,de".into()).split(',') {
+    let faults = std::cell::RefCell::new(Vec::new());
+    for lang in langs {
         let mut config = p.config();
         config.settings.language = lang.into();
         config.save().unwrap();
-        let mut window = Harness::builder().with_size([820.0, 560.0]).with_accessibility_check(false).allow_missing_glyphs().wgpu().build_eframe(|cc| App::new(cc));
-        let mut snap = |window: &mut Harness<'static, App>, name: &str| {
+        let builder = Harness::builder().with_size([820.0, 560.0]).with_accessibility_check(false).allow_missing_glyphs();
+        let mut window = if out.is_some() { builder.wgpu() } else { builder }.build_eframe(|cc| App::new(cc));
+        let snap = |window: &mut Harness<'static, App>, name: &str| {
             for _ in 0..12 {
                 window.step();
-                std::thread::sleep(Duration::from_millis(20));
+                std::thread::sleep(Duration::from_millis(if out.is_some() { 20 } else { 1 }));
             }
-            picture(window, &out.join(format!("{lang}-{name}.png")));
+            if let Some(out) = &out {
+                picture(window, &out.join(format!("{lang}-{name}.png")));
+            }
+            // After a change of size the scroll bar takes a few frames to find its place: only what stays counts.
+            for _ in 0..40 {
+                if broken(&window.output().shapes).is_empty() {
+                    break;
+                }
+                window.step();
+            }
+            faults.borrow_mut().extend(broken(&window.output().shapes).into_iter().map(|f| format!("{lang}-{name}: {f}")));
         };
         snap(&mut window, "plan");
         let mut state = p.config().state("docs");
@@ -744,6 +824,7 @@ fn shots() {
         p.config().save_state("docs", &state).unwrap();
         snap(&mut window, "fewer");
         state.files_before = None;
+        state.last_unreadable = 3;
         state.last_error = Some(format!("folder not found: {}. Put it back, connect its drive, or take it out of this backup under Folders", p.at("docs").display()));
         p.config().save_state("docs", &state).unwrap();
         window.set_size(egui::vec2(820.0, 1500.0));
@@ -772,11 +853,61 @@ fn shots() {
             snap(&mut window, &format!("walk{step}"));
         }
         window.state_mut().form = None;
+        // The rest: dialogs, a job at work, what went wrong, and the lists people change.
+        let plan = p.config().plan("docs").unwrap().clone();
+        window.state_mut().renaming = Some(("docs".into(), "docs".into(), Some("There is already a backup called \"docs\".".into())));
+        snap(&mut window, "rename");
+        window.state_mut().renaming = None;
+        window.state_mut().adding_share = Some(("docs".into(), String::new(), None));
+        snap(&mut window, "address");
+        window.state_mut().adding_share = None;
+        window.state_mut().open_skipped(&plan);
+        snap(&mut window, "skipped");
+        window.state_mut().skipped = None;
+        window.state_mut().filter_edit = Some(("docs".into(), true, plan.filters.clone(), vec!["**/*.psd".into(), "/Users/sam/Old Stuff".into()], String::new()));
+        snap(&mut window, "leave-out");
+        window.state_mut().filter_edit = None;
+        window.state_mut().connect = Some(crate::Connect { folder: p.at("drive"), found: true, password: String::new(), error: Some("wrong password".into()), opening: None });
+        snap(&mut window, "connect");
+        window.state_mut().connect = None;
+        let sound = state.clone();
+        state.check_problem = Some("x".into());
+        state.check_problem_unix = Some(chrono::Utc::now().timestamp());
+        p.config().save_state("docs", &state).unwrap();
+        window.state_mut().config = p.config();
+        snap(&mut window, "problem");
+        state = sound;
+        state.last_unreadable = 3;
+        state.last_unreadable_own = Some(0);
+        state.last_files = Some(705_198);
+        state.last_check_error = Some("the check could not finish, because the backup's drive or the connection went away. Nothing was found damaged".into());
+        p.config().save_state("docs", &state).unwrap();
+        window.state_mut().config = p.config();
+        window.state_mut().at_login = true;
+        window.set_size(egui::vec2(980.0, 1500.0));
+        snap(&mut window, "well-whole-page");
+        window.set_size(egui::vec2(820.0, 560.0));
+        *window.state().recovery.lock().unwrap() = Some(("docs".into(), "abcd-efgh-jkmn-pqrs-tuvw".into()));
+        snap(&mut window, "recovery");
+        *window.state().recovery.lock().unwrap() = None;
+        for (kind, outcome) in [("Backing up", None), ("Verifying", None), (crate::CHECKING, None), ("Restoring", Some(Err("the drive is full".to_string()))), ("Backing up", Some(Err(crate::STOPPED.to_string())))] {
+            let now = Instant::now();
+            let name = format!("job-{}-{}", kind.to_lowercase().replace(' ', "-"), if outcome.is_some() { "over" } else { "on" });
+            window.state_mut().handled_finish = true;
+            *window.state().run.lock().unwrap() = Some(crate::Run {
+                plan: "docs".into(), kind, phase: kind.into(), step: "Reading everything back".into(), done: 41_000_000_000, total: Some(326_800_000_000), bytes: true,
+                step_started: now, started: now, retry: None, log: Vec::new(), outcome, automatic: false, samples: Default::default(), speed: 84e6,
+                speed_history: (0..60).map(|n| 60e6 + (n * 7919 % 40) as f32 * 1e6).collect(), last_history: now, current: None, recent: Default::default(), sent_files: 412, same_files: 88_310,
+            });
+            snap(&mut window, &name);
+        }
+        *window.state().run.lock().unwrap() = None;
         window.state_mut().autobrowse = Some("docs".into());
         window.run_steps(3);
         std::thread::sleep(Duration::from_millis(900));
         snap(&mut window, "browse");
     }
+    assert!(faults.borrow().is_empty(), "{}", faults.borrow().join("\n"));
     let _ = std::fs::remove_dir_all(&p.root);
 }
 
