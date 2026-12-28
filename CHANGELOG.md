@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.27
+
+- **The Mac icon has the same size as the others in the Dock.** It was a little too big. The drawing is the same.
+- **Windows: notifications come from GBackup**, with its name and icon. They said "Windows PowerShell" before.
+- Linux: notifications carry GBackup's icon, and on Wayland desktops the window is matched to its menu entry, so the right icon is shown.
+
 ## 0.7.26
 
 Every screen looked over, in the smallest window and in several languages.
