@@ -104,6 +104,8 @@ fn main() -> eframe::Result {
             .with_inner_size([980.0, 680.0])
             .with_min_inner_size([820.0, 560.0])
             .with_icon(icon)
+            // Wayland finds the icon by this name: StartupWMClass in the menu entry.
+            .with_app_id("gbackup-app")
             .with_title("GBackup"),
         ..Default::default()
     };

@@ -539,7 +539,7 @@ impl App {
         }
         // Never on the window's own thread: on a Mac, showing one there runs the
         // window's events inside the event being handled, and the app is ended.
-        std::thread::spawn(move || notify_rust::Notification::new().appname("GBackup").summary(&title).body(&body).show().map(|_| ()));
+        std::thread::spawn(move || say(&title, &body));
     }
 
     pub(crate) fn start_backup(&mut self, ctx: &egui::Context, plan: Plan, automatic: bool) {

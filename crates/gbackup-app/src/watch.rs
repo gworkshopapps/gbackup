@@ -221,11 +221,39 @@ pub(crate) fn check_overdue(lock: &std::path::Path) {
     }
 }
 
+#[cfg(windows)]
+const APP_ID: &str = "io.gworkshop.gbackup";
+
+/// Tell Windows the name and icon for our notifications. Without it they come
+/// from "Windows PowerShell"; with an unknown name they are not shown at all.
+#[cfg(windows)]
+fn known_to_windows() -> bool {
+    use std::os::windows::process::CommandExt;
+    let Ok(icon) = gbackup_core::config::home_dir().map(|d| d.join("icon.png")) else { return false };
+    if std::fs::write(&icon, include_bytes!("../../../assets/icon-64.png")).is_err() {
+        return false;
+    }
+    let key = format!(r"HKCU\Software\Classes\AppUserModelId\{APP_ID}");
+    [("DisplayName", "GBackup".into()), ("IconUri", icon.to_string_lossy().into_owned())].iter().all(|(name, value): &(&str, String)| {
+        let mut reg = std::process::Command::new("reg");
+        reg.args(["add", &key, "/v", name, "/t", "REG_SZ", "/d", value, "/f"]).creation_flags(0x0800_0000); // no console window
+        reg.output().is_ok_and(|o| o.status.success())
+    })
+}
+
 /// Show a notification and wait until it is delivered.
-fn say(title: &str, body: &str) {
+pub(crate) fn say(title: &str, body: &str) {
     #[cfg(target_os = "macos")]
     let _ = notify_rust::set_application("io.gworkshop.gbackup");
-    if let Err(e) = notify_rust::Notification::new().appname("GBackup").summary(title).body(body).show() {
+    let mut note = notify_rust::Notification::new();
+    note.appname("GBackup").summary(title).body(body);
+    #[cfg(target_os = "linux")]
+    note.icon("gbackup");
+    #[cfg(windows)]
+    if known_to_windows() {
+        note.app_id(APP_ID);
+    }
+    if let Err(e) = note.show() {
         gbackup_core::logfile::write(&format!("the notification could not be shown: {e}"));
     }
 }

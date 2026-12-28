@@ -217,4 +217,5 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\GBackup.lnk"
   Delete "$DESKTOP\GBackup.lnk"
   DeleteRegKey HKCU "${UNKEY}"
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\io.gworkshop.gbackup"  ; name and icon of its notifications
 SectionEnd
