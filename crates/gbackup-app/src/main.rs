@@ -92,12 +92,18 @@ fn main() -> eframe::Result {
     }
     // Started at login: no window, only the icon in the menu bar or tray.
     let hidden = std::env::args().any(|a| a == "--hidden");
+    // On the Mac an empty one leaves the bundle's own icon in the Dock.
+    let icon = if cfg!(target_os = "macos") {
+        egui::IconData::default()
+    } else {
+        egui::IconData { rgba: logo::render(256), width: 256, height: 256 }
+    };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_visible(!hidden)
             .with_inner_size([980.0, 680.0])
             .with_min_inner_size([820.0, 560.0])
-            .with_icon(egui::IconData { rgba: logo::render(256), width: 256, height: 256 })
+            .with_icon(icon)
             .with_title("GBackup"),
         ..Default::default()
     };

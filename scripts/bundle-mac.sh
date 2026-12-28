@@ -13,13 +13,13 @@ cp target/release/gbackup-app "$APP/Contents/MacOS/GBackup"
 cp target/release/gbackup "$APP/Contents/Resources/bin/gbackup"
 ICONSET=$(mktemp -d)/GBackup.iconset; mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-  cp "assets/icon-$s.png" "$ICONSET/icon_${s}x${s}.png"
+  cp "assets/mac-$s.png" "$ICONSET/icon_${s}x${s}.png"
 done
-cp assets/icon-32.png   "$ICONSET/icon_16x16@2x.png"
-cp assets/icon-64.png   "$ICONSET/icon_32x32@2x.png"
-cp assets/icon-256.png  "$ICONSET/icon_128x128@2x.png"
-cp assets/icon-512.png  "$ICONSET/icon_256x256@2x.png"
-cp assets/icon-1024.png "$ICONSET/icon_512x512@2x.png"
+cp assets/mac-32.png   "$ICONSET/icon_16x16@2x.png"
+cp assets/mac-64.png   "$ICONSET/icon_32x32@2x.png"
+cp assets/mac-256.png  "$ICONSET/icon_128x128@2x.png"
+cp assets/mac-512.png  "$ICONSET/icon_256x256@2x.png"
+cp assets/mac-1024.png "$ICONSET/icon_512x512@2x.png"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/GBackup.icns"
 VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
 cat > "$APP/Contents/Info.plist" <<PLIST

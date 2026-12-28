@@ -2,7 +2,8 @@
 //! are needed at run time. `assets/icon.svg` is the same drawing as a master.
 //!
 //! It follows the GWorkshop icon standard: a 1024 canvas whose rounded square
-//! fills 902 (88 %), centred. The mark is the family's round "G", with its top
+//! fills 902 (88 %) on Windows and Linux and 824 (Apple's grid) on the Mac,
+//! centred. The mark is the family's round "G", with its top
 //! end turned into an arrow coming back round: what was saved, brought back.
 
 const WHITE: [f32; 3] = [236.0, 238.0, 242.0];
@@ -102,6 +103,14 @@ pub fn render(size: u32) -> Vec<u8> {
     supersampled(size, pixel)
 }
 
+/// The same icon on Apple's grid, for the Mac app bundle: the rounded square
+/// fills 824 of 1024, the size of the other icons in the Dock.
+#[allow(dead_code)] // used by examples/mkicon.rs; the app itself shows its bundle's icon
+pub fn render_mac(size: u32) -> Vec<u8> {
+    let grow = |v: f32| 512.0 + (v - 512.0) * 902.0 / 824.0;
+    supersampled(size, move |x, y| pixel(grow(x), grow(y)))
+}
+
 /// Premultiplied colour of one sample in 1024 space.
 fn pixel(x: f32, y: f32) -> [f32; 4] {
     // Rounded-square plate: 902 across, corner radius 203.
@@ -150,4 +159,14 @@ pub fn render_template(size: u32) -> Vec<u8> {
         let inside = g_dist(mx, my) <= 0.0 || arrow_dist(mx, my) <= 0.0;
         if inside { [0.0, 0.0, 0.0, 1.0] } else { [0.0; 4] }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_rounded_square_has_the_size_each_system_expects() {
+        let across = |rgba: Vec<u8>| rgba[512 * 1024 * 4..][..1024 * 4].chunks(4).filter(|p| p[3] > 127).count();
+        assert_eq!(across(super::render(1024)), 902);
+        assert_eq!(across(super::render_mac(1024)), 824);
+    }
 }
