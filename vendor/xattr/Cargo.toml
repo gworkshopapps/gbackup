@@ -1,0 +1,21 @@
+# xattr 1.7.0 from crates.io with one change (src/sys/linux_macos.rs, marked
+# GBACKUP): a resource fork on a Mac is read whole, not only its first 4096
+# bytes. Take this folder out once a released version does that.
+[package]
+name = "xattr"
+version = "1.7.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Stebalien/xattr"
+
+[workspace]
+
+[features]
+default = ["unsupported"]
+unsupported = []
+
+[target.'cfg(any(target_os = "android", target_os = "linux", target_os = "macos", target_os = "hurd"))'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+
+[target.'cfg(any(target_os = "freebsd", target_os = "netbsd"))'.dependencies]
+libc = "0.2.150"

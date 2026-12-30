@@ -71,6 +71,8 @@
 "Choose at least one folder.": "Wybierz co najmniej jeden folder.",
 "Choose the drive for the recovery copy": "Wybierz dysk na kopię odzyskiwania",
 "Choose the drive or folder that holds the backup": "Wybierz dysk lub folder, w którym jest kopia",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "Ta kopia jest na dysku tego komputera, a nie na dysku zewnętrznym ani w pamięci sieciowej: jej miejsce podano jako adres albo tylko część ścieżki. Połącz folder udostępniony, a potem utwórz nową kopię i wybierz folder, pod którym się pojawia. To, co zapisano dotąd, zostaje na miejscu.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Podaj pełną ścieżkę folderu, zaczynając od dysku. Folder udostępniony w sieci trzeba najpierw połączyć.",
 "Choose where the backup should be kept.": "Wybierz, gdzie przechowywać kopię.",
 "Choose…": "Wybierz…",
 "Clearing out data that is no longer needed": "Usuwanie niepotrzebnych danych",

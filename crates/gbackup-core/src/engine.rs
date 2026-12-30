@@ -472,6 +472,13 @@ pub fn destination_holds_backup(plan: &Plan) -> bool {
     local_parent(&plan.destination).is_some_and(|p| p.join("config").is_file())
 }
 
+/// Why a destination is no place for a backup. `smb://nas/Backups` would be
+/// taken for a folder called `smb:` on this computer's own disk.
+pub fn no_place(destination: &str) -> Option<String> {
+    (local_parent(destination).is_some() && destination.contains("://"))
+        .then(|| format!("{destination} is an address, not a folder. Connect the share first, then give the folder it appears as, such as /Volumes/Backups/laptop"))
+}
+
 /// For plain folder destinations, the folder that must exist first.
 pub fn local_parent(destination: &str) -> Option<&Path> {
     let is_backend = ["opendal:", "rest:", "rclone:", "local:"]
@@ -610,9 +617,20 @@ fn backup_attempt(
     }
     let snap = snap_opts.to_snapshot().map_err(engine_err)?;
 
+    // `config` is made once for each backup and never the same: the mark of this
+    // one. Another drive or share can turn up in the same place half-way.
+    let mark = |folder: &Path| std::fs::read(folder.join("config")).ok();
+    let before = local_parent(location).and_then(mark);
     let snap = repo.backup(&opts, &source, snap).map_err(engine_err)?;
+    // Seen there, or it is not done: the drive may have gone at the last moment.
+    if let Some(folder) = local_parent(location) {
+        if before.is_none() || mark(folder) != before || !folder.join("snapshots").join(snap.id.to_hex().to_string()).is_file() {
+            return Err(Error::Engine("the backup's drive or network folder went away while the backup was finishing".into()));
+        }
+    }
     Ok(copy_report(&snap))
 }
+
 
 /// After an interrupted backup, data that already reached the repository is
 /// sitting there unlisted. Registering it lets the next attempt skip it instead
@@ -766,6 +784,11 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     state.waiting_for_destination = false;
     // Starting it is the person's (or the schedule's) say-so to run again.
     state.stopped_by_person = false;
+    if plan.misplaced() {
+        state.last_error = Some(crate::config::MISPLACED.into());
+        save_run(config, &plan.name, &mut state)?;
+        return Err(Error::Invalid(crate::config::MISPLACED.into()));
+    }
     // The attempt is on record before anything can fail, so a missing password
     // shows up as this backup needing attention and waits its turn like any other failure.
     let password = match secrets::get_password(&plan.name) {
@@ -1141,15 +1164,47 @@ fn restore_from(
             });
         }
     }
+    let mut aside = Aside::default();
     if !was_empty {
-        // A link where a file goes is replaced. The engine would write through
-        // it, into a file that may lie far outside this folder.
+        // What is there may lead out of this folder: a link where a file or a
+        // folder goes, or a file that has a second name somewhere else. The
+        // engine would write through it. It also leaves a link that points
+        // elsewhere now as it is, without a word.
+        let mut in_the_way = 0u64;
         for item in ls.clone() {
             let (path, node) = item.map_err(engine_err)?;
             let there = target.join(path);
-            if node.is_file() && there.is_symlink() {
-                std::fs::remove_file(&there)?;
-            }
+            let Ok(found) = there.symlink_metadata() else { continue };
+            #[cfg(unix)]
+            let second_name = found.is_file() && std::os::unix::fs::MetadataExt::nlink(&found) > 1;
+            #[cfg(not(unix))]
+            let second_name = false;
+            let done = if node.is_symlink() {
+                if !limits.symlinks || found.is_symlink() && std::fs::read_link(&there).is_ok_and(|to| to == node.node_type.to_link()) {
+                    Ok(())
+                } else if found.is_dir() {
+                    in_the_way += 1;
+                    Ok(())
+                } else {
+                    aside.move_away(&there)
+                }
+            } else if !node.is_file() && !node.is_dir() || !found.is_symlink() && (node.is_dir() || found.is_dir()) {
+                Ok(()) // the engine says so itself when one is in the way of the other
+            } else if !found.is_file() {
+                // A link, or a pipe: writing to that would wait for ever for somebody to read.
+                aside.move_away(&there)
+            } else if second_name {
+                aside.on_its_own(&there)
+            } else if found.permissions().readonly() {
+                // It gets its own marks back with its contents.
+                writable(&there, &found).map(|before| aside.opened.push((there.clone(), before)))
+            } else {
+                Ok(())
+            };
+            done.map_err(|e| Error::Invalid(format!("{} cannot be replaced: {e}. Nothing was restored", there.display())))?;
+        }
+        if in_the_way > 0 {
+            sink.emit(Event::Warning { message: format!("{in_the_way} links to other files were not put back, because a folder with that name is in the place") });
         }
     }
     let ls = ls.map(|item| {
@@ -1191,7 +1246,109 @@ fn restore_from(
             return Err(Error::Unfinished(cause.to_string()));
         }
     }
+    aside.done(target);
     Ok((snap.id.to_string(), files, dirs, bytes, renamed))
+}
+
+/// Let a file or folder be written to, and say what its permissions were.
+fn writable(path: &Path, now: &std::fs::Metadata) -> std::io::Result<std::fs::Permissions> {
+    let before = now.permissions();
+    let mut allowed = before.clone();
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(&mut allowed, std::os::unix::fs::PermissionsExt::mode(&before) | 0o200);
+    #[cfg(windows)]
+    allowed.set_readonly(false);
+    std::fs::set_permissions(path, allowed)?;
+    Ok(before)
+}
+
+/// What a restore over a folder moves out of its way. Nothing is thrown away
+/// before the restore has gone well: when it does not, everything is put back.
+#[derive(Default)]
+struct Aside {
+    /// (where it was, where it is now)
+    moved: Vec<(PathBuf, PathBuf)>,
+    /// Files and folders that may only be read, opened for the time being.
+    opened: Vec<(PathBuf, std::fs::Permissions)>,
+}
+
+impl Aside {
+    const END: &str = ".gbackup-aside";
+
+    fn beside(&mut self, there: &Path) -> std::io::Result<PathBuf> {
+        let folder = there.parent().unwrap_or(there);
+        #[cfg(unix)] // (On Windows the mark on a folder does not keep anybody out.)
+        {
+            let now = folder.metadata()?;
+            if std::os::unix::fs::PermissionsExt::mode(&now.permissions()) & 0o200 == 0 {
+                let before = writable(folder, &now)?;
+                self.opened.push((folder.to_path_buf(), before));
+            }
+        }
+        // A short name of its own, never used twice: the old one may be as long as a name can be.
+        static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Ok(folder.join(format!(".{}-{:x}-{}{}", std::process::id(), chrono::Utc::now().timestamp(), COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed), Self::END)))
+    }
+
+    fn move_away(&mut self, there: &Path) -> std::io::Result<()> {
+        let to = self.beside(there)?;
+        std::fs::rename(there, &to)?;
+        self.moved.push((there.to_path_buf(), to));
+        Ok(())
+    }
+
+    /// Part a file from its other names: a copy takes its place, in one step.
+    fn on_its_own(&mut self, there: &Path) -> std::io::Result<()> {
+        // Its copy would be locked too, and could not even be taken away again.
+        #[cfg(target_os = "macos")]
+        if std::os::macos::fs::MetadataExt::st_flags(&there.symlink_metadata()?) & libc::UF_IMMUTABLE != 0 {
+            return Err(std::io::Error::other("it is locked in Finder"));
+        }
+        let copy = self.beside(there)?;
+        let made = std::fs::copy(there, &copy).and_then(|_| writable(&copy, &copy.metadata()?)).and_then(|_| std::fs::rename(&copy, there));
+        if made.is_err() {
+            let _ = std::fs::remove_file(&copy);
+        }
+        made
+    }
+
+    /// All went well: what was in the way is not needed any more. The engine
+    /// has given the folders their marks from the backup, except the top one.
+    fn done(&mut self, top: &Path) {
+        for (_, old) in self.moved.drain(..) {
+            // (Windows removes a link to a folder as a folder.)
+            let away = || std::fs::remove_file(&old).or_else(|_| std::fs::remove_dir(&old));
+            if away().is_err() {
+                // Its folder may only be read again by now.
+                if let Some((folder, now)) = old.parent().and_then(|f| Some((f, f.metadata().ok()?))) {
+                    if let Ok(before) = writable(folder, &now) {
+                        let _ = away();
+                        let _ = std::fs::set_permissions(folder, before);
+                    }
+                }
+            }
+        }
+        self.opened.retain(|(folder, _)| folder == top);
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for (there, old) in self.moved.drain(..).rev() {
+            // Whatever is in its place was put there by this restore, and is not whole.
+            let _ = match there.symlink_metadata() {
+                Ok(now) if now.is_dir() => std::fs::remove_dir_all(&there),
+                Ok(_) => std::fs::remove_file(&there),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = std::fs::rename(&old, &there) {
+                crate::logfile::write(&format!("{} could not be put back and is now called {}: {e}", there.display(), old.display()));
+            }
+        }
+        for (folder, before) in self.opened.drain(..).rev() {
+            let _ = std::fs::set_permissions(folder, before);
+        }
+    }
 }
 
 /// How often a restore is taken up again after the backup could not be read.

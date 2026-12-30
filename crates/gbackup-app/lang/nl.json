@@ -71,6 +71,8 @@
 "Choose at least one folder.": "Kies minstens één map.",
 "Choose the drive for the recovery copy": "Kies de schijf voor de herstelkopie",
 "Choose the drive or folder that holds the backup": "Kies de schijf of map waarop de back-up staat",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "Deze back-up staat op de schijf van deze computer zelf, niet op een externe schijf of netwerkopslag: de plek is opgegeven als adres of maar als deel van een pad. Verbind de gedeelde map, maak dan een nieuwe back-up en kies de map waaronder die verschijnt. Wat tot nu toe is bewaard, blijft waar het is.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Geef het hele pad van de map, vanaf de schijf. Een gedeelde map in het netwerk moet eerst verbonden zijn.",
 "Choose where the backup should be kept.": "Kies waar de back-up bewaard moet worden.",
 "Choose…": "Kiezen…",
 "Clearing out data that is no longer needed": "Gegevens opruimen die niet meer nodig zijn",

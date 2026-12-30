@@ -71,6 +71,8 @@
 "Choose at least one folder.": "フォルダーを1つ以上選んでください。",
 "Choose the drive for the recovery copy": "復旧用コピーを保存するドライブを選択",
 "Choose the drive or folder that holds the backup": "バックアップがあるドライブまたはフォルダーを選択",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "このバックアップは、ドライブやネットワークストレージではなく、このコンピューター自身のディスクにあります。保存先がアドレス、またはパスの一部だけで指定されていたためです。共有フォルダーに接続してから新しいバックアップを作成し、表示されるフォルダーを選んでください。これまでに保存したものはそのまま残ります。",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "フォルダーのパスをドライブから全部入力してください。ネットワークの共有フォルダーは、先に接続しておく必要があります。",
 "Choose where the backup should be kept.": "バックアップの保存先を選んでください。",
 "Choose…": "選択…",
 "Clearing out data that is no longer needed": "不要なデータを整理中",

@@ -317,5 +317,64 @@ hello" ]'
   $G -q --json restore papers --to $T/small/out > $T/full.json 2>/dev/null; check 'a restore that does not fit says so' '[ $? = 1 ] && grep -q "not enough free space" $T/full.json'
   for d in exfat small cased; do hdiutil detach -quiet -force $T/$d; done
 fi
+mkdir $T/odd9; echo one > $T/odd9/one.txt; lost=0
+for i in 1 2 3 4 5 6 7 8; do (
+  export GBACKUP_HOME=$T/three$i; $G -q plan add due -s $T/odd9 --to $T/tr$i/due --schedule hourly; $G -q plan add old -s $T/odd9 --to $T/tr$i/old
+  $G -q plan add new -s $T/odd9 --to $T/tr$i/new & $G -q run-due &
+  print -r -- '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"change_backup","arguments":{"plan":"old","schedule":"every:6h"}}}' | $G mcp & wait
+) >/dev/null 2>&1; [ "$(GBACKUP_HOME=$T/three$i $G -q --json status | python3 -c 'import sys,json
+p={x["plan"]["name"] if isinstance(x.get("plan"),dict) else x.get("plan",x.get("name")): x for x in json.load(sys.stdin)["plans"]}
+print(sorted(p), "hours\": 6" in json.dumps(p["old"]), "last_snapshot\": \"" in json.dumps(p["due"]))')" = "['due', 'new', 'old'] True True" ] || lost=$((lost+1)); done
+check 'three programs at once: no backup, schedule or record is lost' '[ $lost = 0 ]'
+: > $T/three1/config.toml
+check 'a damaged list of backups is said, and never written over' '! GBACKUP_HOME=$T/three1 $G -q plan list >/dev/null 2>&1 && ! GBACKUP_HOME=$T/three1 $G -q plan add x -s $T/odd9 --to $T/tr1/x >/dev/null 2>&1 && [ ! -s $T/three1/config.toml ]'
+# From the review of Dec 30, 2026.
+R9=$T/rev; mkdir -p $R9/a $R9/b $R9/out $R9/far/photos; NOW=$(date +%s)
+state() { python3 -c "import json,sys; f='$GBACKUP_HOME/state/$1.json'; d=json.load(open(f)); d.update($2); json.dump(d,open(f,'w'))"; }
+health9() { $G -q --json status | j "[p['health'] for p in d['plans'] if p['plan']['name']=='$1'][0]"; }
+points9() { $G -q --json snapshots $1 | j "len(d['snapshots'])"; }
+# Restoring over a folder never reaches out of it.
+mkdir $R9/o $R9/o/photos; echo old > $R9/o/photos/p; echo old > $R9/o/f; ln -s f $R9/o/link; echo 1 > $R9/o/ro; chmod 444 $R9/o/ro
+$G -q plan add over -s $R9/o --to $R9/orepo >/dev/null; $G -q backup over >/dev/null
+rm -r $R9/o/photos; echo NEWER > $R9/far/photos/p; ln -s $R9/far/photos $R9/o/photos; rm $R9/o/f; echo KEEP > $R9/far/keep; ln $R9/far/keep $R9/o/f; ln -sfn elsewhere $R9/o/link; chmod 644 $R9/o/ro; echo 22 > $R9/o/ro; chmod 444 $R9/o/ro
+$G -q restore over --to $R9/o --overwrite >/dev/null 2>&1
+check 'restoring over a folder changes nothing outside it' '[ $? = 0 ] && [ "$(cat $R9/far/photos/p $R9/far/keep | tr "\n" " ")" = "NEWER KEEP " ]'
+check 'and puts back folders, files, links and read-only files' '[ ! -L $R9/o/photos ] && [ "$(cat $R9/o/photos/p $R9/o/f $R9/o/ro | tr "\n" " ")" = "old old 1 " ] && [ "$(readlink $R9/o/link)" = f ] && [ ! -w $R9/o/ro -o "$(id -u)" = 0 ]'
+rm $R9/o/f; mkfifo $R9/o/f; ($G -q restore over --to $R9/o --overwrite >/dev/null 2>&1 & P9=$!; for i in $(seq 100); do kill -0 $P9 2>/dev/null || break; sleep 0.2; done; kill -9 $P9 2>/dev/null)
+check 'a pipe where a file goes does not stop a restore' '[ -f $R9/o/f ] && [ "$(cat $R9/o/f)" = old ]'
+# A read-only folder with links in it, all as in the backup: nothing changes, and it does not fail half-way.
+mkdir $R9/o/shut; echo s > $R9/o/shut/s; ln -s s $R9/o/shut/link; ln $R9/o/shut/s $R9/o/two; chmod 555 $R9/o/shut; $G -q backup over >/dev/null
+tree9() { (cd $R9/o && find . | sort && find . -type l -exec readlink {} \; && find . -type f -exec cksum {} \; | sort && ls -ld shut | cut -c1-10); }
+tree9 > $T/tree1; $G -q restore over --to $R9/o --overwrite >/dev/null 2>&1; E9=$?; tree9 > $T/tree2
+check 'restoring over the very same files leaves everything there' '[ $E9 = 0 ] && cmp -s $T/tree1 $T/tree2'
+# A restore that fails (a damaged backup) puts back what it had moved out of the way.
+cp -R $R9/orepo $R9/orepo.whole; chmod -R u+w $R9/orepo; rm $R9/o/two; echo MINE > $R9/far/mine; ln -s $R9/far/mine $R9/o/two; ln -sfn else $R9/o/link; echo CHANGED > $R9/o/f; rm -r $R9/o/photos; ln -s $R9/far/photos $R9/o/photos
+find $R9/orepo/data -type f -exec sh -c 'printf XXXXXXXXXXXXXXXX | dd of="$1" bs=1 conv=notrunc 2>/dev/null' _ {} \;
+$G -q restore over --to $R9/o --overwrite >/dev/null 2>&1; E9=$?
+check 'a restore that fails puts back the links it had moved' '[ $E9 != 0 ] && [ "$(readlink $R9/o/two)" = $R9/far/mine ] && [ "$(readlink $R9/o/link)" = else ] && [ "$(readlink $R9/o/photos)" = $R9/far/photos ] && [ "$(cat $R9/far/photos/p)" = NEWER ] && [ "$(cat $R9/far/mine)" = MINE ] && [ -z "$(find $R9/o -name "*gbackup-aside")" ]'
+chmod 755 $R9/o/shut; rm -rf $R9/orepo; mv $R9/orepo.whole $R9/orepo
+ln -sfn wrong $R9/o/shut/link; chmod 555 $R9/o/shut; $G -q restore over --to $R9/o --overwrite >/dev/null 2>&1
+check 'and one that goes well leaves nothing behind, in a read-only folder either' '[ "$(readlink $R9/o/shut/link)" = s ] && [ ! -L $R9/o/photos ] && [ ! -w $R9/o/shut -o "$(id -u)" = 0 ] && [ -z "$(find $R9/o -name "*gbackup-aside")" ]'
+chmod 755 $R9/o/shut
+check 'a share address is no folder to back up to' '! (cd $R9 && $G -q plan add addr -s $R9/a --to smb://nas/Backups >/dev/null 2>&1) && [ ! -e "$R9/smb:" ]'
+printf '%s\n' '[[plan]]' 'name = "s"' 'sources = ["/tmp"]' 'destination = "x"' > $R9/s.toml; mkdir -p $R9/home4 "$R9/smb:/nas"; sed "s|^destination = .*|destination = \"$R9/smb:/nas/b\"|" $R9/s.toml > $R9/home4/config.toml
+check 'a backup already kept in such a folder is red and does not run' '! GBACKUP_HOME=$R9/home4 $G -q backup s >$T/mis.out 2>&1 && grep -q "own disk" $T/mis.out && [ "$(GBACKUP_HOME=$R9/home4 $G -q --json status | j "d[\"plans\"][0][\"health\"]")" = needs_attention ]'
+if [ "$(uname)" = Darwin ]; then
+  mkdir $R9/mac; for f in font ro; do echo x > $R9/mac/$f; head -c 200000 /dev/urandom > $R9/mac/$f/..namedfork/rsrc; xattr -w com.apple.metadata:kMDItemFinderComment note $R9/mac/$f; done; touch -t 202001010101 $R9/mac/ro; chmod 444 $R9/mac/ro
+  $G -q plan add mac -s $R9/mac --to $R9/mrepo >/dev/null; $G -q backup mac >/dev/null; $G -q restore mac --to $R9/mout >/dev/null
+  check 'a resource fork comes back whole' 'cmp -s $R9/mac/font/..namedfork/rsrc $R9/mout/font/..namedfork/rsrc'
+  # The drive goes away and leaves an empty folder that can be written to.
+  mkdir -p $R9/mnt $R9/many; python3 -c "
+for d in range(20000): open('$R9/many/%d'%d,'w').write(str(d))"
+  hdiutil create -quiet -size 300m -fs HFS+ -volname GBTgone $R9/gone.dmg; hdiutil attach -quiet -nobrowse -mountpoint $R9/mnt $R9/gone.dmg
+  $G -q plan add gone -s $R9/many --to $R9/mnt/repo >/dev/null; $G -q backup gone >/dev/null
+  bad=0; for w in 0.3 0.7 1.1; do
+    head -c 3000000 /dev/urandom > $R9/many/new; GBACKUP_WAIT_SECS=2 $G -q backup gone >/dev/null 2>&1 & P9=$!; sleep $w; hdiutil detach -quiet -force $R9/mnt; wait $P9; E9=$?
+    [ -z "$(find $R9/mnt -type f 2>/dev/null)" ] || bad=$((bad+1))
+    hdiutil attach -quiet -nobrowse -mountpoint $R9/mnt $R9/gone.dmg
+    rm -rf $R9/gout$w; $G -q restore gone --to $R9/gout$w >/dev/null 2>&1; [ $E9 != 0 ] || cmp -s $R9/many/new $R9/gout$w/new || bad=$((bad+1))
+  done; check 'a drive that goes away never makes a backup on the computer own disk, nor a false success' '[ $bad = 0 ]'
+  hdiutil detach -quiet -force $R9/mnt
+fi
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi

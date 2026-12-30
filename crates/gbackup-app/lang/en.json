@@ -71,6 +71,8 @@
 "Choose at least one folder.": "Choose at least one folder.",
 "Choose the drive for the recovery copy": "Choose the drive for the recovery copy",
 "Choose the drive or folder that holds the backup": "Choose the drive or folder that holds the backup",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Give the whole path of the folder, from the drive on. A network share has to be connected first.",
 "Choose where the backup should be kept.": "Choose where the backup should be kept.",
 "Choose…": "Choose…",
 "Clearing out data that is no longer needed": "Clearing out data that is no longer needed",

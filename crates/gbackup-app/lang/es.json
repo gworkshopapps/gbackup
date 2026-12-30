@@ -71,6 +71,8 @@
 "Choose at least one folder.": "Elige al menos una carpeta.",
 "Choose the drive for the recovery copy": "Elige el disco para la copia de recuperación",
 "Choose the drive or folder that holds the backup": "Elige el disco o la carpeta que contiene la copia de seguridad",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "Esta copia de seguridad está en el disco de este mismo ordenador, no en una unidad ni en un almacenamiento de red: su lugar se escribió como dirección o solo como parte de una ruta. Conecta la carpeta compartida, crea una copia nueva y elige la carpeta con la que aparece. Lo guardado hasta ahora se queda donde está.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Escribe la ruta completa de la carpeta, empezando por la unidad. Una carpeta compartida de la red tiene que conectarse antes.",
 "Choose where the backup should be kept.": "Elige dónde se guardará la copia de seguridad.",
 "Choose…": "Elegir…",
 "Clearing out data that is no longer needed": "Eliminando datos que ya no hacen falta",

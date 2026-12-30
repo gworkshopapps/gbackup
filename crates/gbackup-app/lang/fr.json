@@ -71,6 +71,8 @@
 "Choose at least one folder.": "Choisissez au moins un dossier.",
 "Choose the drive for the recovery copy": "Choisissez le disque pour la copie de récupération",
 "Choose the drive or folder that holds the backup": "Choisissez le disque ou le dossier qui contient la sauvegarde",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "Cette sauvegarde se trouve sur le disque de cet ordinateur, pas sur un disque externe ni un stockage réseau : son emplacement a été donné sous forme d'adresse ou de chemin incomplet. Connectez le dossier partagé, puis créez une nouvelle sauvegarde et choisissez le dossier sous lequel il apparaît. Ce qui a déjà été enregistré reste où il est.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Indiquez le chemin complet du dossier, à partir du disque. Un dossier partagé du réseau doit d'abord être connecté.",
 "Choose where the backup should be kept.": "Choisissez où conserver la sauvegarde.",
 "Choose…": "Choisir…",
 "Clearing out data that is no longer needed": "Nettoyage des données devenues inutiles",

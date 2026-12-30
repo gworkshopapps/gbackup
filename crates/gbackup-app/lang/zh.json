@@ -71,6 +71,8 @@
 "Choose at least one folder.": "请至少选择一个文件夹。",
 "Choose the drive for the recovery copy": "请选择用于恢复副本的磁盘",
 "Choose the drive or folder that holds the backup": "请选择存放备份的磁盘或文件夹",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "这个备份在这台电脑自己的磁盘上，而不是在外接硬盘或网络存储上：它的位置当时填的是地址，或只是路径的一部分。请先连接共享文件夹，再新建一个备份，并选择它显示的文件夹。到目前为止保存的内容仍留在原处。",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "请输入文件夹的完整路径，从驱动器开始。网络上的共享文件夹需要先连接。",
 "Choose where the backup should be kept.": "请选择备份的保存位置。",
 "Choose…": "选择…",
 "Clearing out data that is no longer needed": "正在清理不再需要的数据",

@@ -329,6 +329,9 @@ impl App {
                 });
                 if form.destination.is_empty() {
                     (can_go_on, why_not) = (false, "Choose where the backup should be kept.".into());
+                } else if !std::path::Path::new(&form.destination).is_absolute() {
+                    // `nas/Backups` would be a folder wherever GBackup was started, on this computer's own disk.
+                    (can_go_on, why_not) = (false, "Give the whole path of the folder, from the drive on. A network share has to be connected first.".into());
                 }
             }
             4 => {

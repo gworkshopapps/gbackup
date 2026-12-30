@@ -116,6 +116,15 @@ impl Plan {
         true
     }
 
+    /// Before 0.7.28 `smb://nas/Backups` or `nas/Backups` was taken for a folder
+    /// of that name, wherever GBackup had been started: on the computer's own disk.
+    pub fn misplaced(&self) -> bool {
+        const ADDRESS: [&str; 8] = ["smb:", "afp:", "nfs:", "cifs:", "http:", "https:", "ftp:", "sftp:"];
+        crate::engine::local_parent(&self.destination).is_some_and(|p| {
+            !p.is_absolute() || p.components().any(|c| c.as_os_str().to_str().is_some_and(|c| ADDRESS.contains(&c.to_lowercase().as_str())))
+        })
+    }
+
     /// Forget an address. False when it was not known.
     pub fn remove_share_address(&mut self, address: &str) -> bool {
         let before = self.share_addresses().len();
@@ -126,6 +135,9 @@ impl Plan {
         self.share_addresses().len() != before
     }
 }
+
+/// What is said about a backup that is not where the person thinks.
+pub const MISPLACED: &str = "This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.";
 
 fn default_true() -> bool {
     true
@@ -323,7 +335,8 @@ impl PlanState {
             _ if self.check_problem.is_some() => Health::Damaged,
             (Some(_), _) => Health::NeedsAttention,
             (None, None) => Health::NeverBackedUp,
-            (None, Some(t)) if now - t > 3 * 86_400 => Health::GettingOld,
+            // (Dated in the future: made with a wrong clock, so nobody knows how old it is.)
+            (None, Some(t)) if now - t > 3 * 86_400 || t > now + 3600 => Health::GettingOld,
             _ if self.files_before.is_some() => Health::FarFewerFiles,
             _ if self.last_files == Some(0) => Health::Empty,
             // Known system files are no cause for alarm, whatever their number. Anything else is, if only one.
@@ -404,6 +417,9 @@ pub struct Config {
     pub plans: Vec<Plan>,
     #[serde(skip)]
     dir: PathBuf,
+    /// As read from the disk, so `save` can tell what was changed here.
+    #[serde(skip)]
+    read: (Settings, Vec<Plan>),
 }
 
 /// Folder holding config and state. `GBACKUP_HOME` overrides the platform default.
@@ -426,12 +442,17 @@ impl Config {
     pub fn load_from(dir: &Path) -> Result<Self> {
         let file = dir.join("config.toml");
         let mut config: Config = if file.exists() {
-            toml::from_str(&std::fs::read_to_string(&file)?)
-                .map_err(|e| Error::Config(format!("{}: {e}", file.display())))?
+            let text = std::fs::read_to_string(&file)?;
+            // GBackup never writes an empty one: that is a damaged file, not "no backups yet".
+            if text.trim_matches(|c: char| c.is_whitespace() || c == '\0').is_empty() {
+                return Err(Error::Config(format!("{} is empty: it was damaged", file.display())));
+            }
+            toml::from_str(&text).map_err(|e| Error::Config(format!("{}: {e}", file.display())))?
         } else {
             Config::default()
         };
         config.dir = dir.to_path_buf();
+        config.read = (config.settings.clone(), config.plans.clone());
         Ok(config)
     }
 
@@ -439,10 +460,45 @@ impl Config {
         &self.dir
     }
 
-    pub fn save(&self) -> Result<()> {
+    /// Write down what was changed here since it was read. The window, the
+    /// command line and the schedule are programs of their own: what another
+    /// one saved meanwhile stays, and is taken over into this copy.
+    pub fn save(&mut self) -> Result<()> {
+        if self.dir.as_os_str().is_empty() {
+            return Err(Error::Config("the settings were not read, so they are not written".into()));
+        }
         private_dir(&self.dir)?;
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(self.dir.join("config.lock"))?;
+        // (Some network homes know no locks: then as well as it goes.)
+        let _ = fs4::fs_std::FileExt::lock_exclusive(&lock);
+        if self.dir.join("config.toml").exists() {
+            let disk = Self::load_from(&self.dir)?;
+            self.settings = merged(&self.read.0, &self.settings, &disk.settings)?;
+            self.plans = self.plans_onto(disk.plans)?;
+        }
         let text = toml::to_string_pretty(self).map_err(|e| Error::Config(e.to_string()))?;
-        write_atomic(&self.dir.join("config.toml"), text.as_bytes())
+        write_atomic(&self.dir.join("config.toml"), text.as_bytes())?;
+        self.read = (self.settings.clone(), self.plans.clone());
+        Ok(())
+    }
+
+    /// The plans on the disk with this copy's changes made to them.
+    fn plans_onto(&self, mut disk: Vec<Plan>) -> Result<Vec<Plan>> {
+        let named = |plans: &[Plan], name: &str| plans.iter().position(|p| p.name == name);
+        disk.retain(|p| named(&self.read.1, &p.name).is_none() || named(&self.plans, &p.name).is_some());
+        for mine in &self.plans {
+            match (named(&self.read.1, &mine.name).map(|i| &self.read.1[i]), named(&disk, &mine.name)) {
+                (Some(before), Some(at)) => disk[at] = merged(before, mine, &disk[at])?,
+                // Taken off the list by another program: only a change made to it here has nowhere to go.
+                (Some(before), None) if table(before)? == table(mine)? => {}
+                (Some(_), None) => return Err(Error::PlanNotFound(mine.name.clone())),
+                (None, _) => match disk.iter().find(|p| p.name.eq_ignore_ascii_case(&mine.name)) {
+                    Some(taken) => return Err(Error::PlanExists(taken.name.clone())),
+                    None => disk.push(mine.clone()),
+                },
+            }
+        }
+        Ok(disk)
     }
 
     pub fn plan(&self, name: &str) -> Result<&Plan> {
@@ -519,8 +575,14 @@ impl Config {
     pub fn state(&self, plan: &str) -> PlanState {
         let mut state: PlanState = std::fs::read_to_string(self.state_file(plan)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
         state.drop_false_alarm();
+        // Said wherever a backup is shown or started, until a real place is chosen.
+        if self.plans.iter().any(|p| p.name == plan && p.misplaced()) {
+            state.last_error = Some(MISPLACED.into());
+        }
         state
     }
+
+
 
     pub fn save_state(&self, plan: &str, state: &PlanState) -> Result<()> {
         let file = self.state_file(plan);
@@ -530,6 +592,22 @@ impl Config {
         let text = serde_json::to_vec_pretty(state).map_err(|e| Error::Config(e.to_string()))?;
         write_atomic(&file, &text)
     }
+}
+
+fn table<T: Serialize>(value: &T) -> Result<toml::Table> {
+    toml::Table::try_from(value).map_err(|e| Error::Config(e.to_string()))
+}
+
+/// `disk` with every field that differs between `before` and `mine` taken from `mine`.
+fn merged<T: Serialize + serde::de::DeserializeOwned>(before: &T, mine: &T, disk: &T) -> Result<T> {
+    let (before, mine, mut disk) = (table(before)?, table(mine)?, table(disk)?);
+    for key in before.keys().chain(mine.keys()).filter(|k| before.get(*k) != mine.get(*k)) {
+        match mine.get(key) {
+            Some(value) => disk.insert(key.clone(), value.clone()),
+            None => disk.remove(key),
+        };
+    }
+    disk.try_into().map_err(|e: toml::de::Error| Error::Config(e.to_string()))
 }
 
 fn validate_name(name: &str) -> Result<()> {
@@ -615,6 +693,72 @@ mod tests {
         let kept = std::fs::read(&file).unwrap();
         assert!(kept.len() == 64 && kept.iter().all(|b| *b == kept[0]), "two saves were mixed: {kept:?}");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "a temporary file was left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_programs_changing_the_settings_keep_each_others_changes() {
+        let dir = std::env::temp_dir().join(format!("gbackup-two-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let plan = |name: &str| toml::from_str::<Plan>(&format!("name = {name:?}\nsources = [\"/a\"]\ndestination = \"/b\"")).unwrap();
+        let read = || Config::load_from(&dir).unwrap();
+        let mut first = read();
+        first.add_plan(plan("a")).unwrap();
+        first.add_plan(plan("gone")).unwrap();
+        first.save().unwrap();
+        // All read at the same moment, saved one after the other.
+        let (mut window, mut command, mut schedule, mut late) = (read(), read(), read(), read());
+        window.add_plan(plan("b")).unwrap();
+        window.settings.language = "de".into();
+        window.save().unwrap();
+        command.plan_mut("a").unwrap().schedule = crate::schedule::Schedule::Every { hours: 1 };
+        command.settings.keep_awake = true;
+        command.remove_plan("gone").unwrap();
+        command.save().unwrap();
+        schedule.plan_mut("a").unwrap().share = Some("smb://nas/B".into());
+        schedule.save().unwrap();
+        schedule.save().unwrap();
+        let now = read();
+        assert_eq!(now.plans.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert!(now.plans[0].schedule == crate::schedule::Schedule::Every { hours: 1 } && now.plans[0].share.is_some());
+        assert!(now.settings.language == "de" && now.settings.keep_awake);
+        assert_eq!(schedule.plans.len(), 2, "what others saved is taken over");
+        // A name taken meanwhile is refused; a change to a plan that is gone is not lost without a word.
+        late.add_plan(plan("B")).unwrap();
+        assert!(matches!(late.save(), Err(Error::PlanExists(n)) if n == "b"));
+        late.remove_plan("B").unwrap();
+        late.plan_mut("gone").unwrap().retries = 1;
+        assert!(matches!(late.save(), Err(Error::PlanNotFound(_))));
+        // Many at once.
+        std::thread::scope(|s| {
+            for n in 0..8 {
+                let (read, plan) = (&read, &plan);
+                s.spawn(move || {
+                    let mut c = read();
+                    c.add_plan(plan(&format!("n{n}"))).unwrap();
+                    c.save().unwrap();
+                });
+            }
+        });
+        assert_eq!(read().plans.len(), 10);
+        // An emptied file is damage, not "no backups yet".
+        std::fs::write(dir.join("config.toml"), "").unwrap();
+        assert!(Config::load_from(&dir).is_err() && first.save().is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_kept_in_a_folder_named_like_an_address_is_never_called_good() {
+        let dir = std::env::temp_dir().join(format!("gbackup-misplaced-{}", std::process::id()));
+        let root = if cfg!(windows) { "C:/" } else { "/" };
+        let mut config = Config::load_from(&dir).unwrap();
+        let good = PlanState { last_success_unix: Some(1000), last_unreadable_own: Some(0), ..Default::default() };
+        for (n, (place, wrong)) in [("smb://nas/Backups".to_string(), true), ("nas/Backups".into(), true), (format!("{root}home/sam/smb:/nas/Backups"), true), (format!("{root}mnt/nas/Backups"), false), ("rest:https://nas/repo".into(), false), ("rclone:nas:Backups".into(), false)].into_iter().enumerate() {
+            let name = format!("p{n}");
+            config.plans.push(toml::from_str(&format!("name = {name:?}\nsources = []\ndestination = {place:?}")).unwrap());
+            config.save_state(&name, &good).unwrap();
+            assert_eq!(config.state(&name).health(1000) == Health::NeedsAttention, wrong, "{place}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

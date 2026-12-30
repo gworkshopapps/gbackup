@@ -490,7 +490,7 @@ impl App {
 
     /// Save changed settings and show them. When they cannot be saved (a full
     /// disk), nothing changes on screen either, and that is said.
-    pub(crate) fn keep(&mut self, fresh: Config) -> bool {
+    pub(crate) fn keep(&mut self, mut fresh: Config) -> bool {
         match fresh.save() {
             Ok(()) => {
                 self.config = fresh;

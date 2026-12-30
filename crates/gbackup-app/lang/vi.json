@@ -71,6 +71,8 @@
 "Choose at least one folder.": "Hãy chọn ít nhất một thư mục.",
 "Choose the drive for the recovery copy": "Chọn ổ đĩa cho bản sao khôi phục",
 "Choose the drive or folder that holds the backup": "Chọn ổ đĩa hoặc thư mục chứa bản sao lưu",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "Bản sao lưu này nằm trên chính ổ đĩa của máy tính này, không phải trên ổ ngoài hay bộ lưu trữ mạng: vị trí của nó được nhập là một địa chỉ hoặc chỉ một phần đường dẫn. Hãy kết nối thư mục chia sẻ, rồi tạo bản sao lưu mới và chọn thư mục mà nó hiện ra. Những gì đã lưu đến nay vẫn ở nguyên chỗ cũ.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Hãy nhập đường dẫn đầy đủ của thư mục, bắt đầu từ ổ đĩa. Thư mục chia sẻ trên mạng phải được kết nối trước.",
 "Choose where the backup should be kept.": "Hãy chọn nơi lưu bản sao lưu.",
 "Choose…": "Chọn…",
 "Clearing out data that is no longer needed": "Đang dọn dữ liệu không còn cần thiết",

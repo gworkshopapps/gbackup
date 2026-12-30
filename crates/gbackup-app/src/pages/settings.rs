@@ -2,10 +2,9 @@ use crate::*;
 
 impl App {
     pub(crate) fn save_settings(&mut self) {
-        // Re-read from disk first so plans changed by a running job are not overwritten.
-        if let Ok(mut fresh) = Config::load() {
-            fresh.settings = self.config.settings.clone();
-            self.keep(fresh);
+        // (Saving writes down what was changed in this window, and leaves the rest as it is on the disk.)
+        if Config::load().is_ok() {
+            self.keep(self.config.clone());
             self.tray_failed = false;
             self.keep_daily_check();
         }

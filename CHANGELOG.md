@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.28
+
+- **A new backup could vanish from the list.** When two GBackup programs saved the settings in the same moment, one of them wrote over the other. Now each writes down only what it changed. Backups already made were not affected.
+- **A drive that goes away can no longer make a false "done".** Where a drive or share leaves an empty folder behind (`/mnt/nas` on Linux), the rest of a backup went onto the computer's own disk and was called finished.
+- **An address is no longer taken for a folder.** Typed as the place for a backup, `smb://nas/Backups` or `nas/Backups` became a folder of that name on the computer's own disk. It is refused now, and a backup you already have in such a place turns red and says what to do.
+- **Restoring over a folder never reaches out of it.** A folder or file there that was a link to somewhere else was written through. When a restore fails, whatever it had moved out of the way is put back.
+- **Mac: old fonts, custom icons and other files with a "resource fork" come back whole.** The next backup puts it right for the files that are still there.
+
 ## 0.7.27
 
 - **The Mac icon has the same size as the others in the Dock.** It was a little too big. The drawing is the same.

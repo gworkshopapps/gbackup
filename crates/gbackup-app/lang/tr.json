@@ -71,6 +71,8 @@
 "Choose at least one folder.": "En az bir klasör seçin.",
 "Choose the drive for the recovery copy": "Kurtarma kopyası için diski seçin",
 "Choose the drive or folder that holds the backup": "Yedeğin bulunduğu diski veya klasörü seçin",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "Bu yedek bir sürücüde ya da ağ depolamasında değil, bu bilgisayarın kendi diskinde: yeri adres olarak ya da yolun yalnızca bir parçası olarak verilmiş. Paylaşılan klasöre bağlan, sonra yeni bir yedek oluştur ve göründüğü klasörü seç. Şimdiye kadar kaydedilenler yerinde kalır.",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "Klasörün tam yolunu, sürücüden başlayarak yaz. Ağdaki paylaşılan klasöre önce bağlanmak gerekir.",
 "Choose where the backup should be kept.": "Yedeğin nerede saklanacağını seçin.",
 "Choose…": "Seç…",
 "Clearing out data that is no longer needed": "Artık gerekmeyen veriler temizleniyor",

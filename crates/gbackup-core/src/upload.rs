@@ -121,6 +121,12 @@ fn settle(file: &std::fs::File) -> std::io::Result<()> {
 fn write_file(folder: &Path, tpe: FileType, id: &Id, content: BytesList, slow: bool, arrived: &mut dyn FnMut(u64)) -> std::io::Result<()> {
     const PIECE: usize = 4 * 1024 * 1024;
     let to = place(folder, tpe, id);
+    // A drive that has gone can leave its empty folder behind (`/mnt/nas`).
+    // Written there, the backup would land on this computer's own disk and
+    // pass for a good one. Only a new backup starts in an empty folder.
+    if !matches!(tpe, FileType::Config | FileType::Key) && !folder.join("config").is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "the backup is not there any more: its drive or network folder went away"));
+    }
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -258,14 +264,16 @@ mod upload_tests {
         }
         let list = BytesList::from(Bytes::from(all.clone()));
         let mut told = 0;
+        // The empty folder of a drive that has gone: nothing is written, not even a folder.
+        assert!(write_file(&folder, FileType::Pack, &id, list.clone(), true, &mut |_| ()).is_err() && !folder.exists());
+        write_file(&folder, FileType::Config, &id, BytesList::from(Bytes::from_static(b"cfg")), false, &mut |_| ()).unwrap();
+        assert_eq!(std::fs::read(folder.join("config")).unwrap(), b"cfg");
         write_file(&folder, FileType::Pack, &id, list, true, &mut |n| told += n).unwrap();
         assert!(told > 0 && told <= all.len() as u64, "a slow line is told about parts");
         let to = place(&folder, FileType::Pack, &id);
         assert!(to.starts_with(folder.join("data")) && to.parent().unwrap().file_name().unwrap().len() == 2);
         assert_eq!(std::fs::read(&to).unwrap(), all);
         assert!(std::fs::read_dir(to.parent().unwrap()).unwrap().count() == 1, "no temporary file left");
-        write_file(&folder, FileType::Config, &id, BytesList::from(Bytes::from_static(b"cfg")), false, &mut |_| ()).unwrap();
-        assert_eq!(std::fs::read(folder.join("config")).unwrap(), b"cfg");
         write_file(&folder, FileType::Snapshot, &id, BytesList::from(Bytes::from_static(b"s")), false, &mut |_| ()).unwrap();
         assert!(folder.join("snapshots").join(&*id.to_hex()).is_file());
         let _ = std::fs::remove_dir_all(&folder);

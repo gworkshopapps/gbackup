@@ -71,6 +71,8 @@
 "Choose at least one folder.": "폴더를 하나 이상 선택하세요.",
 "Choose the drive for the recovery copy": "복구 사본을 둘 드라이브를 선택하세요",
 "Choose the drive or folder that holds the backup": "백업이 들어 있는 드라이브나 폴더를 선택하세요",
+"This backup is on this computer's own disk, not on a drive or storage box: its place was given as an address or only a part of a path. Connect the share, then make a new backup and choose the folder it appears as. What was saved so far stays where it is.": "이 백업은 드라이브나 네트워크 저장소가 아니라 이 컴퓨터의 디스크에 있어요. 위치가 주소나 경로의 일부로만 입력됐기 때문이에요. 공유 폴더를 연결한 다음 새 백업을 만들고 나타나는 폴더를 선택하세요. 지금까지 저장된 것은 그대로 남아 있어요",
+"Give the whole path of the folder, from the drive on. A network share has to be connected first.": "드라이브부터 시작하는 폴더의 전체 경로를 입력하세요. 네트워크 공유 폴더는 먼저 연결해야 해요",
 "Choose where the backup should be kept.": "백업을 보관할 위치를 선택하세요.",
 "Choose…": "선택…",
 "Clearing out data that is no longer needed": "더 이상 필요 없는 데이터를 정리하는 중",

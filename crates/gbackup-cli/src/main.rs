@@ -503,9 +503,12 @@ fn run(cli: &Cli) -> Result<()> {
                     a.filters.clone()
                 },
                 // A folder is kept by its full path: the next run may start elsewhere.
-                destination: match engine::local_parent(&a.to) {
+                destination: match engine::no_place(&a.to) {
+                    Some(why) => bail!("{why}"),
+                    None => match engine::local_parent(&a.to) {
                     Some(folder) => absolute(folder.to_path_buf())?.to_str().context("the destination's path is not valid text")?.to_string(),
                     None => a.to.clone(),
+                    },
                 },
                 destination_options,
                 fast_restore: a.fast_restore.clone().map(absolute).transpose()?,
