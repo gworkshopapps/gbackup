@@ -363,6 +363,7 @@ if [ "$(uname)" = Darwin ]; then
   mkdir $R9/mac; for f in font ro; do echo x > $R9/mac/$f; head -c 200000 /dev/urandom > $R9/mac/$f/..namedfork/rsrc; xattr -w com.apple.metadata:kMDItemFinderComment note $R9/mac/$f; done; touch -t 202001010101 $R9/mac/ro; chmod 444 $R9/mac/ro
   $G -q plan add mac -s $R9/mac --to $R9/mrepo >/dev/null; $G -q backup mac >/dev/null; $G -q restore mac --to $R9/mout >/dev/null
   check 'a resource fork comes back whole' 'cmp -s $R9/mac/font/..namedfork/rsrc $R9/mout/font/..namedfork/rsrc'
+  check 'and so do the marks of a read-only file, with its date' 'cmp -s $R9/mac/ro/..namedfork/rsrc $R9/mout/ro/..namedfork/rsrc && [ "$(xattr -p com.apple.metadata:kMDItemFinderComment $R9/mout/ro)" = note ] && [ "$(stat -f "%Lp %m" $R9/mout/ro)" = "$(stat -f "%Lp %m" $R9/mac/ro)" ]'
   # The drive goes away and leaves an empty folder that can be written to.
   mkdir -p $R9/mnt $R9/many; python3 -c "
 for d in range(20000): open('$R9/many/%d'%d,'w').write(str(d))"

@@ -1232,7 +1232,7 @@ fn restore_from(
     // The engine gives up by panicking when a file cannot be written or a
     // piece of the backup is damaged. Here that is an error like any other.
     let _own_way_out = crate::report::engine_may_give_up();
-    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| repo.restore(plan, &opts, ls, &dest).map_err(engine_err))) {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| repo.restore(plan, &opts, ls.clone(), &dest).map_err(engine_err))) {
         Ok(done) => done?,
         Err(fault) if crate::control::stopping() => std::panic::resume_unwind(fault),
         Err(fault) => {
@@ -1247,7 +1247,40 @@ fn restore_from(
         }
     }
     aside.done(target);
+    #[cfg(unix)]
+    for item in ls {
+        let (path, node) = item.map_err(engine_err)?;
+        if !node.is_symlink() && !node.meta.extended_attributes.is_empty() {
+            marks_on_read_only(&target.join(path), &node);
+        }
+    }
     Ok((snap.id.to_string(), files, dirs, bytes, renamed))
+}
+
+/// Finder's tags and comments, and a Mac file's resource fork, cannot be put on
+/// something that may only be read. The engine makes it read-only first, so
+/// they are put on here.
+#[cfg(unix)]
+fn marks_on_read_only(path: &Path, node: &Node) {
+    use std::os::unix::fs::PermissionsExt;
+    let Ok(meta) = path.symlink_metadata() else { return };
+    let mode = meta.permissions().mode();
+    if mode & 0o200 != 0 || meta.is_symlink() {
+        return;
+    }
+    let done = (|| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o200))?;
+        let marks = node.meta.extended_attributes.iter().try_for_each(|a| xattr::set(path, &a.name, a.value.as_deref().unwrap_or_default()));
+        // A resource fork changes the date.
+        if let (Some(changed), Ok(file)) = (&node.meta.mtime, std::fs::File::open(path)) {
+            let _ = file.set_modified(std::time::SystemTime::from(*changed));
+        }
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))?;
+        marks
+    })();
+    if let Err(e) = done {
+        crate::logfile::write(&format!("some marks (tags, comments) were not put back on {}: {e}", path.display()));
+    }
 }
 
 /// Let a file or folder be written to, and say what its permissions were.
