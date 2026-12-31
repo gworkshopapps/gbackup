@@ -243,6 +243,9 @@ impl Person {
         self.press("Next");
         self.will_pick("drive");
         self.press("Choose another folder…");
+        // Until the folders are added up: the answer moves the buttons below it,
+        // and a press at that very moment would miss.
+        self.wait_until("the size of the folders", |p| !p.sees("Adding up your folders"));
         self.press("Next");
         self.press("Next");
         self.press("Create backup");
