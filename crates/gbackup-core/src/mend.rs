@@ -50,11 +50,6 @@ thread_local! {
     static WITH: RefCell<Option<(String, Arc<Patch>)>> = const { RefCell::new(None) };
 }
 
-/// Whether something stands in already: what fails now cannot be helped.
-pub(crate) fn standing_in() -> bool {
-    WITH.with(|w| w.borrow().is_some())
-}
-
 /// Until it is dropped, this thread opens the backup with `patch`.
 struct With;
 
@@ -357,7 +352,7 @@ pub(crate) fn looking_around_damage<T>(config_dir: &Path, location: &str, option
 
 fn around<T>(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, looking: bool, sink: &Arc<dyn EventSink>, work: impl Fn() -> Result<T>) -> Result<T> {
     // Part of a piece of work that has something standing in already.
-    if standing_in() {
+    if WITH.with(|w| w.borrow().is_some()) {
         return work();
     }
     let why = match work() {

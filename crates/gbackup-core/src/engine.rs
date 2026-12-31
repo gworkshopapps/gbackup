@@ -2388,10 +2388,19 @@ pub struct FileVersion {
 /// first. Consecutive backups where the file did not change are folded into one.
 pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
     let password = secrets::get_password(&plan.name)?;
-    crate::mend::looking_around_damage(config.dir(), &plan.destination, &plan.destination_options, &password, &sink, || file_versions_plain(config, plan, path, sink.clone()))
+    crate::mend::looking_around_damage(config.dir(), &plan.destination, &plan.destination_options, &password, &sink, || file_versions_plain(config, plan, path, false, sink.clone())).or_else(|e| {
+        // Gone for good, nothing can stand in for it: the versions in the other points are still shown.
+        if unread(&e) { file_versions_plain(config, plan, path, true, sink.clone()) } else { Err(e) }
+    })
 }
 
-fn file_versions_plain(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
+/// Something of the backup could not be read, as against: is not there to be found.
+fn unread(e: &Error) -> bool {
+    let text = e.to_string();
+    ["not found in index", "cryptographic", "aead::Error", NOT_READABLE].iter().any(|k| text.contains(k))
+}
+
+fn file_versions_plain(config: &Config, plan: &Plan, path: &str, pass_over: bool, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
     let password = secrets::get_password(&plan.name)?;
     let tag = plan_tag(plan.tag_name());
     let (mut location, mut options, local) = reading_place(plan)?;
@@ -2411,18 +2420,15 @@ fn file_versions_plain(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn E
         .filter(|s| s.tags.contains(&tag))
         .collect();
     snaps.sort_by_key(|s| s.time.timestamp());
-    let mut unread = 0;
+    let mut points_unread = 0;
     let mut versions: Vec<(FileVersion, Vec<String>)> = Vec::new();
     for snap in &snaps {
         let node = match repo.node_from_snapshot_and_path(snap, path).map_err(engine_err) {
             Ok(node) => node,
             // Not in this point: no version from then. But what cannot be read is not passed over.
-            Err(e) if ["not found in index", "cryptographic", "aead::Error", NOT_READABLE].iter().any(|k| e.to_string().contains(k)) => {
-                if !crate::mend::standing_in() {
-                    return Err(e);
-                }
-                // Gone for good, whatever stands in: the versions of the other points are still shown.
-                unread += 1;
+            Err(e) if unread(&e) && !pass_over => return Err(e),
+            Err(e) if unread(&e) => {
+                points_unread += 1;
                 continue;
             }
             Err(_) => continue,
@@ -2445,8 +2451,8 @@ fn file_versions_plain(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn E
             content,
         ));
     }
-    if unread > 0 {
-        sink.emit(Event::Warning { message: format!("{unread} points in time could not be read here. Versions of the file from then are not shown") });
+    if points_unread > 0 {
+        sink.emit(Event::Warning { message: format!("{points_unread} points in time could not be read here. Versions of the file from then are not shown") });
     }
     Ok(versions.into_iter().rev().map(|(v, _)| v).collect())
 }
