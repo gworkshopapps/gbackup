@@ -14,7 +14,7 @@
 - **An address is no longer taken for a folder.** Typed as the place for a backup, `smb://nas/Backups` became a folder of that name on the computer's own disk. It is refused now, and so is part of a path, such as `nas/Backups`, and a backup you already have at such an address turns red and says what to do.
 - **Restoring over a folder never reaches out of it.** A folder or file there that was a link to somewhere else was written through. When a restore fails, whatever it had moved out of the way is put back.
 - **Mac: old fonts, custom icons and other files with a "resource fork" come back whole,** also when they are read-only. The next backup puts it right for the files that are still there.
-- **Known limit:** two backups or two computers in one folder: give each its own folder until the next version. In rare cases the newest point in time may not restore. To check, press **Verify** once.
+- **Known limit:** two backups or two computers in one folder: give each its own folder, until a later version says that sharing is safe. In rare cases the newest point in time may not restore. To check, press **Verify** once.
 
 ## 0.7.27
 

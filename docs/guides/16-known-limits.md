@@ -23,7 +23,7 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.29
 
 ## Where a backup can go
 
-- **Two backups or two computers in one folder: give each its own folder until the next version.** In rare cases, when both are at work at the same moment, the newest point in time may not restore. To check a backup you already have in a shared folder, press **Verify** once (at the command line: `gbackup check <name> --full`). When it finds a problem, the backup's page says what to do.
+- **Two backups or two computers in one folder: give each its own folder, until a later version says that sharing is safe.** In rare cases, when both are at work at the same moment, the newest point in time may not restore. To check a backup you already have in a shared folder, press **Verify** once (at the command line: `gbackup check <name> --full`). When it finds a problem, the backup's page says what to do.
 - **Backups made by other programs cannot be opened,** those of restic included. The other way round works: restic can read a backup GBackup made.
 - **One backup goes to one place.** For a second copy, make a second backup, or a [recovery drive](12-recovery-drive.md).
 - **Cloud storage is a preview.** It is set up at the command line, and no cloud service has been tested from start to end yet. Do not let it be your only copy. See [Back up to cloud storage](04-cloud.md).
