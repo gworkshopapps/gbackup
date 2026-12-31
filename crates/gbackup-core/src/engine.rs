@@ -75,7 +75,7 @@ fn now_unix() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-fn engine_err(e: Box<RusticError>) -> Error {
+pub(crate) fn engine_err(e: Box<RusticError>) -> Error {
     if e.is_incorrect_password() {
         return Error::Invalid("wrong password for this backup".into());
     }
@@ -120,7 +120,8 @@ fn is_permanent(e: &Error) -> bool {
         .any(|k| text.contains(k))
 }
 
-fn open_backends(
+/// A backup as it is stored, also where it is damaged.
+pub(crate) fn stored(
     location: &str,
     options: &BTreeMap<String, String>,
 ) -> Result<rustic_core::RepositoryBackends> {
@@ -135,6 +136,12 @@ fn open_backends(
         Arc::new(crate::upload::Counted { inner: b, folder }) as Arc<dyn rustic_core::WriteBackend>
     };
     Ok(rustic_core::RepositoryBackends::new(counted(backends.repository(), folder), backends.repo_hot().map(|b| counted(b, None))))
+}
+
+/// A backup as it is worked with: see [`crate::mend`].
+fn open_backends(location: &str, options: &BTreeMap<String, String>) -> Result<rustic_core::RepositoryBackends> {
+    let there = stored(location, options)?;
+    Ok(rustic_core::RepositoryBackends::new(crate::mend::seen_through(location, there.repository()), there.repo_hot()))
 }
 
 fn repo_options(config_dir: &Path) -> RepositoryOptions {
@@ -153,6 +160,16 @@ fn open(
         .map_err(engine_err)?
         .open(&Credentials::Password(password.to_string()))
         .map_err(engine_err)
+}
+
+/// Open a backup and read its lists, to take files out of it.
+fn open_indexed(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>) -> Result<Repository<rustic_core::IndexedFullStatus>> {
+    crate::mend::around_damage(config_dir, location, options, password, sink, || open(config_dir, location, options, password, sink)?.to_indexed().map_err(engine_err))
+}
+
+/// Every point in time kept there, whoever made it.
+fn all_points(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>) -> Result<Vec<SnapshotFile>> {
+    crate::mend::around_damage(config_dir, location, options, password, sink, || open(config_dir, location, options, password, sink)?.get_all_snapshots().map_err(engine_err))
 }
 
 fn exists(config_dir: &Path, location: &str, options: &BTreeMap<String, String>) -> Result<bool> {
@@ -582,9 +599,12 @@ fn backup_attempt(
     run_tag: &str,
     sink: &Arc<dyn EventSink>,
 ) -> Result<CopyReport> {
-    let repo = open(config_dir, location, options, password, sink)?
-        .to_indexed_ids()
-        .map_err(engine_err)?;
+    let repo = crate::mend::around_damage(config_dir, location, options, password, sink, || {
+        let repo = open(config_dir, location, options, password, sink)?;
+        // The engine looks for the last one itself, and one that is damaged would stop it.
+        repo.get_all_snapshots().map_err(engine_err)?;
+        repo.to_indexed_ids().map_err(engine_err)
+    })?;
     // So the front end can show which file is being handled.
     crate::activity::listen();
     crate::activity::clear();
@@ -641,7 +661,7 @@ fn backup_attempt(
 /// After an interrupted backup, data that already reached the repository is
 /// sitting there unlisted. Registering it lets the next attempt skip it instead
 /// of sending it again.
-fn recover_interrupted(
+pub(crate) fn recover_interrupted(
     config_dir: &Path,
     location: &str,
     options: &BTreeMap<String, String>,
@@ -649,8 +669,10 @@ fn recover_interrupted(
     sink: &Arc<dyn EventSink>,
 ) -> Result<()> {
     sink.emit(Event::Info { message: "Picking up where the last backup stopped".into() });
-    let repo = open(config_dir, location, options, password, sink)?;
-    crate::control::guard(|| repo.repair_index(&RepairIndexOptions::default(), false).map_err(engine_err))
+    crate::mend::around_damage(config_dir, location, options, password, sink, || {
+        let repo = open(config_dir, location, options, password, sink)?;
+        crate::control::guard(|| repo.repair_index(&RepairIndexOptions::default(), false).map_err(engine_err))
+    })
 }
 
 fn copy_report(snap: &SnapshotFile) -> CopyReport {
@@ -758,6 +780,13 @@ pub fn plan_lock(config: &Config, plan: &str) -> Result<PlanLock> {
         Ok(true) => Ok(PlanLock(file)),
         _ => Err(Error::Busy(plan.to_string())),
     }
+}
+
+fn damage_found(state: &mut crate::config::PlanState, words: String) {
+    if state.check_problem.is_none() {
+        state.check_problem_unix = Some(now_unix());
+    }
+    state.check_problem = Some(words);
 }
 
 /// Save what a run did. What a check found meanwhile (it may be made while a
@@ -996,7 +1025,12 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     state.last_bytes_added = Some(destination.bytes_added);
     state.last_files = Some(destination.files);
     save_run(config, &plan.name, &mut state)?;
-    if state.check_problem.is_some() {
+    let worked_around = location(plan, &road).ok().and_then(|place| crate::mend::worked_around(&place));
+    if let (None, Some(words)) = (&state.check_problem, &worked_around) {
+        damage_found(&mut state, words.clone());
+        config.save_state(&plan.name, &state)?;
+    }
+    if state.check_problem.is_some() && worked_around.is_none() {
         sink.emit(Event::Warning { message: "an earlier check found damage in this backup. What was missing has been sent again where the files are still here; verify every byte to see whether all is well".into() });
     }
 
@@ -1044,10 +1078,7 @@ fn snapshots_in(
     sink: &Arc<dyn EventSink>,
 ) -> Result<Vec<SnapshotFile>> {
     let tag = plan_tag(plan.tag_name());
-    let repo = open(config_dir, location, options, password, sink)?;
-    let mut snaps: Vec<SnapshotFile> = repo
-        .get_all_snapshots()
-        .map_err(engine_err)?
+    let mut snaps: Vec<SnapshotFile> = all_points(config_dir, location, options, password, sink)?
         .into_iter()
         .filter(|s| s.tags.contains(&tag))
         .collect();
@@ -1079,6 +1110,13 @@ pub fn list_snapshots(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) ->
         (Err(_), Some(copy)) => snapshots_in(config.dir(), plan, &path_str(copy)?, &BTreeMap::new(), &password, &sink)?,
         (there, _) => there?,
     };
+    if let Some(words) = crate::mend::worked_around(&plan.destination) {
+        let mut state = config.state(&plan.name);
+        if state.check_problem.is_none() {
+            damage_found(&mut state, words);
+            config.save_state(&plan.name, &state)?;
+        }
+    }
     let local = fast_trees(config, plan, &password, &sink);
     Ok(snaps
         .iter()
@@ -1130,9 +1168,7 @@ fn restore_from(
     target: &Path,
     sink: &Arc<dyn EventSink>,
 ) -> Result<(String, u64, u64, u64, u64)> {
-    let repo = open(config_dir, location, options, password, sink)?
-        .to_indexed()
-        .map_err(engine_err)?;
+    let repo = open_indexed(config_dir, location, options, password, sink)?;
     let (snap_id, _) = snap_path.split_once(':').unwrap_or((snap_path, ""));
     let snap = repo
         .get_snapshot_from_str(snap_id, |s| s.tags.contains(tag))
@@ -1790,14 +1826,20 @@ fn check_one(
     read: Reading,
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Vec<String>, Vec<String>)> {
-    let repo = open(config_dir, location, options, password, sink)?;
     let opts = match read {
         Reading::Nothing => CheckOptions::default(),
         Reading::Part => CheckOptions::default().read_data(true).read_data_subset(ReadSubsetOption::Size(QUICK_CHECK_BYTES)),
         Reading::All => CheckOptions::default().read_data(true),
     };
-    let results = repo.check(opts).map_err(engine_err)?;
-    let (mut errors, mut warnings) = (Vec::new(), Vec::new());
+    // Read where the backup is: the engine looks at its copies on this computer.
+    let bad = crate::mend::damaged(location, options)?;
+    let look = || open(config_dir, location, options, password, sink)?.check(opts.clone()).map_err(engine_err);
+    let results = match look() {
+        Err(_) if !bad.is_empty() => return Ok((crate::mend::in_words(&bad), Vec::new())),
+        Err(e) if crate::mend::may_help(&e) && crate::mend::clean_copies(config_dir) => look()?,
+        done => done?,
+    };
+    let (mut errors, mut warnings) = (crate::mend::in_words(&bad), Vec::new());
     for (level, e) in &results.0 {
         if format!("{level:?}") == "Error" {
             errors.push(e.to_string());
@@ -1946,10 +1988,7 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
             state.check_problem_unix = None;
         }
     } else {
-        if state.check_problem.is_none() {
-            state.check_problem_unix = Some(now_unix());
-        }
-        state.check_problem = Some([destination_problems.clone(), fast_restore_problems.clone()].concat().join("; "));
+        damage_found(&mut state, [destination_problems.clone(), fast_restore_problems.clone()].concat().join("; "));
     }
     config.save_state(&plan.name, &state)?;
     Ok(CheckReport { ok, destination_problems, fast_restore_problems, warnings, read_data: read == Reading::All })
@@ -2014,11 +2053,10 @@ fn cleanup_one(
         return Ok(CleanupReport { preview, ..Default::default() });
     };
     let tag = plan_tag(plan.tag_name());
+    let all = all_points(config_dir, location, options, password, sink)?;
     let repo = open(config_dir, location, options, password, sink)?;
     // Only this plan's own points in time are ever considered.
-    let snaps: Vec<SnapshotFile> = repo
-        .get_all_snapshots()
-        .map_err(engine_err)?
+    let snaps: Vec<SnapshotFile> = all
         .into_iter()
         .filter(|s| s.tags.contains(&tag))
         .collect();
@@ -2055,7 +2093,8 @@ fn cleanup_one(
         let ids: Vec<_> = doomed.iter().map(|s| s.id).collect();
         repo.delete_snapshots(&ids).map_err(engine_err)?;
     }
-    if reclaim {
+    // By lists that stand in for damaged ones nothing is thrown away.
+    if reclaim && crate::mend::worked_around(location).is_none() {
         sink.emit(Event::Info { message: "Clearing out data that is no longer needed".into() });
         let opts = PruneOptions::default();
         let prune_plan = repo.prune_plan(&opts).map_err(engine_err)?;
@@ -2182,16 +2221,14 @@ fn open_for_reading(
     let (location, options, local) = reading_place(plan)?;
     if local {
         if let Some(local_id) = fast_equivalent(config, plan, &password, snap_id, sink) {
-            if let Ok(repo) = open(config.dir(), &location, &options, &password, sink).and_then(|r| r.to_indexed().map_err(engine_err)) {
+            if let Ok(repo) = open_indexed(config.dir(), &location, &options, &password, sink) {
                 if let Ok(snap) = repo.get_snapshot_from_str(&local_id, |s| s.tags.contains(&tag)) {
                     return Ok((repo, snap));
                 }
             }
         }
     }
-    let repo = open(config.dir(), &plan.destination, &plan.destination_options, &password, sink)?
-        .to_indexed()
-        .map_err(engine_err)?;
+    let repo = open_indexed(config.dir(), &plan.destination, &plan.destination_options, &password, sink)?;
     let snap = repo
         .get_snapshot_from_str(snap_id, |s| s.tags.contains(&tag))
         .map_err(engine_err)?;
@@ -2301,12 +2338,9 @@ pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn Eve
             (location, options) = (plan.destination.clone(), plan.destination_options.clone());
         }
     }
-    let repo = open(config.dir(), &location, &options, &password, &sink)?
-        .to_indexed()
-        .map_err(engine_err)?;
-    let mut snaps: Vec<SnapshotFile> = repo
-        .get_all_snapshots()
-        .map_err(engine_err)?
+    let all = all_points(config.dir(), &location, &options, &password, &sink)?;
+    let repo = open_indexed(config.dir(), &location, &options, &password, &sink)?;
+    let mut snaps: Vec<SnapshotFile> = all
         .into_iter()
         .filter(|s| s.tags.contains(&tag))
         .collect();
@@ -2411,8 +2445,9 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
 
             sink.emit(Event::Info { message: "Reading the backup".into() });
             let tag = plan_tag(plan.tag_name());
-            let source = open(config.dir(), &location, &options, &password, &sink)?.to_indexed().map_err(engine_err)?;
-            let snaps: Vec<SnapshotFile> = source.get_all_snapshots().map_err(engine_err)?.into_iter().filter(|s| s.tags.contains(&tag)).collect();
+            let snaps = all_points(config.dir(), &location, &options, &password, &sink)?;
+            let source = open_indexed(config.dir(), &location, &options, &password, &sink)?;
+            let snaps: Vec<SnapshotFile> = snaps.into_iter().filter(|s| s.tags.contains(&tag)).collect();
             if snaps.is_empty() {
                 return Err(Error::Invalid("this backup has no points in time yet; run a backup first".into()));
             }
@@ -2604,8 +2639,7 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
     };
     let location = path_str(&location)?;
     let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
-    let repo = open(config.dir(), &location, &BTreeMap::new(), password, &sink)?;
-    let mut snaps = repo.get_all_snapshots().map_err(engine_err)?;
+    let mut snaps = all_points(config.dir(), &location, &BTreeMap::new(), password, &sink)?;
     snaps.sort_by_key(|s| s.time.timestamp());
     // Newest point in time of each backup kept there.
     let mut found: BTreeMap<String, &SnapshotFile> = BTreeMap::new();

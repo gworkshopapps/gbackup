@@ -1,6 +1,6 @@
 # Known limits
 
-What GBackup does not do, and what has not been tested yet. As of version 0.7.29.
+What GBackup does not do, and what has not been tested yet. As of version 0.7.30.
 
 ## Your password
 
@@ -8,7 +8,7 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.29
 
 ## Damage to the backup
 
-- **Damaged data is found, not repaired.** Pieces that are missing from the backup are sent again by the next backup, as long as the files are still on your computer. Pieces that are there but damaged stay damaged. What to do then is under [What the colors mean](01-first-backup.md#what-the-colors-mean).
+- **Damaged data is found, not repaired.** Pieces that are missing from the backup are sent again by the next backup, as long as the files are still on your computer. Pieces that are there but damaged stay damaged. So do the small files that hold the backup together: a damaged point in time is lost, the others are not touched by it. If the backup's only key file is damaged, a computer cannot open the backup any more. What to do then is under [What the colors mean](01-first-backup.md#what-the-colors-mean).
 - **The weekly check reads only a part of the backup.** **Verify** reads all of it.
 
 ## What is in a backup

@@ -360,6 +360,18 @@ check 'a share address is no folder to back up to' '! (cd $R9 && $G -q plan add 
 printf '%s\n' '[[plan]]' 'name = "s"' 'sources = ["/tmp"]' 'destination = "x"' > $R9/s.toml; mkdir -p $R9/home4 "$R9/smb:/nas"; sed "s|^destination = .*|destination = \"$R9/smb:/nas/b\"|" $R9/s.toml > $R9/home4/config.toml
 check 'nor is part of a path, unless it is meant' '(cd $R9 && $G -q plan add slash -s $R9/a --to plain/ >/dev/null 2>&1 && [ -f plain/config ] && for p in nas/Backups "~/Backups" "\\\\nas\\share"; do $G -q plan add part -s $R9/a --to "$p" >/dev/null 2>&1 && exit 1; done; [ ! -e nas ] && $G -q plan add part -s $R9/a --to ./here/b >/dev/null 2>&1 && [ -f here/b/config ])'
 check 'a backup already kept in such a folder is red and does not run' '! GBACKUP_HOME=$R9/home4 $G -q backup s >$T/mis.out 2>&1 && grep -q "own disk" $T/mis.out && [ "$(GBACKUP_HOME=$R9/home4 $G -q --json status | j "d[\"plans\"][0][\"health\"]")" = needs_attention ]'
+# Small files that hold the backup together, damaged on the drive while this computer has sound copies.
+MD=$R9/md; mkdir -p $MD/s; echo one > $MD/s/f; $G -q plan add md -s $MD/s --to $MD/r >/dev/null; for i in 1 2 3; do head -c 40000 /dev/urandom > $MD/s/f$i; $G -q backup md >/dev/null; done
+spoil() { chmod u+w "$1"; python3 -c "import sys;b=bytearray(open(sys.argv[1],'rb').read());b[len(b)//2]^=1;open(sys.argv[1],'wb').write(b)" "$1"; }
+from_new() { rm -rf $MD/h2 $MD/o2; GBACKUP_HOME=$MD/h2 $G -q connect $MD/r >/dev/null 2>&1; GBACKUP_HOME=$MD/h2 $G -q restore md --to $MD/o2 >/dev/null 2>&1 && diff -r $MD/s $MD/o2 >/dev/null; }
+for d in index snapshots; do spoil "$(ls -tr $MD/r/$d/* | head -1)"; done; sums() { (cd $MD/r && find . -type f ! -name "gbackup-working*" | sort | xargs shasum); }
+check 'damaged lists on the drive are found although this computer has copies' '! $G -q check md --full > $T/md.out 2>&1 && [ "$(health md)" = damaged ] && grep -q "a point in time is damaged" $T/md.out && grep -q "a list of the stored pieces is damaged" $T/md.out'
+B9=$(sums); chmod -R a-w $MD/r; check 'a new computer reads all that can be read, from a drive that takes no writing' 'from_new'; chmod -R u+w $MD/r
+check 'and nothing of the backup was changed for it' '[ "$(sums)" = "$B9" ]'
+rm -r $GBACKUP_HOME/cache; X9=$(ls -tr $MD/r/snapshots/* | head -1); head -c 100 $X9 > $T/x9; cat $T/x9 > $X9; for x in $MD/r/index/*; do head -c 60 $x > $T/x9; cat $T/x9 > $x; done; B9=$(sums)
+check 'the same with files cut short, and without copies here' '$G -q restore md --to $MD/o4 >/dev/null 2>&1 && diff -r $MD/s $MD/o4 >/dev/null && [ "$($G -q --json snapshots md 2>/dev/null | j "len(d[\"snapshots\"])")" -ge 1 ] && from_new && [ "$(sums)" = "$B9" ]'
+$G -q backup md >/dev/null; check 'the next backup goes on, throws nothing out, and the page stays red' '[ $? = 0 ] && [ "$(health md)" = damaged ] && from_new'
+printf x >> "$(ls $MD/r/keys/* | head -1)"; check 'a damaged key is found' '! $G -q check md >/dev/null 2>&1'
 SP=$R9/sp; mkdir -p "$SP/s/Photos " $SP/s/Photos "$SP/s/Kept " $SP/s/Kept $SP/s/Applications/Utilities $SP/s/Novel.part $SP/s/Scans.tmp; echo x > $SP/s/junk.tmp; for f in Novel.part/ch1 Scans.tmp/a.jpg "Photos /junk" Photos/wedding.jpg Kept/letter Applications/Utilities/letter.docx; do echo x > "$SP/s/$f"; done
 $G -q plan add sp -s $SP/s --to "$SP/s/Kept " >/dev/null; $G -q plan filter sp --skip x-place-x >/dev/null
 python3 -c "

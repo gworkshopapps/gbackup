@@ -18,6 +18,7 @@ pub mod home_road;
 pub mod human;
 pub mod install;
 pub mod logfile;
+mod mend;
 pub mod progress;
 pub mod report;
 pub mod schedule;

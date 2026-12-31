@@ -38,6 +38,8 @@ pub fn write(line: &str) {
         }
         let _ = std::fs::create_dir_all(parent);
     }
+    static CLEANED: std::sync::Once = std::sync::Once::new();
+    CLEANED.call_once(|| clean_once(&path));
     rotate(&path);
     if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let stamp = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
@@ -49,15 +51,18 @@ pub fn write(line: &str) {
 
 /// A line with any `user:password@` taken out of web addresses in it
 /// (`rest:https://sam:secret@host/` becomes `rest:https://…@host/`), so sign-in
-/// details for a storage service never reach the log.
+/// details for a storage service never reach the log. A password may hold
+/// quotation marks, and by mistake a slash: then rather a part of the address
+/// is hidden too.
 pub fn without_sign_in(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut rest = line;
     while let Some(at) = rest.find("://") {
         let (before, after) = rest.split_at(at + 3);
         out.push_str(before);
-        let end = after.find(|c: char| c.is_whitespace() || c == '/' || c == '"' || c == '\'').unwrap_or(after.len());
-        match after[..end].rfind('@') {
+        let word = &after[..after.find(char::is_whitespace).unwrap_or(after.len())];
+        let host = &word[..word.find('/').unwrap_or(word.len())];
+        match host.rfind('@').or_else(|| word.rfind('@').filter(|sign| word[..*sign].contains(':'))) {
             Some(sign) => {
                 out.push('…');
                 rest = &after[sign..];
@@ -67,6 +72,27 @@ pub fn without_sign_in(line: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// Versions before 0.7.30 left some of them in: the logs kept are gone over once.
+fn clean_once(path: &std::path::Path) {
+    let done = path.with_file_name("signed-in-removed");
+    if done.exists() {
+        return;
+    }
+    let mut all_well = true;
+    for file in std::fs::read_dir(path.parent().unwrap_or(path)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()) {
+        let Ok(bytes) = std::fs::read(&file) else { continue };
+        let text = String::from_utf8_lossy(&bytes);
+        let clean: String = text.split_inclusive('\n').map(without_sign_in).collect();
+        if clean != text {
+            let new = file.with_extension("new");
+            all_well &= std::fs::write(&new, clean).and_then(|()| std::fs::rename(&new, &file)).is_ok();
+        }
+    }
+    if all_well {
+        let _ = std::fs::write(done, b"");
+    }
 }
 
 /// The last `lines` lines of the log, oldest first.
@@ -134,4 +160,34 @@ pub fn record<T, E: std::fmt::Display>(plan: &str, what: &str, done: impl Fn(&T)
         Err(e) => write(&format!("[{plan}] {what} FAILED after {took}s: {e}")),
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_sign_in_never_stays_whatever_the_password_holds() {
+        for password in ["secret", "it'sSECRET", "a\"SECRET", "p@SECRET", "a`SECRET", "a/SECRET", "a:SECRET", "SECRET'"] {
+            for line in ["backup to rest:http://sam:PW@host:1/far started", "found for `rest:http://sam:PW@host/r`. Please", "(http://sam:PW@host): refused", "\"smb://sam:PW@nas/x\" and http://sam:PW@b/"] {
+                let line = super::without_sign_in(&line.replace("PW", password));
+                assert!(!line.to_lowercase().contains("secret") && line.contains("…@"), "{line}");
+            }
+        }
+        for plain in ["see \"https://host/a@b\" now", "rest:http://host:8000/far", "smb://sam@nas/x is mail@x"] {
+            assert_eq!(super::without_sign_in(plain), plain.replace("smb://sam@", "smb://…@"));
+        }
+    }
+
+    #[test]
+    fn old_logs_are_cleaned_once() {
+        let dir = std::env::temp_dir().join(format!("gbackup-old-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (log, older) = (dir.join("gbackup.log"), dir.join("gbackup.log.1"));
+        std::fs::write(&log, "one\nto rest:http://sam:it'sSECRET@h/ started\ntwo\n").unwrap();
+        std::fs::write(&older, b"\xff http://sam:'SECRET@h/x\r\nlast").unwrap();
+        super::clean_once(&log);
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "one\nto rest:http://…@h/ started\ntwo\n");
+        assert!(!String::from_utf8_lossy(&std::fs::read(&older).unwrap()).contains("SECRET"));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "nothing half made is left");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
