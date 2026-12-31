@@ -459,6 +459,6 @@ held=0; for i in 1 2 3 4 5 6; do
   n0=$(grep -c 'rmd. clean-up.*started' $GBACKUP_HOME/logs/gbackup.log); $G -q cleanup rmd >/dev/null 2>&1 & P9=$!
   while [ $(grep -c 'rmd. clean-up.*started' $GBACKUP_HOME/logs/gbackup.log) = $n0 ] && kill -0 $P9 2>/dev/null; do :; done
   kill -STOP $P9 2>/dev/null; $G -q check rmd --full >/dev/null 2>&1; kill -0 $P9 2>/dev/null && held=1; kill -CONT $P9 2>/dev/null; wait $P9 2>/dev/null; [ $held = 1 ] && break
-done; check 'damage found during a clean-up stays on show' '[ $held = 1 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"name\"]==\"rmd\"][0]")" = damaged ]'
+done; check 'damage found during a clean-up stays on show' '[ $held = 1 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"plan\"][\"name\"]==\"rmd\"][0]")" = damaged ]'
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi
