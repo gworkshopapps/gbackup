@@ -91,6 +91,12 @@ impl Plan {
         self.snapshot_tag.as_deref().unwrap_or(&self.name)
     }
 
+    /// Whether the points in time of both cannot be told apart: one mark, one folder.
+    pub fn shares_points_with(&self, other: &Plan) -> bool {
+        let place = |p: &Plan| p.destination.trim_end_matches(['/', '\\']).to_string();
+        self.tag_name() == other.tag_name() && place(self) == place(other)
+    }
+
     /// Every address this backup's share is known by, the home network first
     /// (it is the faster road when both answer).
     pub fn share_addresses(&self) -> Vec<String> {
@@ -219,14 +225,17 @@ pub const BUILD_FILE_GLOBS: &[&str] = &[
     "**/__pycache__",
     "**/*.pyc",
     "**/.venv",
-    "**/venv",
+    // Not the whole folder: a person may have named one of their own so.
+    "**/venv/lib/python3*",
+    "**/venv/Lib/site-packages",
     "**/.tox",
     "**/.pytest_cache",
     "**/.mypy_cache",
     "**/.ruff_cache",
     "**/.gradle",
-    "**/DerivedData",
-    "**/Pods",
+    "**/Library/Developer/Xcode/DerivedData",
+    "**/Pods/Pods.xcodeproj",
+    "**/Pods/Target Support Files",
     "**/.terraform",
     "**/.cache",
     "**/.DS_Store",
@@ -537,6 +546,11 @@ impl Config {
         self.name_is_free(&plan.name, None)?;
         if plan.sources.is_empty() {
             return Err(Error::Invalid("a plan needs at least one folder to back up".into()));
+        }
+        // A renamed backup keeps the mark its points in time were made with. Two with
+        // one mark in one folder would thin out, and restore, each other's.
+        if let Some(other) = self.plans.iter().find(|p| p.shares_points_with(&plan)) {
+            return Err(Error::Invalid(format!("\"{}\" was called that before and keeps its points in time in the same folder. Choose another name or another folder", other.name)));
         }
         self.plans.push(plan);
         Ok(())

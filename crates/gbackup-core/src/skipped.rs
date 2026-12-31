@@ -38,6 +38,12 @@ impl Collector {
         }
     }
 
+    /// Whether something was skipped here that `other` did read. What has been deleted since is not missing.
+    pub fn more_than(&self, other: &Self) -> bool {
+        let there = other.paths.lock().map(|p| p.clone()).unwrap_or_default();
+        self.paths.lock().is_ok_and(|p| p.iter().any(|p| !there.contains(p) && Path::new(p).symlink_metadata().is_ok()))
+    }
+
     /// How many of `unreadable` are not known to be the system's own files.
     /// Counted down from the engine's number, so one without a path counts too.
     pub fn own(&self, unreadable: u64) -> u64 {

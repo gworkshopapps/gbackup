@@ -677,6 +677,18 @@ fn backup_attempt(
 }
 
 
+/// Take back a point in time that must not be restored from.
+fn forget_point(config: &Config, location: &str, options: &BTreeMap<String, String>, password: &str, id: &str, sink: &Arc<dyn EventSink>) {
+    let done = open(config.dir(), location, options, password, sink).and_then(|repo| {
+        let snaps = repo.get_all_snapshots().map_err(engine_err)?;
+        let ids: Vec<_> = snaps.iter().filter(|s| s.id.to_string() == id).map(|s| s.id).collect();
+        repo.delete_snapshots(&ids).map_err(engine_err)
+    });
+    if let Err(e) = done {
+        crate::logfile::write(&format!("a point in time could not be taken back: {e}"));
+    }
+}
+
 /// After an interrupted backup, data that already reached the repository is
 /// sitting there unlisted. Registering it lets the next attempt skip it instead
 /// of sending it again.
@@ -885,6 +897,7 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
     // 1. Local fast-restore copy.
     let mut fast_restore = None;
     let mut fast_restore_problem = None;
+    let fast_skipped = crate::skipped::Collector::new(sink.clone());
     if let Some(local) = &plan.fast_restore {
         sink.emit(Event::Info { message: "Updating the fast-restore copy on this computer".into() });
         let result = (|| {
@@ -900,7 +913,8 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
             if fast_needs_recovery {
                 recover_interrupted(config.dir(), &path_str(local)?, &BTreeMap::new(), &password, &sink)?;
             }
-            let made = backup_once(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, &run_tag, &sink)?;
+            let seen: Arc<dyn EventSink> = fast_skipped.clone();
+            let made = backup_once(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, &run_tag, &seen)?;
             Ok((made, preview.estimated_bytes))
         })();
         match result {
@@ -1010,6 +1024,16 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
         state.in_progress = false;
         save_run(config, &plan.name, &mut state)?;
         return Err(Error::Invalid(msg));
+    }
+    // Restores read the copy first: one that lacks a file the destination has would leave it out without a word.
+    if let (Some(copy), Some(made)) = (&plan.fast_restore, &fast_restore) {
+        if fast_skipped.more_than(&skipped) {
+            forget_point(config, &path_str(copy)?, &BTreeMap::new(), &password, &made.snapshot, &sink);
+            let why = "a file could not be read while the copy was made. The next backup brings it up to date";
+            sink.emit(Event::Warning { message: format!("fast-restore copy not updated: {why}") });
+            (fast_restore, fast_restore_problem) = (None, Some(why.to_string()));
+            state.fast_restore_behind = true;
+        }
     }
     // A backup that suddenly holds far fewer files than the last one (an
     // unmounted disk, an emptied folder) or that had to skip more files is kept,
@@ -2112,10 +2136,12 @@ fn cleanup_one(
         .collect();
     let total = snaps.len();
     let now = rustic_core::jiff::Zoned::now();
+    // Dated ahead of now by a wrong clock: kept, and not counted, or they would push today's out.
+    let ahead = now.timestamp().as_second() + 3600;
     // The rule is applied to each computer's points in time separately, so two
     // computers that share a backup never thin out each other's history.
     let mut by_host: BTreeMap<String, Vec<SnapshotFile>> = BTreeMap::new();
-    for snap in snaps {
+    for snap in snaps.into_iter().filter(|s| s.time.timestamp().as_second() <= ahead) {
         by_host.entry(snap.hostname.clone()).or_default().push(snap);
     }
     let mut decided = Vec::new();
@@ -2172,6 +2198,11 @@ fn clean_up_locked(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn Ev
     if plan.retention == Retention::KeepAll {
         return Ok(CleanupReport { preview, ..Default::default() });
     }
+    // Two made so before 0.7.30: thinning one out would take the other's points in time.
+    if let Some(other) = config.plans.iter().find(|p| p.name != plan.name && p.shares_points_with(plan)) {
+        sink.emit(Event::Warning { message: format!("\"{}\" keeps its points in time under the same name in the same folder, so nothing was thinned out. Remove the newer of the two from GBackup, leave its files, and set it up again in another folder", other.name) });
+        return Ok(CleanupReport { preview, ..Default::default() });
+    }
     if preview {
         return clean_up_inner(config, plan, true, sink);
     }
@@ -2186,7 +2217,7 @@ fn clean_up_locked(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn Ev
 
 fn clean_up_inner(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn EventSink>) -> Result<CleanupReport> {
     let password = secrets::get_password(&plan.name)?;
-    let mut state = config.state(&plan.name);
+    let state = config.state(&plan.name);
     let due = state.last_cleanup_unix.is_none_or(|t| now_unix() - t >= RECLAIM_EVERY_DAYS * 86_400);
     let report = cleanup_one(
         config.dir(),
@@ -2206,6 +2237,8 @@ fn clean_up_inner(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn Eve
             }
         }
         if report.space_reclaimed {
+            // Read again: a check may have found damage meanwhile, and that must stay.
+            let mut state = config.state(&plan.name);
             state.last_cleanup_unix = Some(now_unix());
             config.save_state(&plan.name, &state)?;
         }

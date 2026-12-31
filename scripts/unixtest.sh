@@ -435,5 +435,30 @@ for d in range(20000): open('$R9/many/%d'%d,'w').write(str(d))"
   done; check 'a drive that goes away never makes a backup on the computer own disk, nor a false success' '[ $bad = 0 ]'
   hdiutil detach -quiet -force $R9/mnt
 fi
+# Review M (Dec 31, 2026).
+M=$T/rm; mkdir -p $M/a $M/b $M/f $M/Pods $M/p/Pods $M/p/venv/lib/python3.12 $M/p/venv/notes; echo a > $M/a/a; echo b > $M/b/b; echo k > $M/f/keep; echo l > $M/f/letter; echo o > $M/p/Pods/orca.jpg; echo n > $M/p/venv/notes/n; echo x > $M/p/venv/lib/python3.12/x
+$G -q plan add rma -s $M/a --to $M/r >/dev/null; $G -q plan rename rma rmb >/dev/null; check 'a new backup cannot take over the points in time of a renamed one' '! $G -q plan add rma -s $M/b --to $M/r/ >/dev/null 2>&1 && $G -q plan add rma -s $M/b --to $M/r2 >/dev/null'
+$G -q plan add rmf -s $M/f --to $M/fr --fast-restore $M/ff >/dev/null; chmod 0 $M/f/letter
+$G backup rmf 2>&1 >/dev/null | while read -r l; do case "$l" in *"Backing up to the destination"*) chmod 644 $M/f/letter;; esac; done
+$G -q restore rmf --to $M/fo >/dev/null; check 'a file the fast copy missed comes back from the destination' '[ "$(cat $M/fo/letter)" = l ]'
+$G -q plan add rmp -s $M/p --to $M/pr >/dev/null; $G -q backup rmp >/dev/null; $G -q restore rmp --to $M/po >/dev/null; check 'own folders called Pods and venv are kept, the tools own files are not' '[ -f $M/po/Pods/orca.jpg ] && [ -f $M/po/venv/notes/n ] && [ ! -e $M/po/venv/lib/python3.12 ]'
+$G -q plan add rmc -s $M/a --to $M/cr >/dev/null; GBACKUP_TEST_SNAPSHOT_TIME='2032-01-01T12:00:00Z[UTC]' $G -q backup rmc >/dev/null; for i in 1 2 3 4 5; do echo $i > $M/a/a; $G -q backup rmc >/dev/null; done
+check 'one backup dated in the future does not push out the others' '[ "$($G -q --json snapshots rmc | j "len(d[\"snapshots\"])")" = 6 ]'
+# A pair made by an older version: neither thins out the other's points any more.
+$G -q plan add twa -s $M/a --to $M/tr --keep recent:1d:0w >/dev/null; $G -q plan add twb -s $M/b --to $M/tr --keep recent:1d:0w >/dev/null; python3 - $GBACKUP_HOME/config.toml <<'P'
+import sys; f=sys.argv[1]; t=open(f).read(); a='name = "twb"\n'; assert t.count(a)==1; open(f,'w').write(t.replace(a,a+'snapshot_tag = "twa"\n'))
+P
+for i in 1 2 3 4; do echo $i > $M/a/a; $G -q backup twa >/dev/null; echo $i > $M/b/b; $G -q backup twb >/dev/null; done; check 'two backups under one mark are not thinned out' '[ "$($G -q --json snapshots twa | j "len(d[\"snapshots\"])")" = 8 ] && $G cleanup twb 2>&1 | grep -q "same name in the same folder"'
+# A check finds damage while a clean-up is under way (held, as a slow drive or a sleeping computer would).
+mkdir $M/d; $G -q plan add rmd -s $M/d --to $M/dr --keep recent:1d:0w >/dev/null; for i in 1 2 3; do head -c 3000000 /dev/urandom > $M/d/f; $G -q backup rmd >/dev/null; done
+python3 - $M/dr/data <<'P'
+import os,sys; f=max((os.path.join(d,n) for d,_,s in os.walk(sys.argv[1]) for n in s),key=os.path.getsize); os.chmod(f,0o644); g=open(f,'r+b'); g.seek(500000); g.write(b'\0'*64)
+P
+held=0; for i in 1 2 3 4 5 6; do
+  python3 -c "import json; f='$GBACKUP_HOME/state/rmd.json'; d=json.load(open(f)); d['last_cleanup_unix']=None; d['check_problem']=None; json.dump(d,open(f,'w'))"
+  n0=$(grep -c 'rmd. clean-up.*started' $GBACKUP_HOME/logs/gbackup.log); $G -q cleanup rmd >/dev/null 2>&1 & P9=$!
+  while [ $(grep -c 'rmd. clean-up.*started' $GBACKUP_HOME/logs/gbackup.log) = $n0 ] && kill -0 $P9 2>/dev/null; do :; done
+  kill -STOP $P9 2>/dev/null; $G -q check rmd --full >/dev/null 2>&1; kill -0 $P9 2>/dev/null && held=1; kill -CONT $P9 2>/dev/null; wait $P9 2>/dev/null; [ $held = 1 ] && break
+done; check 'damage found during a clean-up stays on show' '[ $held = 1 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"name\"]==\"rmd\"][0]")" = damaged ]'
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi

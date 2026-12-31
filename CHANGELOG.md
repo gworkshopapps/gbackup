@@ -6,6 +6,11 @@
 - **One damaged file no longer closes the whole backup.** Everything else can be listed, browsed and restored, on a new computer too. GBackup works around the damage in memory and writes nothing to the backup for it, so this also works from a drive that is full or can only be read. The page turns red and stays red.
 - GBackup does not repair such damage. When the page is still red after **Back Up Now** and **Verify**, make a new backup in a new folder and keep the old one: what is not damaged can still be restored from it.
 - **A sign-in no longer gets into the log.** With a storage server's address that holds the name and password (`rest:http://name:password@…`), a password with a quotation mark or a slash in it stayed in the log on your computer. Logs already kept are cleaned once at the next start. Problem reports never held it.
+- **Your own folders called Pods, venv or DerivedData are backed up.** With "Developer build files" left out, such a folder was skipped with everything in it, whoever had made it. Now only what the developer tools put there is left out. The next backup takes in what was missing.
+- **A renamed backup keeps its points in time to itself.** A new backup that was given the old name, in the same folder, shared them: each clean-up thinned out both, and a restore could bring back the other one's files. It is refused now, and two that already share are no longer thinned out.
+- **A restore no longer leaves out a file that the fast-restore copy missed.** When a file could not be read while that copy was made, the copy counts as not updated now, and the file comes from the destination.
+- **Damage found while a clean-up is running stays on show.** The page could go back to green.
+- **A backup dated in the future by a wrong clock** no longer pushes today's out.
 
 ## 0.7.29
 
