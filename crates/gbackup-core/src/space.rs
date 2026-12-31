@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use walkdir::WalkDir;
 
-use crate::error::Result;
+use crate::config::{Config, Plan};
+use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct SourceEstimate {
@@ -17,16 +18,20 @@ pub struct SourceEstimate {
 
 /// Total size of the folders a plan would back up.
 pub fn estimate_sources(sources: &[PathBuf]) -> SourceEstimate {
+    add_up(sources, |_| true, |m| m.len())
+}
+
+fn add_up(sources: &[PathBuf], wanted: impl Fn(&walkdir::DirEntry) -> bool, size: impl Fn(&std::fs::Metadata) -> u64) -> SourceEstimate {
     let mut est = SourceEstimate::default();
     for source in sources {
-        for entry in WalkDir::new(source).follow_links(false) {
+        for entry in WalkDir::new(source).follow_links(false).into_iter().filter_entry(&wanted) {
             match entry {
                 Ok(e) => {
                     if e.file_type().is_file() {
                         match e.metadata() {
                             Ok(m) => {
                                 est.files += 1;
-                                est.bytes += m.len();
+                                est.bytes += size(&m);
                             }
                             Err(_) => est.unreadable += 1,
                         }
@@ -37,6 +42,14 @@ pub fn estimate_sources(sources: &[PathBuf]) -> SourceEstimate {
         }
     }
     est
+}
+
+/// What a file really holds: the holes of a virtual machine's disk take no room.
+fn held(m: &std::fs::Metadata) -> u64 {
+    #[cfg(unix)]
+    return m.len().min(std::os::unix::fs::MetadataExt::blocks(m) * 512);
+    #[cfg(not(unix))]
+    m.len()
 }
 
 /// Bytes on disk under a folder (used for the size of a local repository).
@@ -199,24 +212,33 @@ pub struct FastRestorePreview {
     pub estimated_bytes: u64,
     /// Space the local copy uses right now (0 if not created yet).
     pub current_bytes: u64,
+    /// Room the next backup may still take there.
+    pub needed_bytes: u64,
     pub free_bytes: u64,
     /// Free space left after the copy is made, if it fits.
     pub free_after_bytes: Option<u64>,
     pub fits: bool,
 }
 
-pub fn fast_restore_preview(sources: &[PathBuf], path: &Path) -> Result<FastRestorePreview> {
-    let estimated_bytes = estimate_sources(sources).bytes;
+pub fn fast_restore_preview(config: &Config, plan: &Plan, path: &Path) -> Result<FastRestorePreview> {
+    let rules = crate::engine::left_out(plan, config.dir()).as_override().map_err(|e| Error::Invalid(e.to_string()))?;
+    let wanted = |e: &walkdir::DirEntry| !rules.matched(e.path(), e.file_type().is_dir()).is_ignore();
+    let estimated_bytes = add_up(&plan.sources, wanted, held).bytes;
     let current_bytes = if path.exists() { dir_size(path) } else { 0 };
     let free_bytes = free_space(path)?;
-    let still_needed = estimated_bytes.saturating_sub(current_bytes);
-    let fits = free_bytes > still_needed;
+    // The copy is compressed, so its size says little about what is still to
+    // come. Once it holds a backup, that is what has been added since the last one.
+    let made = plan.fast_restore.as_deref() == Some(path) && std::fs::read_dir(path.join("snapshots")).is_ok_and(|mut d| d.next().is_some());
+    let there = if made { config.state(&plan.name).last_bytes_processed.unwrap_or(estimated_bytes) } else { 0 };
+    let needed_bytes = estimated_bytes.saturating_sub(current_bytes.max(there));
+    let fits = free_bytes > needed_bytes;
     Ok(FastRestorePreview {
         path: path.to_path_buf(),
         estimated_bytes,
         current_bytes,
+        needed_bytes,
         free_bytes,
-        free_after_bytes: fits.then(|| free_bytes - still_needed),
+        free_after_bytes: fits.then(|| free_bytes - needed_bytes),
         fits,
     })
 }

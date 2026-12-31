@@ -360,7 +360,23 @@ check 'a share address is no folder to back up to' '! (cd $R9 && $G -q plan add 
 printf '%s\n' '[[plan]]' 'name = "s"' 'sources = ["/tmp"]' 'destination = "x"' > $R9/s.toml; mkdir -p $R9/home4 "$R9/smb:/nas"; sed "s|^destination = .*|destination = \"$R9/smb:/nas/b\"|" $R9/s.toml > $R9/home4/config.toml
 check 'nor is part of a path, unless it is meant' '(cd $R9 && $G -q plan add slash -s $R9/a --to plain/ >/dev/null 2>&1 && [ -f plain/config ] && for p in nas/Backups "~/Backups" "\\\\nas\\share"; do $G -q plan add part -s $R9/a --to "$p" >/dev/null 2>&1 && exit 1; done; [ ! -e nas ] && $G -q plan add part -s $R9/a --to ./here/b >/dev/null 2>&1 && [ -f here/b/config ])'
 check 'a backup already kept in such a folder is red and does not run' '! GBACKUP_HOME=$R9/home4 $G -q backup s >$T/mis.out 2>&1 && grep -q "own disk" $T/mis.out && [ "$(GBACKUP_HOME=$R9/home4 $G -q --json status | j "d[\"plans\"][0][\"health\"]")" = needs_attention ]'
+SP=$R9/sp; mkdir -p "$SP/s/Photos " $SP/s/Photos "$SP/s/Kept " $SP/s/Kept $SP/s/Applications/Utilities; for f in "Photos /junk" Photos/wedding.jpg Kept/letter Applications/Utilities/letter.docx; do echo x > "$SP/s/$f"; done
+$G -q plan add sp -s $SP/s --to "$SP/s/Kept " >/dev/null; $G -q plan filter sp --skip x-place-x >/dev/null
+python3 -c "
+import os;p='$T/home/config.toml';t=open(p).read();assert '**/x-place-x' in t;open(p,'w').write(t.replace('**/x-place-x',os.path.realpath('$SP/s')+'/Photos '))"
+$G -q backup sp >/dev/null; $G -q restore sp --to $SP/o >/dev/null
+check 'a left-out folder with a space at its end does not take its neighbour along' '[ ! -e "$SP/o/Photos " ] && [ -f $SP/o/Photos/wedding.jpg ]'
+check 'nor does a backup kept in such a folder, and it leaves itself out' '[ ! -e "$SP/o/Kept " ] && [ -f $SP/o/Kept/letter ]'
+check 'letters in a folder called Applications/Utilities are kept' '[ -f $SP/o/Applications/Utilities/letter.docx ]'
 if [ "$(uname)" = Darwin ]; then
+  mkdir -p $SP/m $SP/f/Library/Caches; hdiutil create -quiet -size 60m -fs APFS -volname GBTfast $SP/m.dmg; hdiutil attach -quiet -nobrowse -mountpoint $SP/m $SP/m.dmg
+  python3 -c "
+open('$SP/f/Library/Caches/big','wb').truncate(500*10**6)
+for i in range(40): open('$SP/f/%d.txt'%i,'w').write(('line %d of a letter\n'%i)*50000)"
+  $G -q plan add fast -s $SP/f --to $SP/fr >/dev/null; $G -q fast-restore enable fast $SP/m/fast >/dev/null 2>&1; check 'a fast copy counts neither what is left out nor holes' '[ $? = 0 ]'
+  $G -q backup fast >/dev/null; head -c 30000000 /dev/urandom > $SP/m/other; echo new > $SP/f/new.txt
+  check 'and goes on when only little is new, however full the disk' '[ "$($G -q --json backup fast 2>/dev/null | j "d[\"backups\"][0][\"fast_restore\"] is not None")" = True ]'
+  hdiutil detach -quiet -force $SP/m
   mkdir $R9/mac; for f in font ro; do echo x > $R9/mac/$f; head -c 200000 /dev/urandom > $R9/mac/$f/..namedfork/rsrc; xattr -w com.apple.metadata:kMDItemFinderComment note $R9/mac/$f; done; touch -t 202001010101 $R9/mac/ro; chmod 444 $R9/mac/ro
   mkfifo $R9/mac/pipe; xattr -w user.note x $R9/mac/pipe & P9=$!; sleep 1; kill $P9 2>/dev/null; python3 -c "import ctypes,os; l=ctypes.CDLL(None); p=b'$R9/mac/pipe'; l.setxattr(p,b'user.note',b'x',1,0,1)"; chmod 444 $R9/mac/pipe
   $G -q plan add mac -s $R9/mac --to $R9/mrepo >/dev/null; $G -q backup mac >/dev/null; ($G -q restore mac --to $R9/mout >/dev/null 2>&1 & P9=$!; for i in $(seq 100); do kill -0 $P9 2>/dev/null || break; sleep 0.2; done; kill -9 $P9 2>/dev/null && touch $R9/hung)

@@ -46,24 +46,19 @@ pub fn scrub(message: &str) -> String {
             _ => {}
         }
     }
-    // A path may hold spaces, commas and brackets ("My Project (old)/notes.txt"),
+    // A path may hold spaces, commas, colons and quotes ("Sam's Papers: old/a.txt"),
     // so once one starts nothing after it is trusted: everything is dropped up
-    // to the closing backtick when the engine quoted the path, otherwise up to
-    // a word ending in a colon (which no Windows name and almost no other name
-    // contains). If neither comes, the rest of the message is dropped.
+    // to the closing backtick when the engine quoted the path, otherwise all
+    // the rest but the system's number for the error.
     let mut out: Vec<String> = Vec::new();
+    let number = one_line.rfind("(os error ").and_then(|at| one_line[at + 10..].split_once(')')).and_then(|(n, _)| n.parse::<i32>().ok());
     let mut until: Option<char> = None;
     // One whole word in backticks is a name too: `Taxes`.
     let one_line = one_line.split(' ').map(|w| if w.matches('`').count() >= 2 { "(name)" } else { w }).collect::<Vec<_>>().join(" ");
     for word in one_line.split(' ').filter(|w| !w.is_empty()) {
         if let Some(mark) = until {
-            if word.contains(mark) {
+            if mark == '`' && word.contains(mark) {
                 until = None;
-                if mark == ':' {
-                    if let Some(last) = out.last_mut() {
-                        last.push(':');
-                    }
-                }
             }
             continue;
         }
@@ -84,11 +79,12 @@ pub fn scrub(message: &str) -> String {
         } else {
             out.push("file".to_string());
             let opener = word.chars().find(|c| matches!(c, '`' | '\''));
-            let closed = opener.is_some_and(|q| word.matches(q).count() >= 2);
+            // 'plan.txt' is over with the word; O'Brien's may go on.
+            let closed = opener.is_some_and(|q| word.starts_with(q) && word.trim_end_matches(['.', ',', ':', ';', ')']).ends_with(q));
             until = match opener {
                 Some(_) if closed => None,
                 Some(q) => Some(q),
-                None if path && !word.ends_with(':') => Some(':'),
+                None if path && !address => Some(' '),
                 None => None,
             };
             if word.ends_with(':') {
@@ -97,6 +93,9 @@ pub fn scrub(message: &str) -> String {
                 }
             }
         }
+    }
+    if let (Some(_), Some(n)) = (until, number) {
+        out.push(format!("(os error {n})"));
     }
     let text = out.join(" ");
     // The engine's hint about backtraces says nothing about the fault.
@@ -228,14 +227,18 @@ mod tests {
     #[test]
     fn names_and_paths_never_leave() {
         assert_eq!(scrub("could not read /Users/sam/Documents/Taxes 2025.pdf"), "could not read file");
-        assert_eq!(scrub("open /Users/sam/My Secret Project/plan.txt: denied"), "open file: denied");
+        assert_eq!(scrub("open /Users/sam/My Secret Project/plan.txt: denied"), "open file");
         assert_eq!(scrub(r"open C:\Users\Sam\secret.docx failed"), "open file");
         assert_eq!(scrub("budget.xlsx is locked"), "file is locked");
         assert_eq!(scrub("Node `Taxes` not found in tree."), "Node (name) not found in tree.");
         assert_eq!(scrub("--option needs key=value, got `sEcret123`"), "--option needs key=value, got (name)");
         assert_eq!(scrub("2025.pdf is locked"), "file is locked");
-        assert_eq!(scrub("stat ~/Desktop: denied"), "stat file: denied");
+        assert_eq!(scrub("stat ~/Desktop: Input/output error (os error 5)"), "stat file: (os error 5)");
         assert_eq!(scrub("backup \"sam taxes\" failed after 8 attempts"), "backup (name) failed after 8 attempts");
+        for name in ["Sam's and Mom's Divorce Papers", "Smith : Divorce Papers", "Re: Divorce Papers", "O'Brien's Divorce Papers"] {
+            let s = scrub(&format!("the restore did not finish: a piece is damaged. Some files in /Volumes/Out/{name} are not complete. Try again"));
+            assert!(s.starts_with("the restore did not finish: a piece is damaged. Some files in file") && !s.contains("Divorce"), "{s}");
+        }
         // Brackets, commas and semicolons inside a name must not switch the dropping off.
         let s = scrub("Failed to read source path `/Users/sam/Docs (old) Jane Doe Records, final; v2/scan.pdf`. Please check");
         assert!(!s.contains("Jane") && !s.contains("Doe") && !s.contains("Records") && !s.contains("final"), "{s}");

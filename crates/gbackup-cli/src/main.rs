@@ -528,7 +528,7 @@ fn run(cli: &Cli) -> Result<()> {
                 }
             }
             if let Some(local) = &plan.fast_restore {
-                let p = space::fast_restore_preview(&plan.sources, local)?;
+                let p = space::fast_restore_preview(&config, &plan, local)?;
                 if !p.fits {
                     bail!(
                         "the fast-restore copy needs about {} but only {} is free at {}",
@@ -1336,7 +1336,7 @@ fn run(cli: &Cli) -> Result<()> {
                 (None, Some(p)) => p.clone(),
                 (None, None) => bail!("give a folder to preview, e.g. gbackup fast-restore preview {} ~/gbackup-local", plan.name),
             };
-            let p = space::fast_restore_preview(&plan.sources, &path)?;
+            let p = space::fast_restore_preview(&config, plan, &path)?;
             if cli.json {
                 out(serde_json::json!({ "ok": true, "preview": p }));
             } else {
@@ -1346,7 +1346,7 @@ fn run(cli: &Cli) -> Result<()> {
         Command::FastRestore(FastCmd::Enable { plan, path, force }) => {
             let path = absolute(path.clone())?;
             let current = config.plan(plan)?.clone();
-            let p = space::fast_restore_preview(&current.sources, &path)?;
+            let p = space::fast_restore_preview(&config, &current, &path)?;
             if !cli.json {
                 print_preview(&p);
             }
@@ -1424,7 +1424,7 @@ fn print_preview(p: &space::FastRestorePreview) {
     println!("  Free on that drive:    {}", human(p.free_bytes));
     match p.free_after_bytes {
         Some(after) => println!("  Free afterwards:       about {}", human(after)),
-        None => println!("  It does NOT fit: about {} more is needed.", human(p.estimated_bytes.saturating_sub(p.current_bytes).saturating_sub(p.free_bytes))),
+        None => println!("  It does NOT fit: about {} more is needed.", human(p.needed_bytes.saturating_sub(p.free_bytes))),
     }
     println!("  The copy is compressed and deduplicated, so it is usually smaller than the data,\n  and it grows slowly as file history builds up.");
 }

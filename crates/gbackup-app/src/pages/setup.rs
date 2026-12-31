@@ -11,6 +11,28 @@ pub(crate) fn not_found_in(folder: &std::path::Path) -> Option<String> {
     }
 }
 
+impl NewPlan {
+    /// The backup these answers make.
+    fn plan(&self) -> Plan {
+        Plan {
+            snapshot_tag: None,
+            name: self.name.clone(),
+            sources: self.sources.clone(),
+            excludes: self.excludes.clone(),
+            filters: self.filters.clone(),
+            share: None,
+            share_also: Vec::new(),
+            destination: self.destination.clone(),
+            destination_options: BTreeMap::new(),
+            fast_restore: self.fast.then(|| PathBuf::from(&self.fast_path)),
+            skip_build_files: self.skip_build_files,
+            schedule: self.schedule,
+            retention: self.retention,
+            retries: 8,
+        }
+    }
+}
+
 impl App {
     /// The walkthrough for setting up a backup: one decision per page.
     /// Ask where the existing backup is.
@@ -388,9 +410,9 @@ impl App {
                                 }
                             }
                             if ui.add_enabled(!form.fast_path.is_empty(), egui::Button::new(tr("Check space"))).clicked() {
-                                let (sources, path, out, ctx) = (form.sources.clone(), PathBuf::from(&form.fast_path), form.preview.clone(), ctx.clone());
+                                let (plan, path, out, ctx) = (form.plan(), PathBuf::from(&form.fast_path), form.preview.clone(), ctx.clone());
                                 std::thread::spawn(move || {
-                                    let r = space::fast_restore_preview(&sources, &path).map_err(|e| e.to_string());
+                                    let r = Config::load().and_then(|config| space::fast_restore_preview(&config, &plan, &path)).map_err(|e| e.to_string());
                                     if let Ok(mut o) = out.lock() {
                                         *o = Some(r);
                                     }
@@ -497,22 +519,7 @@ impl App {
             return;
         }
         if create {
-            let plan = Plan {
-                snapshot_tag: None,
-                name: form.name.clone(),
-                sources: form.sources.clone(),
-                excludes: form.excludes.clone(),
-                filters: form.filters.clone(),
-                share: None,
-                share_also: Vec::new(),
-                destination: form.destination.clone(),
-                destination_options: BTreeMap::new(),
-                fast_restore: form.fast.then(|| PathBuf::from(&form.fast_path)),
-                skip_build_files: form.skip_build_files,
-                schedule: form.schedule,
-                retention: form.retention,
-                retries: 8,
-            };
+            let plan = form.plan();
             if form.at_login && form.schedule != Schedule::Off && !self.at_login && !form.checked_destination.1 {
                 self.start_at_login(true);
             }

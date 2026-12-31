@@ -514,7 +514,7 @@ fn call(name: &str, args: &Value) -> Result<Value, String> {
                 (None, Some(p)) => p.clone(),
                 (None, None) => return Err("give a path: this plan has no fast-restore folder yet".into()),
             };
-            let preview = space::fast_restore_preview(&plan.sources, &path).map_err(e)?;
+            let preview = space::fast_restore_preview(&config, plan, &path).map_err(e)?;
             Ok(json!({ "preview": preview }))
         }
         other => Err(format!("unknown tool: {other}")),

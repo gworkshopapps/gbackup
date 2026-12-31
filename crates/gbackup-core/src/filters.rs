@@ -63,7 +63,7 @@ pub const LIBRARY: &[FilterSet] = &[
         patterns: &[],
         mac: &[
             "**/Applications/*.app",
-            "**/Applications/Utilities",
+            "**/Applications/Utilities/*.app",
             "**/Applications (Parallels)",
             "**/Library/Developer/CoreSimulator",
             "**/Library/Developer/Xcode/iOS DeviceSupport",
@@ -245,11 +245,14 @@ pub fn patterns(ids: &[String]) -> Vec<&'static str> {
 /// A path as a rule that matches that one path and nothing else: the
 /// characters rules give a special meaning (`[ ] { } * ?`) are written so
 /// they stand for themselves. "Photos [2019]" must not come to mean "Photos 2".
+/// A space at the end, too: the engine cuts a bare one off, and "Photos " would
+/// come to mean its neighbour "Photos".
 pub fn literal(path: &str) -> String {
     let mut out = String::with_capacity(path.len() + 8);
-    for c in path.chars() {
+    let last = path.trim_end_matches(' ').len();
+    for (at, c) in path.char_indices() {
         match c {
-            '[' | ']' | '{' | '}' | '*' | '?' => {
+            c if matches!(c, '[' | ']' | '{' | '}' | '*' | '?' | '\\') || at >= last => {
                 out.push('[');
                 out.push(c);
                 out.push(']');
@@ -263,7 +266,9 @@ pub fn literal(path: &str) -> String {
 /// A folder or file the person chose, as a rule for that one alone.
 pub fn exactly(path: &std::path::Path) -> String {
     let real = crate::autostart::plain(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
-    literal(&real.to_string_lossy().replace('\\', "/"))
+    let text = real.to_string_lossy();
+    // Elsewhere a \ is a letter like any other.
+    literal(&if cfg!(windows) { text.replace('\\', "/") } else { text.into_owned() })
 }
 
 /// Why a rule (as `normalize` gives it) cannot be used for a backup of these
@@ -337,6 +342,11 @@ mod tests {
         assert!(hit(&rule, "/nowhere/Smith, John [2019]"), "{rule}");
         for other in ["/nowhere/Smith", "/nowhere/John", "/nowhere/Smith, John 2"] {
             assert!(!hit(&rule, other), "{rule} takes {other} too");
+        }
+        #[cfg(unix)]
+        for (chosen, other) in [("/nowhere/Photos ", "/nowhere/Photos"), ("/nowhere/a\\b", "/nowhere/a/b"), ("/nowhere/a\u{a0}  ", "/nowhere/a\u{a0}")] {
+            let rule = exactly(std::path::Path::new(chosen));
+            assert!(hit(&rule, chosen) && !hit(&rule, other), "{rule:?}");
         }
     }
 
