@@ -164,9 +164,23 @@ fn sound(name: &str, data: &[u8]) -> bool {
     Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect::<String>() == name
 }
 
+/// The engine takes a folder that cannot be listed for an empty one. Then nothing
+/// may be called missing: it may be a share that stumbled, or a right that is gone.
+pub(crate) fn readable(location: &str) -> Result<()> {
+    let Some(folder) = crate::engine::local_parent(location) else { return Ok(()) };
+    for part in ["keys", "index", "snapshots"] {
+        match std::fs::read_dir(folder.join(part)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound || !folder.join("config").is_file() => return Err(Error::Engine(format!("the folder {part} of the backup cannot be read: {e}"))),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The damaged ones, read from the backup itself. An error when it cannot be read at all.
 pub(crate) fn damaged(location: &str, options: &BTreeMap<String, String>) -> Result<Vec<(FileType, Id)>> {
     const AT_ONCE: usize = 8; // each is small, and on a share the waiting is what takes time
+    readable(location)?;
     let store = stored(location, options)?.repository();
     let mut bad = Vec::new();
     for kind in [FileType::Key, FileType::Index, FileType::Snapshot] {
@@ -188,7 +202,9 @@ pub(crate) fn damaged(location: &str, options: &BTreeMap<String, String>) -> Res
         if crate::control::stopping() {
             return Err(Error::Stopped);
         }
-        let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+        // Once more, one by one: a weak server refuses some of several at a time.
+        let mut found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+        found.retain(|id| !store.read_full(kind, id).is_ok_and(|data| sound(&id.to_hex(), &data)));
         if !found.is_empty() {
             // If nothing else can be read either, the drive has gone and says nothing about its files.
             store.read_full(FileType::Config, &Id::default()).map_err(engine_err)?;
@@ -197,6 +213,8 @@ pub(crate) fn damaged(location: &str, options: &BTreeMap<String, String>) -> Res
             bad.extend(found.into_iter().filter(|id| still.contains(id)).map(|id| (kind, id)));
         }
         if kind == FileType::Key && all.is_empty() {
+            readable(location)?;
+            store.read_full(FileType::Config, &Id::default()).map_err(engine_err)?;
             return Err(Error::Invalid(NO_KEY.into()));
         }
     }
@@ -252,13 +270,30 @@ pub(crate) fn clean_copies(config_dir: &Path) -> bool {
     any
 }
 
+/// What stood in when somebody last looked into a damaged backup: made anew for
+/// every folder that is opened, it would take minutes each time. Only for looking.
+/// A backup must not count on pieces that may have been cleared out since.
+struct Made {
+    location: String,
+    bad: Vec<(FileType, Id)>,
+    at: std::time::Instant,
+    patch: Arc<Patch>,
+    words: String,
+}
+
+static MADE: Mutex<Option<Made>> = Mutex::new(None);
+const GOOD_FOR: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 /// What can stand in for the damage that made `why`. `None` when there is none to be found.
-fn stand_in(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, why: &Error, sink: &Arc<dyn EventSink>) -> Result<Option<(Arc<Patch>, String)>> {
+fn stand_in(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, why: &Error, looking: bool, sink: &Arc<dyn EventSink>) -> Result<Option<(Arc<Patch>, String)>> {
     let bad: Vec<_> = damaged(location, options)?.into_iter().filter(|(kind, _)| *kind != FileType::Key).collect();
     // A piece that is on no list, though it may be there: a list is missing.
     let list_missing = bad.is_empty() && why.to_string().contains("not found in index");
     if bad.is_empty() && !list_missing {
         return Ok(None);
+    }
+    if let Some(made) = MADE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|m| looking && m.location == location && m.bad == bad && m.at.elapsed() < GOOD_FOR) {
+        return Ok(Some((made.patch.clone(), made.words.clone())));
     }
     let patch = Arc::new(Patch::default());
     let (mut lists_gone, mut points_gone) = (list_missing, 0);
@@ -281,6 +316,9 @@ fn stand_in(config_dir: &Path, location: &str, options: &BTreeMap<String, String
     let words = if list_missing { "a list of the stored pieces is missing where the backup is kept".into() } else { in_words(&bad).join("; ") };
     let lost = if points_gone > 0 { format!(". {points_gone} points in time cannot be read any more") } else { String::new() };
     sink.emit(Event::Warning { message: format!("a part of the backup is damaged where it is kept. What can still be read is shown{lost}. Verify says more") });
+    if looking {
+        *MADE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Made { location: location.into(), bad, at: std::time::Instant::now(), patch: patch.clone(), words: words.clone() });
+    }
     Ok(Some((patch, words)))
 }
 
@@ -299,6 +337,15 @@ fn tell(config_dir: &Path, location: &str, words: &str) {
 
 /// Do this, and when it fails for such damage, once more working around it.
 pub(crate) fn around_damage<T>(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>, work: impl Fn() -> Result<T>) -> Result<T> {
+    around(config_dir, location, options, password, false, sink, work)
+}
+
+/// The same for work that only looks into the backup.
+pub(crate) fn looking_around_damage<T>(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>, work: impl Fn() -> Result<T>) -> Result<T> {
+    around(config_dir, location, options, password, true, sink, work)
+}
+
+fn around<T>(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, looking: bool, sink: &Arc<dyn EventSink>, work: impl Fn() -> Result<T>) -> Result<T> {
     // Part of a piece of work that has something standing in already.
     if WITH.with(|w| w.borrow().is_some()) {
         return work();
@@ -313,7 +360,7 @@ pub(crate) fn around_damage<T>(config_dir: &Path, location: &str, options: &BTre
         }
     };
     let cleaned = clean_copies(config_dir);
-    match stand_in(config_dir, location, options, password, &why, sink) {
+    match stand_in(config_dir, location, options, password, &why, looking, sink) {
         Ok(Some((patch, words))) => {
             known().insert(location.to_string(), words.clone());
             tell(config_dir, location, &words);

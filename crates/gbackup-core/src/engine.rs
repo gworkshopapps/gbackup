@@ -90,6 +90,7 @@ pub(crate) fn engine_err(e: Box<RusticError>) -> Error {
     }
 }
 
+const NOT_READABLE: &str = "Failed to read";
 const CONFIG_GONE: &str = "the file \"config\" is missing";
 const AWAY: &str = "the backup's drive or network folder is not connected, or another drive is in its place";
 
@@ -182,12 +183,12 @@ fn open(
 
 /// Open a backup and read its lists, to take files out of it.
 fn open_indexed(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>) -> Result<Repository<rustic_core::IndexedFullStatus>> {
-    crate::mend::around_damage(config_dir, location, options, password, sink, || open(config_dir, location, options, password, sink)?.to_indexed().map_err(engine_err))
+    crate::mend::looking_around_damage(config_dir, location, options, password, sink, || open(config_dir, location, options, password, sink)?.to_indexed().map_err(engine_err))
 }
 
 /// Every point in time kept there, whoever made it.
 fn all_points(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>) -> Result<Vec<SnapshotFile>> {
-    crate::mend::around_damage(config_dir, location, options, password, sink, || open(config_dir, location, options, password, sink)?.get_all_snapshots().map_err(engine_err))
+    crate::mend::looking_around_damage(config_dir, location, options, password, sink, || open(config_dir, location, options, password, sink)?.get_all_snapshots().map_err(engine_err))
 }
 
 fn exists(config_dir: &Path, location: &str, options: &BTreeMap<String, String>) -> Result<bool> {
@@ -1722,7 +1723,7 @@ fn restore_inner(
         attempt += 1;
         let place = location(plan, &road)?;
         let from = || restore_from(config.dir(), &place, &plan.destination_options, &password, snapshot, &tag, target, &sink);
-        match crate::mend::around_damage(config.dir(), &place, &plan.destination_options, &password, &sink, from) {
+        match crate::mend::looking_around_damage(config.dir(), &place, &plan.destination_options, &password, &sink, from) {
             // The backup's drive or the connection went away half-way. Files that
             // were being written look whole and are not, so the restore waits
             // for the destination and carries on: what is there is read, not trusted.
@@ -1875,7 +1876,7 @@ fn check_one(
             return Ok((errors, Vec::new()));
         }
         // The one file without a checksum of its own: it says who may open the backup, and is not to be opened itself.
-        Err(e) if e.to_string().contains(CANNOT_DECRYPT) => return Ok((vec![format!("the backup cannot be opened as it is stored: {e}")], Vec::new())),
+        Err(e) if [CANNOT_DECRYPT, "too short"].iter().any(|k| e.to_string().contains(k)) => return Ok((vec![format!("the backup cannot be opened as it is stored: {e}")], Vec::new())),
         done => done?,
     };
     let mut warnings = Vec::new();
@@ -2002,6 +2003,7 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
         let there = snapshots_in(config.dir(), plan, &location(plan, &road)?, &plan.destination_options, &password, &sink)?;
         // (A backup that ended just now has a newer one on record.)
         if !there.iter().any(|s| s.id.to_string() == newest) && last().as_ref() == Some(&newest) {
+            crate::mend::readable(&location(plan, &road)?)?;
             destination_problems.push("the last backup that was called finished is not there".into());
         }
     }
@@ -2310,6 +2312,11 @@ fn tree_path(stored: &str) -> String {
 /// List one folder inside a point in time. `path` of None starts at the top
 /// folder of the backup.
 pub fn browse(config: &Config, plan: &Plan, snapshot: &str, path: Option<&str>, sink: Arc<dyn EventSink>) -> Result<Listing> {
+    let password = secrets::get_password(&plan.name)?;
+    crate::mend::looking_around_damage(config.dir(), &plan.destination, &plan.destination_options, &password, &sink, || browse_plain(config, plan, snapshot, path, sink.clone()))
+}
+
+fn browse_plain(config: &Config, plan: &Plan, snapshot: &str, path: Option<&str>, sink: Arc<dyn EventSink>) -> Result<Listing> {
     let (repo, snap) = open_for_reading(config, plan, snapshot, &sink)?;
     let root = snapshot_root(&snap);
     let path = path.filter(|p| !p.is_empty()).map(str::to_string).unwrap_or_else(|| root.clone());
@@ -2337,6 +2344,11 @@ pub fn browse(config: &Config, plan: &Plan, snapshot: &str, path: Option<&str>, 
 /// Find files and folders whose name contains `text` (ignoring case) inside a
 /// point in time. Stops after `limit` matches.
 pub fn find(config: &Config, plan: &Plan, snapshot: &str, text: &str, limit: usize, sink: Arc<dyn EventSink>) -> Result<Vec<Entry>> {
+    let password = secrets::get_password(&plan.name)?;
+    crate::mend::looking_around_damage(config.dir(), &plan.destination, &plan.destination_options, &password, &sink, || find_plain(config, plan, snapshot, text, limit, sink.clone()))
+}
+
+fn find_plain(config: &Config, plan: &Plan, snapshot: &str, text: &str, limit: usize, sink: Arc<dyn EventSink>) -> Result<Vec<Entry>> {
     let needle = text.to_lowercase();
     if needle.is_empty() {
         return Ok(Vec::new());
@@ -2376,6 +2388,11 @@ pub struct FileVersion {
 /// first. Consecutive backups where the file did not change are folded into one.
 pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
     let password = secrets::get_password(&plan.name)?;
+    crate::mend::looking_around_damage(config.dir(), &plan.destination, &plan.destination_options, &password, &sink, || file_versions_plain(config, plan, path, sink.clone()))
+}
+
+fn file_versions_plain(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn EventSink>) -> Result<Vec<FileVersion>> {
+    let password = secrets::get_password(&plan.name)?;
     let tag = plan_tag(plan.tag_name());
     let (mut location, mut options, local) = reading_place(plan)?;
     // The fast-restore copy may have been switched on later, or be behind:
@@ -2396,7 +2413,12 @@ pub fn file_versions(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn Eve
     snaps.sort_by_key(|s| s.time.timestamp());
     let mut versions: Vec<(FileVersion, Vec<String>)> = Vec::new();
     for snap in &snaps {
-        let Ok(node) = repo.node_from_snapshot_and_path(snap, path) else { continue };
+        let node = match repo.node_from_snapshot_and_path(snap, path).map_err(engine_err) {
+            Ok(node) => node,
+            // Not in this point: no version from then. But what cannot be read is not passed over.
+            Err(e) if ["not found in index", "cryptographic", "aead::Error", NOT_READABLE].iter().any(|k| e.to_string().contains(k)) => return Err(e),
+            Err(_) => continue,
+        };
         if node.is_dir() {
             continue;
         }
@@ -2494,25 +2516,28 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
 
             sink.emit(Event::Info { message: "Reading the backup".into() });
             let tag = plan_tag(plan.tag_name());
-            let snaps = all_points(config.dir(), &location, &options, &password, &sink)?;
-            let source = open_indexed(config.dir(), &location, &options, &password, &sink)?;
-            let snaps: Vec<SnapshotFile> = snaps.into_iter().filter(|s| s.tags.contains(&tag)).collect();
-            if snaps.is_empty() {
-                return Err(Error::Invalid("this backup has no points in time yet; run a backup first".into()));
-            }
-            let target = open(config.dir(), &copy_location, &BTreeMap::new(), &password, &sink)?.to_indexed_ids().map_err(engine_err)?;
-            let wanted: Vec<SnapshotFile> = target
-                .relevant_copy_snapshots(|s| s.tags.contains(&tag), &snaps)
-                .map_err(engine_err)?
-                .into_iter()
-                .filter(|c| c.relevant)
-                .map(|c| c.sn)
-                .collect();
-            if !wanted.is_empty() {
-                sink.emit(Event::Info { message: "Copying the backup to the recovery drive".into() });
-                source.copy(&target, wanted.iter()).map_err(engine_err)?;
-            }
-            drop(target);
+            let copied = || {
+                let snaps = all_points(config.dir(), &location, &options, &password, &sink)?;
+                let source = open_indexed(config.dir(), &location, &options, &password, &sink)?;
+                let snaps: Vec<SnapshotFile> = snaps.into_iter().filter(|s| s.tags.contains(&tag)).collect();
+                if snaps.is_empty() {
+                    return Err(Error::Invalid("this backup has no points in time yet; run a backup first".into()));
+                }
+                let target = open(config.dir(), &copy_location, &BTreeMap::new(), &password, &sink)?.to_indexed_ids().map_err(engine_err)?;
+                let wanted: Vec<SnapshotFile> = target
+                    .relevant_copy_snapshots(|s| s.tags.contains(&tag), &snaps)
+                    .map_err(engine_err)?
+                    .into_iter()
+                    .filter(|c| c.relevant)
+                    .map(|c| c.sn)
+                    .collect();
+                if !wanted.is_empty() {
+                    sink.emit(Event::Info { message: "Copying the backup to the recovery drive".into() });
+                    source.copy(&target, wanted.iter()).map_err(engine_err)?;
+                }
+                Ok((snaps, wanted.len()))
+            };
+            let (snaps, added) = crate::mend::around_damage(config.dir(), &location, &options, &password, &sink, copied)?;
 
             sink.emit(Event::Info { message: "Adding GBackup and the instructions".into() });
             let app_included = include_app(&folder);
@@ -2526,7 +2551,7 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
             std::fs::write(folder.join(RECOVERY_DETAILS), serde_json::to_vec_pretty(&details).unwrap_or_default())?;
             std::fs::write(folder.join("START HERE.html"), recovery_instructions(plan, snaps.len(), app_included))?;
 
-            Ok(RecoveryDriveReport { points_in_time: snaps.len(), points_added: wanted.len(), bytes: space::dir_size(&copy), app_included, folder })
+            Ok(RecoveryDriveReport { points_in_time: snaps.len(), points_added: added, bytes: space::dir_size(&copy), app_included, folder })
         },
     )
 }
