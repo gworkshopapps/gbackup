@@ -457,6 +457,7 @@ impl Config {
         };
         config.dir = dir.to_path_buf();
         config.read = (config.settings.clone(), config.plans.clone());
+        config.plans.iter().for_each(|p| crate::logfile::hide(&p.destination));
         Ok(config)
     }
 
@@ -531,6 +532,7 @@ impl Config {
     }
 
     pub fn add_plan(&mut self, plan: Plan) -> Result<()> {
+        crate::logfile::hide(&plan.destination);
         validate_name(&plan.name)?;
         self.name_is_free(&plan.name, None)?;
         if plan.sources.is_empty() {

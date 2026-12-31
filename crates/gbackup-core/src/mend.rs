@@ -6,15 +6,19 @@
 //! computer cannot open the backup. So a check reads them where the backup is.
 //! Each is named by its own checksum, which tells whether it is sound.
 //!
-//! One damaged file must not close all the rest. For reading, it is worked
-//! around in memory: a sound copy on this computer stands in for it, or else a
-//! list is made anew from the pieces, and of the points in time only that one
-//! is missing. Nothing of this is written to the backup, which may be the only
-//! one there is: it also works on a drive that is full or can only be read.
+//! One damaged file must not close all the rest. It is worked around in memory:
+//! a sound copy on this computer stands in for it, or else a list is made anew
+//! from the pieces, and of the points in time only that one is missing. Nothing
+//! of this is written to the backup, which may be the only one there is: it
+//! also works on a drive that is full or can only be read.
+//!
+//! What stands in belongs to the one piece of work that needs it and to its
+//! thread. Shared, a backup made meanwhile would be written into it and be lost.
 
-use std::collections::BTreeMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use bytes::Bytes;
@@ -33,10 +37,6 @@ struct Patch {
     instead: Mutex<Instead>,
     /// While lists are made anew, they come here and not to the backup.
     catching: AtomicBool,
-    /// The backup's `config`, never the same twice: another drive may turn up in the same place.
-    of: Bytes,
-    /// What is damaged, for the person.
-    words: String,
 }
 
 impl Patch {
@@ -45,54 +45,83 @@ impl Patch {
     }
 }
 
-/// The backups that are read with something standing in, for as long as this program runs.
-static PATCHES: Mutex<BTreeMap<String, Arc<Patch>>> = Mutex::new(BTreeMap::new());
-
-fn patches() -> MutexGuard<'static, BTreeMap<String, Arc<Patch>>> {
-    PATCHES.lock().unwrap_or_else(|e| e.into_inner())
+thread_local! {
+    /// The backup this thread works on with something standing in, and what does.
+    static WITH: RefCell<Option<(String, Arc<Patch>)>> = const { RefCell::new(None) };
 }
 
-/// What is damaged of this backup and worked around, if anything. Nothing may be cleared out by such lists.
-pub(crate) fn worked_around(location: &str) -> Option<String> {
-    patches().get(location).map(|patch| patch.words.clone())
-}
+/// Until it is dropped, this thread opens the backup with `patch`.
+struct With;
 
-/// The backup at `location`, with what stands in for its damaged files.
-pub(crate) fn seen_through(location: &str, inner: Arc<dyn WriteBackend>) -> Arc<dyn WriteBackend> {
-    let patch = patches().get(location).cloned();
-    match patch {
-        Some(patch) if inner.read_full(FileType::Config, &Id::default()).is_ok_and(|now| now != patch.of) => {
-            patches().remove(location);
-            inner
-        }
-        Some(patch) => Arc::new(Patched { inner, patch }),
-        None => inner,
+impl With {
+    fn new(location: &str, patch: &Arc<Patch>) -> With {
+        WITH.with(|w| *w.borrow_mut() = Some((location.to_string(), patch.clone())));
+        With
     }
 }
 
-#[derive(Debug)]
-struct Patched {
-    inner: Arc<dyn WriteBackend>,
-    patch: Arc<Patch>,
+impl Drop for With {
+    fn drop(&mut self) {
+        WITH.with(|w| *w.borrow_mut() = None);
+    }
 }
 
-impl ReadBackend for Patched {
+/// Damage that was worked around, by where the backup is kept.
+static KNOWN: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
+
+fn known() -> MutexGuard<'static, BTreeMap<String, String>> {
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What is damaged of this backup and had to be worked around when it was last
+/// opened, if anything. By such lists nothing may be thrown away.
+pub(crate) fn worked_around(location: &str) -> Option<String> {
+    known().get(location).cloned()
+}
+
+/// The backup at `location` as this thread is to see it.
+pub(crate) fn seen_through(config_dir: &Path, location: &str, inner: Arc<dyn WriteBackend>) -> Arc<dyn WriteBackend> {
+    let patch = WITH.with(|w| w.borrow().as_ref().filter(|(at, _)| at == location).map(|(_, patch)| patch.clone()));
+    Arc::new(Seen { inner, patch, config_dir: config_dir.to_path_buf() })
+}
+
+#[derive(Debug)]
+struct Seen {
+    inner: Arc<dyn WriteBackend>,
+    patch: Option<Arc<Patch>>,
+    config_dir: PathBuf,
+}
+
+impl Seen {
+    fn instead_of(&self, tpe: FileType, id: &Id) -> Option<Bytes> {
+        self.patch.as_ref()?.instead().get(&(tpe.dirname(), *id)).cloned().flatten()
+    }
+    fn catching(&self) -> Option<&Arc<Patch>> {
+        self.patch.as_ref().filter(|patch| patch.catching.load(Ordering::SeqCst))
+    }
+}
+
+impl ReadBackend for Seen {
     fn location(&self) -> String {
         self.inner.location()
     }
     fn list_with_size(&self, tpe: FileType) -> RusticResult<Vec<(Id, u32)>> {
         let mut list = self.inner.list_with_size(tpe)?;
-        let instead = self.patch.instead();
+        if matches!(tpe, FileType::Index | FileType::Snapshot) {
+            keep_copies(&self.config_dir, tpe, &list);
+        }
+        let Some(patch) = &self.patch else { return Ok(list) };
+        let instead = patch.instead();
         list.retain(|(id, _)| !instead.contains_key(&(tpe.dirname(), *id)));
         list.extend(instead.iter().filter(|((kind, _), _)| *kind == tpe.dirname()).filter_map(|((_, id), data)| Some((*id, data.as_ref()?.len() as u32))));
         Ok(list)
     }
     fn read_full(&self, tpe: FileType, id: &Id) -> RusticResult<Bytes> {
-        let instead = self.patch.instead().get(&(tpe.dirname(), *id)).cloned().flatten();
+        let instead = self.instead_of(tpe, id);
         instead.map_or_else(|| self.inner.read_full(tpe, id), Ok)
     }
     fn read_partial(&self, tpe: FileType, id: &Id, cacheable: bool, offset: u32, length: u32) -> RusticResult<Bytes> {
-        let instead = self.patch.instead().get(&(tpe.dirname(), *id)).cloned().flatten();
+        let instead = self.instead_of(tpe, id);
         let (from, to) = (offset as usize, offset as usize + length as usize);
         match instead {
             Some(data) if to <= data.len() => Ok(data.slice(from..to)),
@@ -110,21 +139,21 @@ impl ReadBackend for Patched {
     }
 }
 
-impl WriteBackend for Patched {
+impl WriteBackend for Seen {
     fn create(&self) -> RusticResult<()> {
         self.inner.create()
     }
     fn write_bytes(&self, tpe: FileType, id: &Id, cacheable: bool, content: BytesList) -> RusticResult<()> {
-        if self.patch.catching.load(Ordering::SeqCst) {
+        if let Some(patch) = self.catching() {
             let whole: Vec<u8> = content.into_vec().iter().flat_map(|part| part.iter().copied()).collect();
-            self.patch.instead().insert((tpe.dirname(), *id), Some(whole.into()));
+            patch.instead().insert((tpe.dirname(), *id), Some(whole.into()));
             return Ok(());
         }
         self.inner.write_bytes(tpe, id, cacheable, content)
     }
     fn remove(&self, tpe: FileType, id: &Id, cacheable: bool) -> RusticResult<()> {
-        if self.patch.catching.load(Ordering::SeqCst) {
-            self.patch.instead().insert((tpe.dirname(), *id), None);
+        if let Some(patch) = self.catching() {
+            patch.instead().insert((tpe.dirname(), *id), None);
             return Ok(());
         }
         self.inner.remove(tpe, id, cacheable)
@@ -137,24 +166,44 @@ fn sound(name: &str, data: &[u8]) -> bool {
 
 /// The damaged ones, read from the backup itself. An error when it cannot be read at all.
 pub(crate) fn damaged(location: &str, options: &BTreeMap<String, String>) -> Result<Vec<(FileType, Id)>> {
+    const AT_ONCE: usize = 8; // each is small, and on a share the waiting is what takes time
     let store = stored(location, options)?.repository();
     let mut bad = Vec::new();
     for kind in [FileType::Key, FileType::Index, FileType::Snapshot] {
-        for id in store.list(kind).map_err(engine_err)? {
-            if crate::control::stopping() {
-                return Err(Error::Stopped);
+        let all = store.list(kind).map_err(engine_err)?;
+        let (next, found) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+        std::thread::scope(|threads| {
+            for _ in 0..AT_ONCE.min(all.len()) {
+                threads.spawn(|| {
+                    while let Some(id) = all.get(next.fetch_add(1, Ordering::SeqCst)).filter(|_| !crate::control::stopping()) {
+                        let good = || store.read_full(kind, id).is_ok_and(|data| sound(&id.to_hex(), &data));
+                        // Twice, for a line that dropped a byte.
+                        if !good() && !good() {
+                            found.lock().unwrap_or_else(|e| e.into_inner()).push(*id);
+                        }
+                    }
+                });
             }
-            let good = || store.read_full(kind, &id).is_ok_and(|data| sound(&id.to_hex(), &data));
-            // Twice, for a line that dropped a byte. And if nothing else can be read
-            // either, the drive has gone and says nothing about its files.
-            if !good() && !good() {
-                store.read_full(FileType::Config, &Id::default()).map_err(engine_err)?;
-                bad.push((kind, id));
-            }
+        });
+        if crate::control::stopping() {
+            return Err(Error::Stopped);
+        }
+        let found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+        if !found.is_empty() {
+            // If nothing else can be read either, the drive has gone and says nothing about its files.
+            store.read_full(FileType::Config, &Id::default()).map_err(engine_err)?;
+            // And what is not there any more was cleared out meanwhile.
+            let still: BTreeSet<Id> = store.list(kind).map_err(engine_err)?.into_iter().collect();
+            bad.extend(found.into_iter().filter(|id| still.contains(id)).map(|id| (kind, id)));
+        }
+        if kind == FileType::Key && all.is_empty() {
+            return Err(Error::Invalid(NO_KEY.into()));
         }
     }
     Ok(bad)
 }
+
+pub(crate) const NO_KEY: &str = "the key of the backup is missing where it is kept, and without it nothing can be opened";
 
 /// How a check says it.
 pub(crate) fn in_words(bad: &[(FileType, Id)]) -> Vec<String> {
@@ -164,6 +213,25 @@ pub(crate) fn in_words(bad: &[(FileType, Id)]) -> Vec<String> {
         _ => "a list of the stored pieces",
     };
     bad.iter().map(|(kind, id)| format!("{} is damaged where the backup is kept ({}/{id})", what(*kind), kind.dirname())).collect()
+}
+
+/// Where a sound copy is put when the engine is about to drop it.
+const KEPT: &str = "kept";
+
+/// The engine drops its copy of a file whose size has changed: the very copy
+/// that could stand in for one cut short. It is set aside before.
+fn keep_copies(config_dir: &Path, kind: FileType, list: &[(Id, u32)]) {
+    let cache = config_dir.join("cache");
+    let of: Vec<PathBuf> = std::fs::read_dir(&cache).into_iter().flatten().flatten().map(|e| e.path().join(kind.dirname())).filter(|p| p.is_dir()).collect();
+    for (id, size) in list {
+        let name = id.to_hex().to_string();
+        for copy in of.iter().map(|dir| dir.join(&name[..2]).join(&name)) {
+            let other = copy.metadata().is_ok_and(|m| m.len() != u64::from(*size));
+            if other && std::fs::read(&copy).is_ok_and(|data| sound(&name, &data)) {
+                let _ = std::fs::create_dir_all(cache.join(KEPT)).and_then(|()| std::fs::copy(&copy, cache.join(KEPT).join(&name)));
+            }
+        }
+    }
 }
 
 /// The engine's copies on this computer, by their names.
@@ -184,19 +252,16 @@ pub(crate) fn clean_copies(config_dir: &Path) -> bool {
     any
 }
 
-/// Work around what is damaged. True when something was, so that what failed is worth another try.
-fn work_around(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>) -> Result<bool> {
-    let cleaned = clean_copies(config_dir);
-    if worked_around(location).is_some() {
-        return Ok(cleaned);
-    }
+/// What can stand in for the damage that made `why`. `None` when there is none to be found.
+fn stand_in(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, why: &Error, sink: &Arc<dyn EventSink>) -> Result<Option<(Arc<Patch>, String)>> {
     let bad: Vec<_> = damaged(location, options)?.into_iter().filter(|(kind, _)| *kind != FileType::Key).collect();
-    if bad.is_empty() {
-        return Ok(cleaned);
+    // A piece that is on no list, though it may be there: a list is missing.
+    let list_missing = bad.is_empty() && why.to_string().contains("not found in index");
+    if bad.is_empty() && !list_missing {
+        return Ok(None);
     }
-    let of = stored(location, options)?.repository().read_full(FileType::Config, &Id::default()).map_err(engine_err)?;
-    let patch = Arc::new(Patch { of, words: in_words(&bad).join("; "), ..Default::default() });
-    let (mut lists_gone, mut points_gone) = (false, 0);
+    let patch = Arc::new(Patch::default());
+    let (mut lists_gone, mut points_gone) = (list_missing, 0);
     for (kind, id) in &bad {
         let name = id.to_hex().to_string();
         let copy = copies(config_dir).filter(|(n, _)| *n == name).find_map(|(_, p)| std::fs::read(p).ok().filter(|data| sound(&name, data)));
@@ -205,34 +270,61 @@ fn work_around(config_dir: &Path, location: &str, options: &BTreeMap<String, Str
         points_gone += usize::from(copy.is_none() && *kind == FileType::Snapshot);
         patch.instead().insert((kind.dirname(), *id), copy.map(Bytes::from));
     }
-    patches().insert(location.to_string(), patch.clone());
     if lists_gone {
-        patch.catching.store(true, Ordering::SeqCst);
         sink.emit(Event::Info { message: "A list of the stored pieces is damaged. Looking at the pieces themselves".into() });
+        let _with = With::new(location, &patch);
+        patch.catching.store(true, Ordering::SeqCst);
         let made = recover_interrupted(config_dir, location, options, password, &(Arc::new(crate::progress::NullSink) as Arc<dyn EventSink>));
         patch.catching.store(false, Ordering::SeqCst);
-        if let Err(e) = made {
-            patches().remove(location);
-            return Err(e);
-        }
+        made?;
     }
+    let words = if list_missing { "a list of the stored pieces is missing where the backup is kept".into() } else { in_words(&bad).join("; ") };
     let lost = if points_gone > 0 { format!(". {points_gone} points in time cannot be read any more") } else { String::new() };
     sink.emit(Event::Warning { message: format!("a part of the backup is damaged where it is kept. What can still be read is shown{lost}. Verify says more") });
-    Ok(true)
+    Ok(Some((patch, words)))
+}
+
+/// The page of a backup kept at `location` turns red, and stays so until Verify has passed.
+fn tell(config_dir: &Path, location: &str, words: &str) {
+    let Ok(config) = crate::config::Config::load_from(config_dir) else { return };
+    let here = |p: &crate::config::Plan| p.destination == location || p.fast_restore.as_ref().is_some_and(|f| f.to_str() == Some(location));
+    for plan in config.plans.iter().filter(|p| here(p)) {
+        let mut state = config.state(&plan.name);
+        if state.check_problem.is_none() {
+            crate::engine::damage_found(&mut state, words.into());
+            let _ = config.save_state(&plan.name, &state);
+        }
+    }
 }
 
 /// Do this, and when it fails for such damage, once more working around it.
 pub(crate) fn around_damage<T>(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, sink: &Arc<dyn EventSink>, work: impl Fn() -> Result<T>) -> Result<T> {
-    let e = match work() {
+    // Part of a piece of work that has something standing in already.
+    if WITH.with(|w| w.borrow().is_some()) {
+        return work();
+    }
+    let why = match work() {
         Err(e) if may_help(&e) && !crate::control::stopping() => e,
-        done => return done,
+        done => {
+            if done.is_ok() {
+                known().remove(location);
+            }
+            return done;
+        }
     };
-    match work_around(config_dir, location, options, password, sink) {
-        Ok(true) => work(),
-        Ok(false) => Err(e),
-        Err(why) => {
-            crate::logfile::write(&format!("what is damaged could not be worked around: {why}"));
-            Err(e)
+    let cleaned = clean_copies(config_dir);
+    match stand_in(config_dir, location, options, password, &why, sink) {
+        Ok(Some((patch, words))) => {
+            known().insert(location.to_string(), words.clone());
+            tell(config_dir, location, &words);
+            let _with = With::new(location, &patch);
+            work()
+        }
+        Ok(None) if cleaned => work(),
+        Ok(None) => Err(why),
+        Err(e) => {
+            crate::logfile::write(&format!("what is damaged could not be worked around: {e}"));
+            Err(why)
         }
     }
 }

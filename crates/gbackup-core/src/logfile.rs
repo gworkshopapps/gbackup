@@ -49,14 +49,33 @@ pub fn write(line: &str) {
     }
 }
 
+/// Addresses with a sign-in in them, as they are in the settings, and how they are shown.
+static KNOWN: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+/// Remember a backup's address. With a space in the password nobody could tell in a line where it ends.
+pub(crate) fn hide(address: &str) {
+    let Some((start, sign)) = address.find("://").map(|at| at + 3).zip(address.rfind('@')).filter(|(start, sign)| start < sign) else { return };
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if !known.iter().any(|(a, _)| a == address) {
+        // The engine names it without what comes before the web address itself.
+        let hidden = format!("{}…{}", &address[..start], &address[sign..]);
+        let web = address[..start - 3].rfind(':').map_or(0, |at| at + 1);
+        known.push((address.to_string(), hidden.clone()));
+        known.push((address[web..].to_string(), hidden[web..].to_string()));
+    }
+}
+
 /// A line with any `user:password@` taken out of web addresses in it
 /// (`rest:https://sam:secret@host/` becomes `rest:https://…@host/`), so sign-in
 /// details for a storage service never reach the log. A password may hold
 /// quotation marks, and by mistake a slash: then rather a part of the address
 /// is hidden too.
 pub fn without_sign_in(line: &str) -> String {
+    let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let line = &known.iter().fold(line.to_string(), |line, (address, hidden)| line.replace(address, hidden));
+    drop(known);
     let mut out = String::with_capacity(line.len());
-    let mut rest = line;
+    let mut rest = line.as_str();
     while let Some(at) = rest.find("://") {
         let (before, after) = rest.split_at(at + 3);
         out.push_str(before);
@@ -171,6 +190,10 @@ mod tests {
                 let line = super::without_sign_in(&line.replace("PW", password));
                 assert!(!line.to_lowercase().contains("secret") && line.contains("…@"), "{line}");
             }
+        }
+        super::hide("rest:http://sam:my long SECRET@host/r");
+        for line in ["to rest:http://sam:my long SECRET@host/r started", "url `http://sam:my long SECRET@host/r/keys`"] {
+            assert!(!super::without_sign_in(line).contains("SECRET"), "{line}");
         }
         for plain in ["see \"https://host/a@b\" now", "rest:http://host:8000/far", "smb://sam@nas/x is mail@x"] {
             assert_eq!(super::without_sign_in(plain), plain.replace("smb://sam@", "smb://…@"));

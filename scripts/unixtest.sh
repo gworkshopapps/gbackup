@@ -374,6 +374,17 @@ rm -r $GBACKUP_HOME/cache; X9=$(ls -tr $MD/r/snapshots/* | head -1); head -c 100
 check 'the same with files cut short, and without copies here' '$G -q restore md --to $MD/o4 >/dev/null 2>&1 && diff -r $MD/s $MD/o4 >/dev/null && [ "$($G -q --json snapshots md 2>/dev/null | j "len(d[\"snapshots\"])")" -ge 1 ] && from_new && [ "$(sums)" = "$B9" ]'
 $G -q backup md >/dev/null; check 'the next backup goes on, throws nothing out, and the page stays red' '[ $? = 0 ] && [ "$(health md)" = damaged ] && from_new'
 printf x >> "$(ls $MD/r/keys/* | head -1)"; check 'a damaged key is found' '! $G -q check md >/dev/null 2>&1'
+# The same, one thing at a time, each from a sound backup of three days.
+MR=$R9/mr; mkdir -p $MR/s; $G -q plan add mr -s $MR/s --to $MR/r >/dev/null; for i in 1 2 3; do echo "day $i" > $MR/s/report; head -c 40000 /dev/urandom > $MR/s/f$i; $G -q backup mr >/dev/null; done; cp -Rp $MR/r $MR/r0; cp $GBACKUP_HOME/state/mr.json $MR/state
+again() { chmod -R u+w $MR/r; rm -rf $MR/r $MR/o; cp -Rp $MR/r0 $MR/r; cp $MR/state $GBACKUP_HOME/state/mr.json; }; cutoff() { chmod u+w $1; head -c 90 $1 > $T/x9; cat $T/x9 > $1; }
+again; cutoff $(ls -tr $MR/r/snapshots/* | tail -1); $G -q restore mr --to $MR/o > $T/mr.out 2>&1; check 'a damaged newest point is read from the copy here, and the page is red' '[ "$(cat $MR/o/report)" = "day 3" ] && [ "$(health mr)" = damaged ]'
+again; rm -r $GBACKUP_HOME/cache; cutoff $(ls -tr $MR/r/snapshots/* | tail -1); $G -q restore mr --to $MR/o > $T/mr.out 2>&1; check 'without a copy the older one is given, and it is said' '[ "$(cat $MR/o/report)" = "day 2" ] && grep -q "cannot be read any more" $T/mr.out && [ "$(health mr)" = damaged ]'
+again; rm -rf $GBACKUP_HOME/cache; cutoff $(ls -tr $MR/r/snapshots/* | head -1); P9=$(find $MR/r/data -type f -size +20k | head -1); spoil $P9; $G -q check mr --full > $T/mr.out 2>&1; check 'a damaged piece is found beside a damaged point' 'grep -q "a point in time is damaged" $T/mr.out && grep -q "$(basename $P9 | cut -c1-8)" $T/mr.out'
+again; rm -rf $GBACKUP_HOME/cache; rm -f $(ls -tr $MR/r/index/* | tail -1); check 'a list that is missing does not close the backup' '$G -q restore mr --to $MR/o >/dev/null 2>&1 && diff -r $MR/s $MR/o >/dev/null'
+again; rm -f $MR/r/snapshots/*; $G -q check mr --full >/dev/null 2>&1; check 'points in time that are gone are found' '[ $? != 0 ] && [ "$(health mr)" = damaged ]'
+again; spoil $MR/r/config; $G -q check mr --full >/dev/null 2>&1; check 'a damaged config file too' '[ $? != 0 ] && [ "$(health mr)" = damaged ]'
+again; rm -f $MR/r/keys/*; $G -q check mr --full > $T/mr.out 2>&1; check 'and a missing key' '[ $? != 0 ] && [ "$(health mr)" = damaged ] && grep -q "key of the backup is missing" $T/mr.out'
+again; $G -q check mr --full >/dev/null; check 'put right, Verify is content again' '[ $? = 0 ] && [ "$(health mr)" = protected ]'
 SP=$R9/sp; mkdir -p "$SP/s/Photos " $SP/s/Photos "$SP/s/Kept " $SP/s/Kept $SP/s/Applications/Utilities $SP/s/Novel.part $SP/s/Scans.tmp; echo x > $SP/s/junk.tmp; for f in Novel.part/ch1 Scans.tmp/a.jpg "Photos /junk" Photos/wedding.jpg Kept/letter Applications/Utilities/letter.docx; do echo x > "$SP/s/$f"; done
 $G -q plan add sp -s $SP/s --to "$SP/s/Kept " >/dev/null; $G -q plan filter sp --skip x-place-x >/dev/null
 python3 -c "

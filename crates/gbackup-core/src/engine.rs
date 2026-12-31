@@ -153,10 +153,12 @@ pub(crate) fn stored(
 }
 
 /// A backup as it is worked with: see [`crate::mend`].
-fn open_backends(location: &str, options: &BTreeMap<String, String>) -> Result<rustic_core::RepositoryBackends> {
+fn open_backends(config_dir: &Path, location: &str, options: &BTreeMap<String, String>) -> Result<rustic_core::RepositoryBackends> {
     let there = stored(location, options)?;
-    Ok(rustic_core::RepositoryBackends::new(crate::mend::seen_through(location, there.repository()), there.repo_hot()))
+    Ok(rustic_core::RepositoryBackends::new(crate::mend::seen_through(config_dir, location, there.repository()), there.repo_hot()))
 }
+
+const CANNOT_DECRYPT: &str = "aead::Error";
 
 fn repo_options(config_dir: &Path) -> RepositoryOptions {
     RepositoryOptions::default().cache_dir(config_dir.join("cache"))
@@ -169,7 +171,7 @@ fn open(
     password: &str,
     sink: &Arc<dyn EventSink>,
 ) -> Result<Repository<OpenStatus>> {
-    let backends = open_backends(location, options)?;
+    let backends = open_backends(config_dir, location, options)?;
     Repository::new_with_progress(&repo_options(config_dir), &backends, Bars(sink.clone()))
         .map_err(engine_err)?
         .open(&Credentials::Password(password.to_string()))
@@ -187,7 +189,7 @@ fn all_points(config_dir: &Path, location: &str, options: &BTreeMap<String, Stri
 }
 
 fn exists(config_dir: &Path, location: &str, options: &BTreeMap<String, String>) -> Result<bool> {
-    let backends = open_backends(location, options)?;
+    let backends = open_backends(config_dir, location, options)?;
     let repo = Repository::new(&repo_options(config_dir), &backends).map_err(engine_err)?;
     Ok(repo.config_id().map_err(engine_err)?.is_some())
 }
@@ -216,7 +218,7 @@ fn init_one(
         open(config_dir, location, options, password, &sink)?;
         return Ok(());
     }
-    let backends = open_backends(location, options)?;
+    let backends = open_backends(config_dir, location, options)?;
     Repository::new(&repo_options(config_dir), &backends)
         .map_err(engine_err)?
         .init(
@@ -796,7 +798,7 @@ pub fn plan_lock(config: &Config, plan: &str) -> Result<PlanLock> {
     }
 }
 
-fn damage_found(state: &mut crate::config::PlanState, words: String) {
+pub(crate) fn damage_found(state: &mut crate::config::PlanState, words: String) {
     if state.check_problem.is_none() {
         state.check_problem_unix = Some(now_unix());
     }
@@ -1124,13 +1126,6 @@ pub fn list_snapshots(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) ->
         (Err(_), Some(copy)) => snapshots_in(config.dir(), plan, &path_str(copy)?, &BTreeMap::new(), &password, &sink)?,
         (there, _) => there?,
     };
-    if let Some(words) = crate::mend::worked_around(&plan.destination) {
-        let mut state = config.state(&plan.name);
-        if state.check_problem.is_none() {
-            damage_found(&mut state, words);
-            config.save_state(&plan.name, &state)?;
-        }
-    }
     let local = fast_trees(config, plan, &password, &sink);
     Ok(snaps
         .iter()
@@ -1664,6 +1659,14 @@ pub fn restore(
     )
 }
 
+/// `latest` by its id: asked of the engine, it passes over a damaged one in silence.
+fn newest(config: &Config, plan: &Plan, snapshot: &str, sink: &Arc<dyn EventSink>) -> String {
+    let (id, sub) = snapshot.split_once(':').map_or((snapshot, None), |(id, sub)| (id, Some(sub)));
+    let (true, Ok(points)) = (id == "latest", list_snapshots(config, plan, sink.clone())) else { return snapshot.into() };
+    let Some(newest) = points.last() else { return snapshot.into() };
+    sub.map_or(newest.id.clone(), |sub| format!("{}:{sub}", newest.id))
+}
+
 fn restore_inner(
     config: &Config,
     plan: &Plan,
@@ -1672,6 +1675,7 @@ fn restore_inner(
     sink: Arc<dyn EventSink>,
 ) -> Result<RestoreReport> {
     let password = secrets::get_password(&plan.name)?;
+    let snapshot = &newest(config, plan, snapshot, &sink);
     let tag = plan_tag(plan.tag_name());
     let _awake = config.settings.keep_awake.then(crate::awake::hold);
     let fresh = !target.exists() || folder_is_empty(target);
@@ -1714,7 +1718,9 @@ fn restore_inner(
     let mut attempt = 0;
     let (id, files, dirs, bytes, renamed) = loop {
         attempt += 1;
-        match restore_from(config.dir(), &location(plan, &road)?, &plan.destination_options, &password, snapshot, &tag, target, &sink) {
+        let place = location(plan, &road)?;
+        let from = || restore_from(config.dir(), &place, &plan.destination_options, &password, snapshot, &tag, target, &sink);
+        match crate::mend::around_damage(config.dir(), &place, &plan.destination_options, &password, &sink, from) {
             // The backup's drive or the connection went away half-way. Files that
             // were being written look whole and are not, so the restore waits
             // for the destination and carries on: what is there is read, not trusted.
@@ -1846,14 +1852,24 @@ fn check_one(
         Reading::All => CheckOptions::default().read_data(true),
     };
     // Read where the backup is: the engine looks at its copies on this computer.
-    let bad = crate::mend::damaged(location, options)?;
+    let bad = match crate::mend::damaged(location, options) {
+        Err(Error::Invalid(why)) if why == crate::mend::NO_KEY => return Ok((vec![why], Vec::new())),
+        bad => bad?,
+    };
+    let mut errors = crate::mend::in_words(&bad);
     let look = || open(config_dir, location, options, password, sink)?.check(opts.clone()).map_err(engine_err);
-    let results = match look() {
-        Err(_) if !bad.is_empty() => return Ok((crate::mend::in_words(&bad), Vec::new())),
-        Err(e) if crate::mend::may_help(&e) && crate::mend::clean_copies(config_dir) => look()?,
+    // With one of them damaged, the rest is still looked at, as far as it can be.
+    let results = match crate::mend::around_damage(config_dir, location, options, password, sink, look) {
+        Err(Error::Stopped) => return Err(Error::Stopped),
+        Err(e) if !bad.is_empty() => {
+            errors.push(format!("the stored pieces themselves could not be checked: {e}"));
+            return Ok((errors, Vec::new()));
+        }
+        // The one file without a checksum of its own: it says who may open the backup, and is not to be opened itself.
+        Err(e) if e.to_string().contains(CANNOT_DECRYPT) => return Ok((vec![format!("the backup cannot be opened as it is stored: {e}")], Vec::new())),
         done => done?,
     };
-    let (mut errors, mut warnings) = (crate::mend::in_words(&bad), Vec::new());
+    let mut warnings = Vec::new();
     for (level, e) in &results.0 {
         if format!("{level:?}") == "Error" {
             errors.push(e.to_string());
@@ -1936,7 +1952,7 @@ pub fn read_again(plan: &Plan, problems: Vec<String>, sink: &Arc<dyn EventSink>)
     if !wait_for_destination(plan, sink) {
         return Err(stopped(gone()));
     }
-    let store = open_backends(&plan.destination, &plan.destination_options)?.repository();
+    let store = stored(&plan.destination, &plan.destination_options)?.repository();
     let stored = store.list(FileType::Pack).map_err(|_| gone())?;
     let mut seen = 0;
     for id in stored.iter().filter(|id| unread.iter().any(|short| id.to_hex().starts_with(short))) {
@@ -1970,7 +1986,16 @@ fn check_inner(config: &Config, plan: &Plan, read: Reading, sink: Arc<dyn EventS
         read,
         &sink,
     )?;
-    let destination_problems = read_again(plan, destination_problems, &sink)?;
+    let mut destination_problems = read_again(plan, destination_problems, &sink)?;
+    // What was called finished must be there.
+    let last = || config.state(&plan.name).last_snapshot;
+    if let Some(newest) = last().filter(|_| destination_problems.is_empty()) {
+        let there = snapshots_in(config.dir(), plan, &location(plan, &road)?, &plan.destination_options, &password, &sink)?;
+        // (A backup that ended just now has a newer one on record.)
+        if !there.iter().any(|s| s.id.to_string() == newest) && last().as_ref() == Some(&newest) {
+            destination_problems.push("the last backup that was called finished is not there".into());
+        }
+    }
     let fast_restore_problems = match plan.fast_restore.as_ref().filter(|p| p.exists()) {
         Some(local) => {
             let (errors, w) = check_one(
@@ -2230,6 +2255,7 @@ fn open_for_reading(
     sink: &Arc<dyn EventSink>,
 ) -> Result<(Repository<rustic_core::IndexedFullStatus>, SnapshotFile)> {
     let password = secrets::get_password(&plan.name)?;
+    let snapshot = &newest(config, plan, snapshot, sink);
     let tag = plan_tag(plan.tag_name());
     let (snap_id, _) = snapshot.split_once(':').unwrap_or((snapshot, ""));
     let (location, options, local) = reading_place(plan)?;
