@@ -573,7 +573,9 @@ fn keys_never_answer_a_question_that_destroys() {
         }
         std::thread::sleep(Duration::from_millis(50));
         p.window.run_steps(3);
-        assert!(!p.window.state().busy(), "{key:?} started a job behind the question");
+        // (GBackup's own weekly check may begin meanwhile: no key did that.)
+        let job = p.window.state().run.lock().unwrap().as_ref().filter(|r| r.outcome.is_none() && r.kind != crate::watch::CHECKING).map(|r| r.kind);
+        assert_eq!(job, None, "{key:?} started a job behind the question");
         assert_eq!(p.config().plans.len(), 1, "{key:?} removed the backup");
         assert!(p.at("drive/GBackup/docs/config").is_file(), "{key:?} deleted the backed-up files");
     };

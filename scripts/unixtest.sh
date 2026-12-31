@@ -349,7 +349,7 @@ tree9 > $T/tree1; $G -q restore over --to $R9/o --overwrite >/dev/null 2>&1; E9=
 check 'restoring over the very same files leaves everything there' '[ $E9 = 0 ] && cmp -s $T/tree1 $T/tree2'
 # A restore that fails (a damaged backup) puts back what it had moved out of the way.
 cp -R $R9/orepo $R9/orepo.whole; chmod -R u+w $R9/orepo; rm $R9/o/two; echo MINE > $R9/far/mine; ln -s $R9/far/mine $R9/o/two; ln -sfn else $R9/o/link; echo CHANGED > $R9/o/f; rm -r $R9/o/photos; ln -s $R9/far/photos $R9/o/photos
-find $R9/orepo/data -type f -exec sh -c 'printf XXXXXXXXXXXXXXXX | dd of="$1" bs=1 conv=notrunc 2>/dev/null' _ {} \;
+find $R9/orepo/data -type f -exec sh -c 'n=$(wc -c < "$1"); head -c $n /dev/zero > "$1"' _ {} \; # (all of it: which file lies at the start of a piece is chance)
 $G -q restore over --to $R9/o --overwrite >/dev/null 2>&1; E9=$?
 check 'a restore that fails puts back the links it had moved' '[ $E9 != 0 ] && [ "$(readlink $R9/o/two)" = $R9/far/mine ] && [ "$(readlink $R9/o/link)" = else ] && [ "$(readlink $R9/o/photos)" = $R9/far/photos ] && [ "$(cat $R9/far/photos/p)" = NEWER ] && [ "$(cat $R9/far/mine)" = MINE ] && [ -z "$(find $R9/o -name "*gbackup-aside")" ]'
 chmod 755 $R9/o/shut; rm -rf $R9/orepo; mv $R9/orepo.whole $R9/orepo
