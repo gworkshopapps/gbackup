@@ -93,8 +93,7 @@ impl Plan {
 
     /// Whether the points in time of both cannot be told apart: one mark, one folder.
     pub fn shares_points_with(&self, other: &Plan) -> bool {
-        let place = |p: &Plan| p.destination.trim_end_matches(['/', '\\']).to_string();
-        self.tag_name() == other.tag_name() && place(self) == place(other)
+        self.tag_name() == other.tag_name() && same_place(&self.destination, &other.destination)
     }
 
     /// Every address this backup's share is known by, the home network first
@@ -207,6 +206,12 @@ impl Retention {
         let weeks: u32 = w.trim_end_matches('w').parse().ok()?;
         (days >= 1 && days <= 3650 && weeks <= 520).then_some(Retention::Recent { days, weeks })
     }
+}
+
+/// Whether two destinations are one folder, however they are written (a link, a slash at the end).
+pub(crate) fn same_place(a: &str, b: &str) -> bool {
+    let real = |p: &str| Path::new(p).canonicalize().unwrap_or_else(|_| PathBuf::from(p));
+    a == b || real(a) == real(b)
 }
 
 /// Folders and files that tools re-create on demand. Only names that are

@@ -2199,7 +2199,9 @@ fn clean_up_locked(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn Ev
         return Ok(CleanupReport { preview, ..Default::default() });
     }
     // Two made so before 0.7.30: thinning one out would take the other's points in time.
-    if let Some(other) = config.plans.iter().find(|p| p.name != plan.name && p.shares_points_with(plan)) {
+    // (As it stands in the settings: a backup made over the home network carries another address.)
+    let as_set = config.plan(&plan.name).unwrap_or(plan);
+    if let Some(other) = config.plans.iter().find(|p| p.name != plan.name && p.shares_points_with(as_set)) {
         sink.emit(Event::Warning { message: format!("\"{}\" keeps its points in time under the same name in the same folder, so nothing was thinned out. Remove the newer of the two from GBackup, leave its files, and set it up again in another folder", other.name) });
         return Ok(CleanupReport { preview, ..Default::default() });
     }
@@ -2779,7 +2781,7 @@ pub fn connect_existing(config: &mut Config, folder: &Path, password: &str) -> R
     }
     let mut added = Vec::new();
     for (name, snap) in found {
-        if let Some(existing) = config.plans.iter().find(|p| p.tag_name() == name && p.destination == location) {
+        if let Some(existing) = config.plans.iter().find(|p| p.tag_name() == name && crate::config::same_place(&p.destination, &location)) {
             added.push(existing.clone());
             continue;
         }

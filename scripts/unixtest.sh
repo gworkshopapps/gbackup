@@ -437,7 +437,8 @@ for d in range(20000): open('$R9/many/%d'%d,'w').write(str(d))"
 fi
 # Review M (Dec 31, 2026).
 M=$T/rm; mkdir -p $M/a $M/b $M/f $M/Pods $M/p/Pods $M/p/venv/lib/python3.12 $M/p/venv/notes; echo a > $M/a/a; echo b > $M/b/b; echo k > $M/f/keep; echo l > $M/f/letter; echo o > $M/p/Pods/orca.jpg; echo n > $M/p/venv/notes/n; echo x > $M/p/venv/lib/python3.12/x
-$G -q plan add rma -s $M/a --to $M/r >/dev/null; $G -q plan rename rma rmb >/dev/null; check 'a new backup cannot take over the points in time of a renamed one' '! $G -q plan add rma -s $M/b --to $M/r/ >/dev/null 2>&1 && $G -q plan add rma -s $M/b --to $M/r2 >/dev/null'
+$G -q plan add rma -s $M/a --to $M/r >/dev/null; $G -q plan rename rma rmb >/dev/null; ln -s $M/r $M/rl; check 'a new backup cannot take over the points in time of a renamed one' '! $G -q plan add rma -s $M/b --to $M/rl >/dev/null 2>&1 && ! $G -q plan add rma -s $M/b --to $M/r/ >/dev/null 2>&1 && $G -q plan add rma -s $M/b --to $M/r2 >/dev/null'
+$G -q plan add rms -s $M/a --to $M/rs/ >/dev/null; $G -q backup rms >/dev/null; check 'connecting to a folder written with a slash at the end' '$G -q connect $M/rs >/dev/null'
 $G -q plan add rmf -s $M/f --to $M/fr --fast-restore $M/ff >/dev/null; chmod 0 $M/f/letter
 $G backup rmf 2>&1 >/dev/null | while read -r l; do case "$l" in *"Backing up to the destination"*) chmod 644 $M/f/letter;; esac; done
 $G -q restore rmf --to $M/fo >/dev/null; check 'a file the fast copy missed comes back from the destination' '[ "$(cat $M/fo/letter)" = l ]'
