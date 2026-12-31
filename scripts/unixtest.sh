@@ -383,6 +383,7 @@ again; rm -rf $GBACKUP_HOME/cache; cutoff $(ls -tr $MR/r/snapshots/* | head -1);
 again; rm -rf $GBACKUP_HOME/cache; rm -f $(ls -tr $MR/r/index/* | tail -1); check 'a list that is missing does not close the backup' '$G -q restore mr --to $MR/o >/dev/null 2>&1 && diff -r $MR/s $MR/o >/dev/null'
 again; rm -f $MR/r/snapshots/*; $G -q check mr --full >/dev/null 2>&1; check 'points in time that are gone are found' '[ $? != 0 ] && [ "$(health mr)" = damaged ]'
 again; spoil $MR/r/config; $G -q check mr --full >/dev/null 2>&1; check 'a damaged config file too' '[ $? != 0 ] && [ "$(health mr)" = damaged ]'
+again; rm -f $MR/r/config; $G -q check mr --full >/dev/null 2>&1; check 'and one that is missing' '[ $? != 0 ] && [ "$(health mr)" = damaged ]'
 again; rm -f $MR/r/keys/*; $G -q check mr --full > $T/mr.out 2>&1; check 'and a missing key' '[ $? != 0 ] && [ "$(health mr)" = damaged ] && grep -q "key of the backup is missing" $T/mr.out'
 again; $G -q check mr --full >/dev/null; check 'put right, Verify is content again' '[ $? = 0 ] && [ "$(health mr)" = protected ]'
 SP=$R9/sp; mkdir -p "$SP/s/Photos " $SP/s/Photos "$SP/s/Kept " $SP/s/Kept $SP/s/Applications/Utilities $SP/s/Novel.part $SP/s/Scans.tmp; echo x > $SP/s/junk.tmp; for f in Novel.part/ch1 Scans.tmp/a.jpg "Photos /junk" Photos/wedding.jpg Kept/letter Applications/Utilities/letter.docx; do echo x > "$SP/s/$f"; done

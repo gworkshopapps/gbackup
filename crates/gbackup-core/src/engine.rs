@@ -90,6 +90,7 @@ pub(crate) fn engine_err(e: Box<RusticError>) -> Error {
     }
 }
 
+const CONFIG_GONE: &str = "the file \"config\" is missing";
 const AWAY: &str = "the backup's drive or network folder is not connected, or another drive is in its place";
 
 /// What a person can do something about, in words that say what that is.
@@ -105,7 +106,8 @@ fn plain_words(engine: &str) -> Option<String> {
     } else if has(&["no repository config file found"]) {
         // The drive is away or another one has its place; or only this one file is gone.
         let folder = engine.split('`').nth(1).map(|p| Path::new(p.trim_start_matches("local:")));
-        Some(if folder.is_some_and(|f| f.join("keys").is_dir() && f.join("data").is_dir()) {
+        Some(if folder.is_some_and(|f| f.join("keys").is_dir() && f.join("data").is_dir() && matches!(f.join("config").try_exists(), Ok(false))) {
+            // (Looked at again: a share may have come back that moment.)
             "the file \"config\" is missing from the backup's folder, and without it the backup cannot be opened. Delete nothing there. Look for that file in the trash or in another copy of the folder, and make a new backup in a new folder meanwhile".into()
         } else {
             format!("{AWAY}. Connect it, then try again")
@@ -1865,6 +1867,7 @@ fn check_one(
             errors.push(format!("the stored pieces themselves could not be checked: {e}"));
             return Ok((errors, Vec::new()));
         }
+        Err(Error::Invalid(why)) if why.starts_with(CONFIG_GONE) => return Ok((vec![why], Vec::new())),
         // The one file without a checksum of its own: it says who may open the backup, and is not to be opened itself.
         Err(e) if e.to_string().contains(CANNOT_DECRYPT) => return Ok((vec![format!("the backup cannot be opened as it is stored: {e}")], Vec::new())),
         done => done?,
