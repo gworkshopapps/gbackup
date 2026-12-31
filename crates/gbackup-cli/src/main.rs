@@ -503,7 +503,7 @@ fn run(cli: &Cli) -> Result<()> {
                     a.filters.clone()
                 },
                 // A folder is kept by its full path: the next run may start elsewhere.
-                destination: match engine::no_place(&a.to) {
+                destination: match engine::no_place(&a.to).or_else(|| probably_elsewhere(&a.to)) {
                     Some(why) => bail!("{why}"),
                     None => match engine::local_parent(&a.to) {
                     Some(folder) => absolute(folder.to_path_buf())?.to_str().context("the destination's path is not valid text")?.to_string(),
@@ -1399,6 +1399,18 @@ pub(crate) fn shown(plan: &Plan) -> Plan {
     plan.destination = without_sign_in(&plan.destination);
     plan.destination_options.values_mut().for_each(|v| *v = "(set)".into());
     plan
+}
+
+/// `nas/Backups`, `\\nas\share` or a quoted `~/Backups` would become a folder
+/// right here, on this computer's own disk. `backup`, `./nas/Backups` and
+/// anything inside a folder that is here are meant as they are written.
+fn probably_elsewhere(to: &str) -> Option<String> {
+    let folder = engine::local_parent(to).filter(|f| !f.is_absolute())?;
+    let first = folder.components().next()?;
+    let plain = matches!(first, std::path::Component::Normal(_));
+    let parts = to.contains(['/', '\\']) || to.starts_with('~');
+    (plain && parts && !std::path::Path::new(first.as_os_str()).exists())
+        .then(|| format!("{to} would be a new folder here, on this computer's own disk. Give the whole path, such as /Volumes/Backups/laptop. If you do mean a folder here, write ./{to}"))
 }
 
 fn absolute(p: PathBuf) -> Result<PathBuf> {

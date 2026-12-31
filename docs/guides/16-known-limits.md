@@ -18,6 +18,7 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.28
 - **Files that are in use.** A file another program keeps locked is skipped, and shown under **Skipped**. A file that changes while it is being read, such as a database or a virtual machine, may be stored half old and half new. Close such programs before the backup.
 - **On Windows, a restore does not bring back file permissions.** The files get the permissions of the folder you restore them to. A file only you could open may then be open to others who use the computer, so restore private files into a folder only you can open. The marks "hidden" and "read-only", and extra data some programs attach to a file (alternate data streams), are not brought back either. The contents of the files are complete.
 - **Some names change on another system.** Windows and many USB sticks do not allow names such as `Re: offer.txt`. Such a file or folder is restored under a similar name, `Re_ offer.txt`, and GBackup says how many there were. In the backup the name stays as it was.
+- **A restore over a folder that is cut off by force** (the computer switched off, the program ended) can leave files and links it had moved out of the way beside their place, under hidden names that end in `.gbackup-aside`. Nothing in them is lost. A restore that fails by itself puts them back.
 - **Links to other files** (symbolic links) are left out on Windows, and on drives that cannot hold them. GBackup says how many. The files they point to are restored if they are in the backup.
 
 ## Where a backup can go

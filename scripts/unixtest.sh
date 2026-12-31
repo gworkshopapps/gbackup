@@ -358,6 +358,7 @@ check 'and one that goes well leaves nothing behind, in a read-only folder eithe
 chmod 755 $R9/o/shut
 check 'a share address is no folder to back up to' '! (cd $R9 && $G -q plan add addr -s $R9/a --to smb://nas/Backups >/dev/null 2>&1) && [ ! -e "$R9/smb:" ]'
 printf '%s\n' '[[plan]]' 'name = "s"' 'sources = ["/tmp"]' 'destination = "x"' > $R9/s.toml; mkdir -p $R9/home4 "$R9/smb:/nas"; sed "s|^destination = .*|destination = \"$R9/smb:/nas/b\"|" $R9/s.toml > $R9/home4/config.toml
+check 'nor is part of a path, unless it is meant' '(cd $R9 && for p in nas/Backups "~/Backups" "\\\\nas\\share"; do $G -q plan add part -s $R9/a --to "$p" >/dev/null 2>&1 && exit 1; done; [ ! -e nas ] && $G -q plan add part -s $R9/a --to ./here/b >/dev/null 2>&1 && [ -f here/b/config ])'
 check 'a backup already kept in such a folder is red and does not run' '! GBACKUP_HOME=$R9/home4 $G -q backup s >$T/mis.out 2>&1 && grep -q "own disk" $T/mis.out && [ "$(GBACKUP_HOME=$R9/home4 $G -q --json status | j "d[\"plans\"][0][\"health\"]")" = needs_attention ]'
 if [ "$(uname)" = Darwin ]; then
   mkdir $R9/mac; for f in font ro; do echo x > $R9/mac/$f; head -c 200000 /dev/urandom > $R9/mac/$f/..namedfork/rsrc; xattr -w com.apple.metadata:kMDItemFinderComment note $R9/mac/$f; done; touch -t 202001010101 $R9/mac/ro; chmod 444 $R9/mac/ro
