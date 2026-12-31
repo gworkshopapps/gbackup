@@ -1853,6 +1853,13 @@ fn check_one(
         Reading::Part => CheckOptions::default().read_data(true).read_data_subset(ReadSubsetOption::Size(QUICK_CHECK_BYTES)),
         Reading::All => CheckOptions::default().read_data(true),
     };
+    // A drive that is away has no damage. (Its empty place would look like a backup without a key.)
+    if !exists(config_dir, location, options)? {
+        match open(config_dir, location, options, password, sink) {
+            Err(Error::Invalid(why)) if why.starts_with(CONFIG_GONE) => return Ok((vec![why], Vec::new())),
+            opened => drop(opened?),
+        }
+    }
     // Read where the backup is: the engine looks at its copies on this computer.
     let bad = match crate::mend::damaged(location, options) {
         Err(Error::Invalid(why)) if why == crate::mend::NO_KEY => return Ok((vec![why], Vec::new())),
@@ -1867,7 +1874,6 @@ fn check_one(
             errors.push(format!("the stored pieces themselves could not be checked: {e}"));
             return Ok((errors, Vec::new()));
         }
-        Err(Error::Invalid(why)) if why.starts_with(CONFIG_GONE) => return Ok((vec![why], Vec::new())),
         // The one file without a checksum of its own: it says who may open the backup, and is not to be opened itself.
         Err(e) if e.to_string().contains(CANNOT_DECRYPT) => return Ok((vec![format!("the backup cannot be opened as it is stored: {e}")], Vec::new())),
         done => done?,
