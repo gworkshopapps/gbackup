@@ -1249,8 +1249,13 @@ fn restore_from(
     aside.done(target);
     #[cfg(unix)]
     for item in ls {
-        let (path, node) = item.map_err(engine_err)?;
-        if !node.is_symlink() && !node.meta.extended_attributes.is_empty() {
+        // Everything is restored by now: a drive that goes away here is no failure any more.
+        let Ok((path, node)) = item else {
+            crate::logfile::write("the marks (tags, comments) of some read-only files could not be read from the backup");
+            break;
+        };
+        // (Only these two: opening a pipe would wait for ever for somebody to write.)
+        if (node.is_file() || node.is_dir()) && !node.meta.extended_attributes.is_empty() {
             marks_on_read_only(&target.join(path), &node);
         }
     }
@@ -1265,12 +1270,26 @@ fn marks_on_read_only(path: &Path, node: &Node) {
     use std::os::unix::fs::PermissionsExt;
     let Ok(meta) = path.symlink_metadata() else { return };
     let mode = meta.permissions().mode();
-    if mode & 0o200 != 0 || meta.is_symlink() {
+    const FORK: &str = "com.apple.ResourceFork";
+    let right = |name: &str, value: &Option<Vec<u8>>| xattr::get(path, name).ok().flatten().as_deref() == Some(value.as_deref().unwrap_or_default());
+    // On what may be written to the engine has put them, but over a longer
+    // resource fork it leaves the end of that one.
+    let mixed = || node.meta.extended_attributes.iter().any(|a| a.name == FORK && !right(&a.name, &a.value));
+    if !meta.is_file() && !meta.is_dir() || mode & 0o200 != 0 && !mixed() {
         return;
     }
     let done = (|| {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode | 0o200))?;
-        let marks = node.meta.extended_attributes.iter().try_for_each(|a| xattr::set(path, &a.name, a.value.as_deref().unwrap_or_default()));
+        // Each for itself: one the system refuses does not keep the others off.
+        let marks = node.meta.extended_attributes.iter().fold(Ok(()), |all, a| {
+            if right(&a.name, &a.value) {
+                return all;
+            }
+            if a.name == FORK {
+                let _ = xattr::remove(path, &a.name);
+            }
+            all.and(xattr::set(path, &a.name, a.value.as_deref().unwrap_or_default()))
+        });
         // A resource fork changes the date.
         if let (Some(changed), Ok(file)) = (&node.meta.mtime, std::fs::File::open(path)) {
             let _ = file.set_modified(std::time::SystemTime::from(*changed));

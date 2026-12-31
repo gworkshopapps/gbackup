@@ -1408,7 +1408,7 @@ fn probably_elsewhere(to: &str) -> Option<String> {
     let folder = engine::local_parent(to).filter(|f| !f.is_absolute())?;
     let first = folder.components().next()?;
     let plain = matches!(first, std::path::Component::Normal(_));
-    let parts = to.contains(['/', '\\']) || to.starts_with('~');
+    let parts = to.trim_end_matches(['/', '\\']).contains(['/', '\\']) || to.starts_with('~');
     (plain && parts && !std::path::Path::new(first.as_os_str()).exists())
         .then(|| format!("{to} would be a new folder here, on this computer's own disk. Give the whole path, such as /Volumes/Backups/laptop. If you do mean a folder here, write ./{to}"))
 }
