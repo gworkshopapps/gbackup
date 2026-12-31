@@ -100,6 +100,14 @@ fn plain_words(engine: &str) -> Option<String> {
         Some(format!("no space left on the drive that is written to{place}. Make room on it, then try again"))
     } else if has(&["read-only file system"]) {
         Some(format!("that drive can only be read, not written to{place}: read-only file system"))
+    } else if has(&["no repository config file found"]) {
+        // The drive is away or another one has its place; or only this one file is gone.
+        let folder = engine.split('`').nth(1).map(|p| Path::new(p.trim_start_matches("local:")));
+        Some(if folder.is_some_and(|f| f.join("keys").is_dir() && f.join("data").is_dir()) {
+            "the file \"config\" is missing from the backup's folder, and without it the backup cannot be opened. Delete nothing there. Look for that file in the trash or in another copy of the folder, and make a new backup in a new folder meanwhile".into()
+        } else {
+            "the backup's drive or network folder is not connected, or another drive is in its place. Connect it, then try again".into()
+        })
     } else if has(&["no snapshots found"]) {
         Some("this backup has no points in time yet; run a backup first".into())
     } else {
