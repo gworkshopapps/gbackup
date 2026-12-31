@@ -50,6 +50,11 @@ thread_local! {
     static WITH: RefCell<Option<(String, Arc<Patch>)>> = const { RefCell::new(None) };
 }
 
+/// Whether something stands in already: what fails now cannot be helped.
+pub(crate) fn standing_in() -> bool {
+    WITH.with(|w| w.borrow().is_some())
+}
+
 /// Until it is dropped, this thread opens the backup with `patch`.
 struct With;
 
@@ -204,6 +209,7 @@ pub(crate) fn damaged(location: &str, options: &BTreeMap<String, String>) -> Res
         }
         // Once more, one by one: a weak server refuses some of several at a time.
         let mut found = found.into_inner().unwrap_or_else(|e| e.into_inner());
+        found.sort();
         found.retain(|id| !store.read_full(kind, id).is_ok_and(|data| sound(&id.to_hex(), &data)));
         if !found.is_empty() {
             // If nothing else can be read either, the drive has gone and says nothing about its files.
@@ -312,6 +318,10 @@ fn stand_in(config_dir: &Path, location: &str, options: &BTreeMap<String, String
         let made = recover_interrupted(config_dir, location, options, password, &(Arc::new(crate::progress::NullSink) as Arc<dyn EventSink>));
         patch.catching.store(false, Ordering::SeqCst);
         made?;
+        // Every piece that is there was on a list: it is a piece that is missing, not a list.
+        if list_missing && patch.instead().is_empty() {
+            return Ok(None);
+        }
     }
     let words = if list_missing { "a list of the stored pieces is missing where the backup is kept".into() } else { in_words(&bad).join("; ") };
     let lost = if points_gone > 0 { format!(". {points_gone} points in time cannot be read any more") } else { String::new() };
@@ -347,7 +357,7 @@ pub(crate) fn looking_around_damage<T>(config_dir: &Path, location: &str, option
 
 fn around<T>(config_dir: &Path, location: &str, options: &BTreeMap<String, String>, password: &str, looking: bool, sink: &Arc<dyn EventSink>, work: impl Fn() -> Result<T>) -> Result<T> {
     // Part of a piece of work that has something standing in already.
-    if WITH.with(|w| w.borrow().is_some()) {
+    if standing_in() {
         return work();
     }
     let why = match work() {

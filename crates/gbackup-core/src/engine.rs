@@ -2411,12 +2411,20 @@ fn file_versions_plain(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn E
         .filter(|s| s.tags.contains(&tag))
         .collect();
     snaps.sort_by_key(|s| s.time.timestamp());
+    let mut unread = 0;
     let mut versions: Vec<(FileVersion, Vec<String>)> = Vec::new();
     for snap in &snaps {
         let node = match repo.node_from_snapshot_and_path(snap, path).map_err(engine_err) {
             Ok(node) => node,
             // Not in this point: no version from then. But what cannot be read is not passed over.
-            Err(e) if ["not found in index", "cryptographic", "aead::Error", NOT_READABLE].iter().any(|k| e.to_string().contains(k)) => return Err(e),
+            Err(e) if ["not found in index", "cryptographic", "aead::Error", NOT_READABLE].iter().any(|k| e.to_string().contains(k)) => {
+                if !crate::mend::standing_in() {
+                    return Err(e);
+                }
+                // Gone for good, whatever stands in: the versions of the other points are still shown.
+                unread += 1;
+                continue;
+            }
             Err(_) => continue,
         };
         if node.is_dir() {
@@ -2436,6 +2444,9 @@ fn file_versions_plain(config: &Config, plan: &Plan, path: &str, sink: Arc<dyn E
             },
             content,
         ));
+    }
+    if unread > 0 {
+        sink.emit(Event::Warning { message: format!("{unread} points in time could not be read here. Versions of the file from then are not shown") });
     }
     Ok(versions.into_iter().rev().map(|(v, _)| v).collect())
 }
