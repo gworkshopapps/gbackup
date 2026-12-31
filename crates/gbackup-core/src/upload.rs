@@ -78,6 +78,16 @@ fn moved(part: u64) {
 pub struct Counted {
     pub inner: Arc<dyn WriteBackend>,
     pub folder: Option<PathBuf>,
+    /// The folder's `config` file as it was when the backup was opened. Every
+    /// backup has its own, so another drive in the same place shows by it.
+    config: std::sync::Mutex<Option<Vec<u8>>>,
+}
+
+impl Counted {
+    pub fn new(inner: Arc<dyn WriteBackend>, folder: Option<PathBuf>) -> Self {
+        let config = folder.as_ref().and_then(|f| std::fs::read(f.join("config")).ok());
+        Self { inner, folder, config: std::sync::Mutex::new(config) }
+    }
 }
 
 /// Where a file of the repository lives inside a folder destination (the
@@ -118,14 +128,19 @@ fn settle(file: &std::fs::File) -> std::io::Result<()> {
     }
 }
 
-fn write_file(folder: &Path, tpe: FileType, id: &Id, content: BytesList, slow: bool, arrived: &mut dyn FnMut(u64)) -> std::io::Result<()> {
+fn write_file(folder: &Path, opened: Option<&[u8]>, tpe: FileType, id: &Id, content: BytesList, slow: bool, arrived: &mut dyn FnMut(u64)) -> std::io::Result<()> {
     const PIECE: usize = 4 * 1024 * 1024;
     let to = place(folder, tpe, id);
     // A drive that has gone can leave its empty folder behind (`/mnt/nas`).
     // Written there, the backup would land on this computer's own disk and
     // pass for a good one. Only a new backup starts in an empty folder.
-    if !matches!(tpe, FileType::Config | FileType::Key) && !folder.join("config").is_file() {
-        return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "the backup is not there any more: its drive or network folder went away"));
+    if !matches!(tpe, FileType::Config | FileType::Key) {
+        let gone = |why| std::io::Error::new(std::io::ErrorKind::NotFound, why);
+        let there = std::fs::read(folder.join("config")).map_err(|_| gone("the backup is not there any more: its drive or network folder went away"))?;
+        // Pieces of this backup would spoil the one on the other drive.
+        if opened.is_some_and(|o| o != there) {
+            return Err(gone("another drive with another backup is in its place now"));
+        }
     }
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
@@ -207,8 +222,9 @@ impl WriteBackend for Counted {
         begin(size);
         let started = Instant::now();
         let mut part = 0;
+        let opened = self.config.lock().ok().and_then(|c| c.clone());
         let result = match &self.folder {
-            Some(folder) => write_file(folder, tpe, id, content, SLOW.load(Ordering::Relaxed) || crawl().is_some(), &mut |n| {
+            Some(folder) => write_file(folder, opened.as_deref(), tpe, id, content, SLOW.load(Ordering::Relaxed) || crawl().is_some(), &mut |n| {
                 part += n;
                 moved(n);
             })
@@ -221,6 +237,9 @@ impl WriteBackend for Counted {
         if size >= 4 * 1024 * 1024 {
             // Under some 2 MB/s: the next file is counted piece by piece.
             SLOW.store(started.elapsed().as_secs_f64() * 2e6 > size as f64, Ordering::Relaxed);
+        }
+        if let (FileType::Config, Some(folder), Ok(mut config)) = (tpe, &self.folder, self.config.lock()) {
+            *config = std::fs::read(folder.join("config")).ok();
         }
         if result.is_err() {
             // The file as a whole did not make it, so neither did its parts.
@@ -265,17 +284,22 @@ mod upload_tests {
         let list = BytesList::from(Bytes::from(all.clone()));
         let mut told = 0;
         // The empty folder of a drive that has gone: nothing is written, not even a folder.
-        assert!(write_file(&folder, FileType::Pack, &id, list.clone(), true, &mut |_| ()).is_err() && !folder.exists());
-        write_file(&folder, FileType::Config, &id, BytesList::from(Bytes::from_static(b"cfg")), false, &mut |_| ()).unwrap();
+        assert!(write_file(&folder, None, FileType::Pack, &id, list.clone(), true, &mut |_| ()).is_err() && !folder.exists());
+        write_file(&folder, None, FileType::Config, &id, BytesList::from(Bytes::from_static(b"cfg")), false, &mut |_| ()).unwrap();
         assert_eq!(std::fs::read(folder.join("config")).unwrap(), b"cfg");
-        write_file(&folder, FileType::Pack, &id, list, true, &mut |n| told += n).unwrap();
+        write_file(&folder, None, FileType::Pack, &id, list, true, &mut |n| told += n).unwrap();
         assert!(told > 0 && told <= all.len() as u64, "a slow line is told about parts");
         let to = place(&folder, FileType::Pack, &id);
         assert!(to.starts_with(folder.join("data")) && to.parent().unwrap().file_name().unwrap().len() == 2);
         assert_eq!(std::fs::read(&to).unwrap(), all);
         assert!(std::fs::read_dir(to.parent().unwrap()).unwrap().count() == 1, "no temporary file left");
-        write_file(&folder, FileType::Snapshot, &id, BytesList::from(Bytes::from_static(b"s")), false, &mut |_| ()).unwrap();
+        write_file(&folder, None, FileType::Snapshot, &id, BytesList::from(Bytes::from_static(b"s")), false, &mut |_| ()).unwrap();
         assert!(folder.join("snapshots").join(&*id.to_hex()).is_file());
+        // Another drive is in its place: not one piece goes there.
+        let other = Id::random();
+        assert!(write_file(&folder, Some(b"its own"), FileType::Pack, &other, BytesList::from(Bytes::from_static(b"p")), false, &mut |_| ()).is_err());
+        assert!(!place(&folder, FileType::Pack, &other).exists());
+        write_file(&folder, Some(b"cfg"), FileType::Pack, &other, BytesList::from(Bytes::from_static(b"p")), false, &mut |_| ()).unwrap();
         let _ = std::fs::remove_dir_all(&folder);
     }
 }

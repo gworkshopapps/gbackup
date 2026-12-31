@@ -150,7 +150,7 @@ pub(crate) fn stored(
     // itself, which is far faster on a share than the engine's own way.
     let folder = (options.is_empty()).then(|| local_parent(location).map(Path::to_path_buf)).flatten();
     let counted = |b: Arc<dyn rustic_core::WriteBackend>, folder: Option<std::path::PathBuf>| {
-        Arc::new(crate::upload::Counted { inner: b, folder }) as Arc<dyn rustic_core::WriteBackend>
+        Arc::new(crate::upload::Counted::new(b, folder)) as Arc<dyn rustic_core::WriteBackend>
     };
     Ok(rustic_core::RepositoryBackends::new(counted(backends.repository(), folder), backends.repo_hot().map(|b| counted(b, None))))
 }

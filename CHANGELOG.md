@@ -10,6 +10,7 @@
 - **A renamed backup keeps its points in time to itself.** A new backup that was given the old name, in the same folder, shared them: each clean-up thinned out both, and a restore could bring back the other one's files. It is refused now, and two that already share are no longer thinned out.
 - **A restore no longer leaves out a file that the fast-restore copy missed.** When a file could not be read while that copy was made, the copy counts as not updated now, and the file comes from the destination.
 - **Damage found while a clean-up is running stays on show.** The page could go back to green.
+- **Two drives in turn in the same place:** when one was swapped for the other in the middle of a backup, the rest went into the backup on the second drive, which could not be opened after that. Not one piece is written there now unless GBackup has opened that backup too and starts anew on it.
 - **A backup dated in the future by a wrong clock** no longer pushes today's out.
 
 ## 0.7.29
