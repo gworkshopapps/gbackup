@@ -5,6 +5,7 @@
 - **Verify reads the whole backup from its drive.** The small files that hold a backup together (the lists of its pieces, its points in time, its key) were compared with copies on your computer. Damage of just those on the drive went unnoticed there, though another computer could not open the backup. Verify and the weekly check find it now, and say what it is.
 - **One damaged file no longer closes the whole backup.** Everything else can be listed, browsed and restored, on a new computer too. GBackup works around the damage in memory and writes nothing to the backup for it, so this also works from a drive that is full or can only be read. The page turns red and stays red.
 - GBackup does not repair such damage. When the page is still red after **Back Up Now** and **Verify**, make a new backup in a new folder and keep the old one: what is not damaged can still be restored from it.
+- **A sign-in no longer gets into the log.** With a storage server's address that holds the name and password (`rest:http://name:password@…`), a password with a quotation mark or a slash in it stayed in the log on your computer. Logs already kept are cleaned once at the next start. Problem reports never held it.
 
 ## 0.7.29
 
