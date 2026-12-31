@@ -242,6 +242,24 @@ pub fn patterns(ids: &[String]) -> Vec<&'static str> {
     ids.iter().filter_map(|id| get(id)).flat_map(|f| f.active_patterns()).collect()
 }
 
+/// Ready-made rules as the engine wants them. The last one that fits counts.
+/// Folders are not of a file type, whatever their name ends in: a "Novel.part"
+/// is somebody's work, so rules for a type let folders back in. With such a
+/// rule there, everything else has to be let in by name (`**`).
+/// (A program, an installer or a virtual machine is often a folder.)
+pub fn as_rules(ids: &[String], presets: &[&'static str]) -> Vec<String> {
+    let all = patterns(ids).into_iter().chain(presets.iter().copied());
+    let types = ids.iter().filter_map(|id| get(id)).filter(|f| f.id != "virtual-machines").flat_map(|f| f.patterns).chain(presets);
+    let let_in: Vec<String> = types.filter(|p| p.starts_with("**/*.")).map(|p| format!("{p}/")).collect();
+    let_in.first().map(|_| "**".to_string()).into_iter().chain(all.map(|p| format!("!{p}"))).chain(let_in).collect()
+}
+
+/// Safari keeps an unfinished download as a folder, `film.mp4.download`.
+pub fn unfinished_downloads(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let found = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
+    found.filter(|p| p.extension().is_some_and(|e| e == "download") && p.join("Info.plist").is_file()).collect()
+}
+
 /// A path as a rule that matches that one path and nothing else: the
 /// characters rules give a special meaning (`[ ] { } * ?`) are written so
 /// they stand for themselves. "Photos [2019]" must not come to mean "Photos 2".
@@ -348,6 +366,17 @@ mod tests {
             let rule = exactly(std::path::Path::new(chosen));
             assert!(hit(&rule, chosen) && !hit(&rule, other), "{rule:?}");
         }
+    }
+
+    #[test]
+    fn a_file_type_is_for_files() {
+        let rules = rustic_core::Excludes::default().globs(as_rules(&recommended(), crate::config::BUILD_FILE_GLOBS)).as_override().unwrap();
+        let out = |path: &str, folder| rules.matched(path, folder).is_ignore();
+        for name in ["a.tmp", "a.temp", "a.part", "a.partial", "a.download", "a.pyc"] {
+            assert!(out(&format!("/home/sam/{name}"), false) && !out(&format!("/home/sam/{name}"), true), "{name}");
+        }
+        assert!(out("/home/sam/x/node_modules", true) && out("/home/sam/~$a.docx", false) && !out("/home/sam/a.docx", false) && !out("/home/sam/docs", true));
+        assert_eq!(as_rules(&[], &[]), Vec::<String>::new());
     }
 
     #[test]

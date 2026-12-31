@@ -526,21 +526,22 @@ pub fn left_out(plan: &Plan, config_dir: &Path) -> Excludes {
     // The engine's glob list is an allow-list unless a pattern starts with `!`,
     // so plan excludes are passed as negated patterns.
     let presets = if plan.skip_build_files { crate::config::BUILD_FILE_GLOBS } else { &[] };
-    let library = crate::filters::patterns(&plan.filters);
-    let globs: Vec<String> = plan
+    let ready_made = crate::filters::as_rules(&plan.filters, presets);
+    let downloads = match directories::UserDirs::new() {
+        Some(dirs) if plan.filters.iter().any(|f| f == "downloads") => dirs.download_dir().map(crate::filters::unfinished_downloads).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let own = plan
         .excludes
         .iter()
-        .map(String::as_str)
-        .chain(presets.iter().copied())
-        .chain(library.iter().copied())
         .map(|g| if g.starts_with('!') { g.to_string() } else { format!("!{g}") })
         // A folder "Photos " chosen before 0.7.29 is written with a bare space, which the engine cuts off.
-        .map(|g| g.trim_end_matches(' ').to_string() + &crate::filters::literal(&g[g.trim_end_matches(' ').len()..]))
-        .collect();
+        .map(|g| g.trim_end_matches(' ').to_string() + &crate::filters::literal(&g[g.trim_end_matches(' ').len()..]));
+    let mut globs: Vec<String> = ready_made.into_iter().chain(own).collect();
+    globs.extend(downloads.iter().map(|p| format!("!{}", crate::filters::exactly(p))));
     // A backup kept inside one of the folders it protects (or its fast-restore
     // copy, or GBackup's own settings and cache) must not be backed up into
     // itself: it would grow with every run.
-    let mut globs = globs;
     globs.push(format!("!**/{}*", crate::home_road::NAME));
     let own: Vec<PathBuf> = local_parent(&plan.destination)
         .map(Path::to_path_buf)
