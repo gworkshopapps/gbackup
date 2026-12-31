@@ -90,6 +90,8 @@ pub(crate) fn engine_err(e: Box<RusticError>) -> Error {
     }
 }
 
+const AWAY: &str = "the backup's drive or network folder is not connected, or another drive is in its place";
+
 /// What a person can do something about, in words that say what that is.
 fn plain_words(engine: &str) -> Option<String> {
     let text = engine.to_lowercase();
@@ -106,7 +108,7 @@ fn plain_words(engine: &str) -> Option<String> {
         Some(if folder.is_some_and(|f| f.join("keys").is_dir() && f.join("data").is_dir()) {
             "the file \"config\" is missing from the backup's folder, and without it the backup cannot be opened. Delete nothing there. Look for that file in the trash or in another copy of the folder, and make a new backup in a new folder meanwhile".into()
         } else {
-            "the backup's drive or network folder is not connected, or another drive is in its place. Connect it, then try again".into()
+            format!("{AWAY}. Connect it, then try again")
         })
     } else if has(&["no snapshots found"]) {
         Some("this backup has no points in time yet; run a backup first".into())
@@ -119,6 +121,10 @@ fn plain_words(engine: &str) -> Option<String> {
 /// Failures that trying again cannot fix. Everything else (a dropped
 /// connection, a share that went away) is retried.
 fn is_permanent(e: &Error) -> bool {
+    // It can come back at any moment.
+    if matches!(e, Error::Invalid(why) if why.starts_with(AWAY)) {
+        return false;
+    }
     if matches!(e, Error::Invalid(_) | Error::NoPassword(_) | Error::Keychain(_) | Error::NotEnoughSpace { .. } | Error::Busy(_) | Error::Stopped) {
         return true;
     }

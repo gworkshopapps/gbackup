@@ -252,6 +252,12 @@ foreach ($kind in 'index','snapshots','keys') {
   $null = Quiet "plan add md -s `"$M\s`" --to `"$M\r`""
   1..3 | ForEach-Object { $b = New-Object byte[] 40000; $rng.GetBytes($b); [IO.File]::WriteAllBytes("$M\s\f$_", $b); $null = Quiet 'backup md' }
   Check "${kind}: a sound backup passes" ((Quiet 'check md --full') -eq 0)
+  if ($kind -eq 'keys') {
+    Rename-Item "$M\r" 'away'; $said = cmd /c "`"$G`" check md 2>&1" | Out-String; Rename-Item "$M\away" 'r'
+    Check 'a drive that is away is called that' ($said -match 'is not connected, or another drive')
+    Rename-Item "$M\r\config" 'config-x'; $said = cmd /c "`"$G`" check md 2>&1" | Out-String; Rename-Item "$M\r\config-x" 'config'
+    Check 'a missing config file is called that' ($said -match 'config.* is missing from the backup')
+  }
   $f = (Get-ChildItem "$M\r\$kind" -Recurse -File | Sort-Object LastWriteTime | Select-Object -First 1).FullName
   Set-ItemProperty $f IsReadOnly $false; $b = [IO.File]::ReadAllBytes($f); $b[[int]($b.Length / 2)] = $b[[int]($b.Length / 2)] -bxor 1; [IO.File]::WriteAllBytes($f, $b)
   Check "${kind}: one changed byte is found although this computer has copies" ((Quiet 'check md --full') -ne 0)
@@ -266,10 +272,5 @@ foreach ($kind in 'index','snapshots','keys') {
     Check "${kind}: the next backup goes on, and the page is red" ((Quiet 'backup md') -eq 0 -and (FromNew) -and ((& $G -q --json status | ConvertFrom-Json).plans | Where-Object { $_.plan.name -eq 'md' }).health -eq 'damaged')
   }
 }
-Rename-Item "$M\r" 'away'; $said = cmd /c "`"$G`" check md 2>&1" | Out-String; Rename-Item "$M\away" 'r'
-Check 'a drive that is away is called that' ($said -match 'is not connected, or another drive')
-Rename-Item "$M\r\config" 'config-x'; $said = cmd /c "`"$G`" check md 2>&1" | Out-String; Rename-Item "$M\r\config-x" 'config'
-Check 'a missing config file is called that' ($said -match 'config.* is missing from the backup')
-
 Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { 'ALL PASSED' } else { "$fail FAILED"; exit 1 }
