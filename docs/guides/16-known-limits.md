@@ -1,6 +1,6 @@
 # Known limits
 
-What GBackup does not do, and what has not been tested yet. As of version 0.7.28.
+What GBackup does not do, and what has not been tested yet. As of version 0.7.29.
 
 ## Your password
 
@@ -15,8 +15,6 @@ What GBackup does not do, and what has not been tested yet. As of version 0.7.28
 
 - **Files, not the whole system.** GBackup cannot start a dead computer or put back Windows, macOS or Linux. See [A recovery drive, and getting going again on a new computer](12-recovery-drive.md).
 - **Some things are left out on purpose,** such as installed apps, caches and temporary files. See [What gets left out](10-filters.md).
-- **Some folders are taken for clutter** while a filter that is on by itself stays on. On a Mac, "Installed software" leaves out files in a folder `Utilities` that lies in a folder `Applications`, wherever that is. On every system, "Temporary and lock files" and "Unfinished downloads" also leave out a folder whose name ends in `.tmp`, `.temp`, `.part`, `.partial` or `.download`. If you have such a folder with files of your own, give it another name or turn that filter off.
-- **A folder whose name ends in a space.** If you leave out such a folder, and one of the same name without the space lies beside it, that one is left out instead. Rename the folder before you leave it out.
 - **Files that are in use.** A file another program keeps locked is skipped, and shown under **Skipped**. A file that changes while it is being read, such as a database or a virtual machine, may be stored half old and half new. Close such programs before the backup.
 - **On Windows, a restore does not bring back file permissions.** The files get the permissions of the folder you restore them to. A file only you could open may then be open to others who use the computer, so restore private files into a folder only you can open. The marks "hidden" and "read-only", and extra data some programs attach to a file (alternate data streams), are not brought back either. The contents of the files are complete.
 - **Some names change on another system.** Windows and many USB sticks do not allow names such as `Re: offer.txt`. Such a file or folder is restored under a similar name, `Re_ offer.txt`, and GBackup says how many there were. In the backup the name stays as it was.
