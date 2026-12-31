@@ -45,7 +45,12 @@ fn add_up(sources: &[PathBuf], wanted: impl Fn(&walkdir::DirEntry) -> bool, size
 }
 
 /// What a file really holds: the holes of a virtual machine's disk take no room.
+/// One that is only in iCloud has no room here either, but the backup fetches it.
 fn held(m: &std::fs::Metadata) -> u64 {
+    #[cfg(target_os = "macos")]
+    if std::os::macos::fs::MetadataExt::st_flags(m) & 0x4000_0000 != 0 {
+        return m.len(); // SF_DATALESS
+    }
     #[cfg(unix)]
     return m.len().min(std::os::unix::fs::MetadataExt::blocks(m) * 512);
     #[cfg(not(unix))]
@@ -222,14 +227,26 @@ pub struct FastRestorePreview {
 
 pub fn fast_restore_preview(config: &Config, plan: &Plan, path: &Path) -> Result<FastRestorePreview> {
     let rules = crate::engine::left_out(plan, config.dir()).as_override().map_err(|e| Error::Invalid(e.to_string()))?;
-    let wanted = |e: &walkdir::DirEntry| !rules.matched(e.path(), e.file_type().is_dir()).is_ignore();
+    // The folders chosen are backed up whatever their own name is.
+    let wanted = |e: &walkdir::DirEntry| {
+        let folder = e.file_type().is_dir();
+        e.depth() == 0 || !rules.matched(e.path(), folder).is_ignore() && !(folder && plan.skip_build_files && e.path().join(crate::config::CACHE_MARKER).exists())
+    };
     let estimated_bytes = add_up(&plan.sources, wanted, held).bytes;
     let current_bytes = if path.exists() { dir_size(path) } else { 0 };
     let free_bytes = free_space(path)?;
     // The copy is compressed, so its size says little about what is still to
-    // come. Once it holds a backup, that is what has been added since the last one.
+    // come. Once it holds a backup, that is what has been added since the last
+    // one that reached it (not since the last one at the destination).
     let made = plan.fast_restore.as_deref() == Some(path) && std::fs::read_dir(path.join("snapshots")).is_ok_and(|mut d| d.next().is_some());
-    let there = if made { config.state(&plan.name).last_bytes_processed.unwrap_or(estimated_bytes) } else { 0 };
+    let state = config.state(&plan.name);
+    let there = match state.fast_restore_holds {
+        _ if !made => 0,
+        Some((at, bytes)) if at == path => bytes,
+        // Made by a version before 0.7.29.
+        _ if !state.fast_restore_behind => state.last_bytes_processed.unwrap_or(0),
+        _ => 0,
+    };
     let needed_bytes = estimated_bytes.saturating_sub(current_bytes.max(there));
     let fits = free_bytes > needed_bytes;
     Ok(FastRestorePreview {

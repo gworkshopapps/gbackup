@@ -527,10 +527,10 @@ pub fn left_out(plan: &Plan, config_dir: &Path) -> Excludes {
     // so plan excludes are passed as negated patterns.
     let presets = if plan.skip_build_files { crate::config::BUILD_FILE_GLOBS } else { &[] };
     let ready_made = crate::filters::as_rules(&plan.filters, presets);
-    let downloads = match directories::UserDirs::new() {
-        Some(dirs) if plan.filters.iter().any(|f| f == "downloads") => dirs.download_dir().map(crate::filters::unfinished_downloads).unwrap_or_default(),
-        _ => Vec::new(),
-    };
+    // Looked at only where it is backed up anyway: macOS asks the person about this folder.
+    let downloads = directories::UserDirs::new().and_then(|dirs| dirs.download_dir().map(Path::to_path_buf));
+    let downloads = downloads.filter(|d| plan.filters.iter().any(|f| f == "downloads") && plan.sources.iter().any(|s| d.starts_with(s) || s.starts_with(d)));
+    let downloads = downloads.map(|d| crate::filters::unfinished_downloads(&d)).unwrap_or_default();
     let own = plan
         .excludes
         .iter()
@@ -852,10 +852,14 @@ fn run_backup_inner(config: &Config, plan: &Plan, sink: Arc<dyn EventSink>) -> R
             if fast_needs_recovery {
                 recover_interrupted(config.dir(), &path_str(local)?, &BTreeMap::new(), &password, &sink)?;
             }
-            backup_once(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, &run_tag, &sink)
+            let made = backup_once(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, &run_tag, &sink)?;
+            Ok((made, preview.estimated_bytes))
         })();
         match result {
-            Ok(r) => fast_restore = Some(r),
+            Ok((made, held)) => {
+                fast_restore = Some(made);
+                state.fast_restore_holds = Some((local.clone(), held));
+            }
             Err(Error::Stopped) => return Err(Error::Stopped),
             Err(e) => {
                 sink.emit(Event::Warning { message: format!("fast-restore copy not updated: {e}") });

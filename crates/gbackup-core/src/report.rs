@@ -72,7 +72,8 @@ pub fn scrub(message: &str) -> String {
         let link = core.starts_with("https://gworkshop.app") || core.starts_with("https://gbackupapp.com");
         let named = core.rsplit_once('.').is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty() && ext.chars().all(char::is_alphanumeric) && ext.chars().any(char::is_alphabetic));
         let address = core.split('.').count() == 4 && core.split('.').all(|p| !p.is_empty() && p.len() <= 3 && p.chars().all(|c| c.is_ascii_digit()));
-        let path = core.contains('/') || core.contains('\\') || core.starts_with('~');
+        let plain = matches!(core.to_lowercase().as_str(), "input/output" | "read/write" | "and/or");
+        let path = !plain && (core.contains('/') || core.contains('\\') || core.starts_with('~'));
         let quoted = word.matches('`').count() == 1 || word.matches('\'').count() == 1;
         if ours || link || (version && !address) || !(path || named || address || quoted) {
             out.push(word.to_string());
@@ -230,6 +231,7 @@ mod tests {
         assert_eq!(scrub("open /Users/sam/My Secret Project/plan.txt: denied"), "open file");
         assert_eq!(scrub(r"open C:\Users\Sam\secret.docx failed"), "open file");
         assert_eq!(scrub("budget.xlsx is locked"), "file is locked");
+        assert_eq!(scrub("(kind: related to input/output operations): caused by: Input/output error"), "(kind: related to input/output operations): caused by: Input/output error");
         assert_eq!(scrub("Node `Taxes` not found in tree."), "Node (name) not found in tree.");
         assert_eq!(scrub("--option needs key=value, got `sEcret123`"), "--option needs key=value, got (name)");
         assert_eq!(scrub("2025.pdf is locked"), "file is locked");

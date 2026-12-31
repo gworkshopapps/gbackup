@@ -377,6 +377,10 @@ for i in range(40): open('$SP/f/%d.txt'%i,'w').write(('line %d of a letter\n'%i)
   $G -q plan add fast -s $SP/f --to $SP/fr >/dev/null; $G -q fast-restore enable fast $SP/m/fast >/dev/null 2>&1; check 'a fast copy counts neither what is left out nor holes' '[ $? = 0 ]'
   $G -q backup fast >/dev/null; head -c 30000000 /dev/urandom > $SP/m/other; echo new > $SP/f/new.txt
   check 'and goes on when only little is new, however full the disk' '[ "$($G -q --json backup fast 2>/dev/null | j "d[\"backups\"][0][\"fast_restore\"] is not None")" = True ]'
+  python3 -c "open('$SP/f/disk.raw','wb').truncate(300*10**6)"; $G -q backup fast >/dev/null; head -c 45000000 /dev/urandom > $SP/f/much
+  B9=$(df -k $SP/m | awk 'NR==2{print $4}'); for i in 1 2; do $G -q backup fast >/dev/null 2>&1; done; A9=$(df -k $SP/m | awk 'NR==2{print $4}')
+  check 'what does not fit is refused each time, and the disk is not filled' '[ $((B9-A9)) -lt 2000 ] && $G -q --json status | grep -q "\"fast_restore_behind\": true"'
+  mkdir $SP/Pods; head -c 70000000 /dev/urandom > $SP/Pods/x; $G -q plan add pods -s $SP/Pods --to $SP/pr >/dev/null; check 'a chosen folder counts whatever its name' '! $G -q fast-restore enable pods $SP/m/pods >/dev/null 2>&1'
   hdiutil detach -quiet -force $SP/m
   mkdir $R9/mac; for f in font ro; do echo x > $R9/mac/$f; head -c 200000 /dev/urandom > $R9/mac/$f/..namedfork/rsrc; xattr -w com.apple.metadata:kMDItemFinderComment note $R9/mac/$f; done; touch -t 202001010101 $R9/mac/ro; chmod 444 $R9/mac/ro
   mkfifo $R9/mac/pipe; xattr -w user.note x $R9/mac/pipe & P9=$!; sleep 1; kill $P9 2>/dev/null; python3 -c "import ctypes,os; l=ctypes.CDLL(None); p=b'$R9/mac/pipe'; l.setxattr(p,b'user.note',b'x',1,0,1)"; chmod 444 $R9/mac/pipe

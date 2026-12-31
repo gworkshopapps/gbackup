@@ -2,10 +2,10 @@
 
 ## 0.7.29
 
-- **Nothing of yours is taken for clutter by its name.** The filters for temporary files and unfinished downloads leave out files only. Before, a whole folder called `Novel.part` or `Scans.tmp` was left out with everything in it. On a Mac, only programs in `Applications/Utilities` are left out now, not other files there. The next backup takes in what was missing.
+- **Nothing of yours is taken for clutter by its name.** The filters for temporary files and unfinished downloads leave out files only (and Safari's own unfinished downloads, which are folders). Before, a whole folder called `Novel.part` or `Scans.tmp` was left out with everything in it. On a Mac, only programs in `Applications/Utilities` are left out now, not other files there. The next backup takes in what was missing.
 - **Leaving out a folder whose name ends in a space** left out the folder of the same name without the space instead.
-- **The fast-restore copy asks only for the room it needs.** It counted files that are left out and the empty parts of large files, and stopped being updated on a full disk even when hardly anything was new.
-- **Problem reports: nothing that follows a path is sent any more.** With an apostrophe or a colon in a folder's name, some words of that name could get into a report.
+- **The fast-restore copy asks for far less room.** It counted files that are left out and the empty parts of large files, and stopped being updated on a full disk even when hardly anything was new.
+- **Problem reports: a folder's name with an apostrophe or a colon in it stays out completely.** Before, some words of such a name could get into a report.
 
 ## 0.7.28
 

@@ -271,6 +271,10 @@ pub struct PlanState {
     /// True when the fast-restore copy is missing the newest backup.
     #[serde(default)]
     pub fast_restore_behind: bool,
+    /// Where the fast-restore copy was last updated, and what the folders held
+    /// then, by the same sum that says how much room the next update needs.
+    #[serde(default)]
+    pub fast_restore_holds: Option<(PathBuf, u64)>,
     /// Set while a backup runs. Still set at the next start means it was cut short.
     #[serde(default)]
     pub in_progress: bool,
