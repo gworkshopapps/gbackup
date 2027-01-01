@@ -144,8 +144,18 @@ fn still_there(folder: &Path, opened: Option<&[u8]>) -> std::io::Result<()> {
 fn list_folder(folder: &Path, opened: Option<&[u8]>, tpe: FileType, sizes: bool) -> std::io::Result<Vec<(Id, u32)>> {
     let hex = |name: &std::ffi::OsStr, len| name.to_str().is_some_and(|n| n.len() == len && n.bytes().all(|b| b.is_ascii_hexdigit()));
     let mut found = Vec::new();
+    // Not there at all: right in a backup that is still empty. In one that holds something, it is trouble.
+    // (A missing key is found, and said, by the check.)
+    let top = folder.join(tpe.dirname());
+    if opened.is_some() && tpe != FileType::Key && matches!(top.symlink_metadata(), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        let holds = |kind: FileType| walkdir::WalkDir::new(folder.join(kind.dirname())).into_iter().flatten().any(|e| e.file_type().is_file() && hex(e.file_name(), 64));
+        if [FileType::Snapshot, FileType::Index, FileType::Pack].into_iter().any(holds) {
+            return Err(std::io::Error::other("it is not there, though the rest of the backup is"));
+        }
+    }
+    let there = top.symlink_metadata().is_ok();
     // Only GBackup's own folders are looked into: a storage box puts others beside them (`@eaDir`).
-    let walk = walkdir::WalkDir::new(folder.join(tpe.dirname())).into_iter().filter_entry(|e| e.depth() == 0 || !e.file_type().is_dir() || hex(e.file_name(), 2));
+    let walk = walkdir::WalkDir::new(&top).into_iter().filter_entry(|e| e.depth() == 0 || !e.file_type().is_dir() || hex(e.file_name(), 2));
     for entry in walk {
         // Gone since (another one cleans up) is no trouble. A whole drive that went is found below.
         let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
@@ -168,6 +178,10 @@ fn list_folder(folder: &Path, opened: Option<&[u8]>, tpe: FileType, sizes: bool)
     }
     if opened.is_some() {
         still_there(folder, opened)?;
+        // It went while it was being read.
+        if there && top.symlink_metadata().is_err() {
+            return Err(std::io::Error::other("it went away while it was being read"));
+        }
     }
     Ok(found)
 }

@@ -462,12 +462,16 @@ held=0; for i in 1 2 3 4 5 6; do
   kill -STOP $P9 2>/dev/null; $G -q check rmd --full >/dev/null 2>&1; kill -0 $P9 2>/dev/null && held=1; kill -CONT $P9 2>/dev/null; wait $P9 2>/dev/null; [ $held = 1 ] && break
 done; check 'damage found during a clean-up stays on show' '[ $held = 1 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"plan\"][\"name\"]==\"rmd\"][0]")" = damaged ]'
 # Review O (Jan 1, 2027).
-O=$T/ro; mkdir -p $O/s $O/usb; for i in 1 2 3; do head -c 1500000 /dev/urandom > $O/s/f$i; done; $G -q plan add roa -s $O/s --to $O/r >/dev/null; $G -q backup roa >/dev/null; rm $O/s/f1; $G -q backup roa >/dev/null
+O=$T/ro; mkdir -p $O/s $O/usb; for i in 1 2 3; do head -c 1500000 /dev/urandom > $O/s/f$i; done; $G -q plan add roa -s $O/s --to $O/r >/dev/null; perl -0pi -e 's/(name = "roa".*?\nretries = )\d+/${1}1/s' $GBACKUP_HOME/config.toml; $G -q backup roa >/dev/null; rm $O/s/f1; $G -q backup roa >/dev/null
 due() { python3 -c "import json; f='$GBACKUP_HOME/state/roa.json'; d=json.load(open(f)); d['last_cleanup_unix']=None; json.dump(d,open(f,'w'))"; }
 bad=0
 for d in snapshots index data; do for w in cleanup backup; do due; chmod 300 $O/r/$d; $G -q $w roa >/dev/null 2>&1; chmod 700 $O/r/$d; $G -q $w roa >/dev/null 2>&1; done; done
 for id in $($G -q --json snapshots roa | j "' '.join(s['id'] for s in d['snapshots'])" | tr ' ' '\n'); do rm -rf $O/o; $G -q restore roa $id --to $O/o >/dev/null 2>&1 || bad=$((bad+1)); done
 check 'a folder of the backup that cannot be read for a moment costs nothing' '[ $bad = 0 ] && $G -q check roa --full >/dev/null && [ "$($G -q --json snapshots roa | j "len(d[\"snapshots\"])")" -ge 2 ]'
+# The folder of the points, or another one, is not there for a moment: an older point must live through it.
+bad=0; for d in snapshots index data; do head -c 1500000 /dev/urandom > $O/s/f2; $G -q backup roa >/dev/null; due; mv $O/r/$d $O/aside; $G -q backup roa >/dev/null 2>&1; due; $G -q cleanup roa >/dev/null 2>&1; [ -d $O/r/$d ] && cp -Rpn $O/r/$d/ $O/aside/ 2>/dev/null; rm -rf $O/r/$d; mv $O/aside $O/r/$d; $G -q backup roa >/dev/null 2>&1; done
+for id in $($G -q --json snapshots roa | j "' '.join(s['id'] for s in d['snapshots'])" | tr ' ' '\n'); do rm -rf $O/o; $G -q restore roa $id --to $O/o >/dev/null 2>&1 || bad=$((bad+1)); done
+check 'a folder of the backup that is not there for a moment costs nothing' '[ $bad = 0 ] && $G -q check roa --full >/dev/null'
 # The list of points is empty although the backup is there: a share that is only half back. And the whole folder empty: not mounted.
 bad=0; for w in cleanup backup; do due; mv $O/r/snapshots $O/aside; mkdir $O/r/snapshots; $G -q cleanup roa >/dev/null 2>&1 && bad=$((bad+1)); rm -rf $O/r/snapshots; mv $O/aside $O/r/snapshots; $G -q $w roa >/dev/null 2>&1; done
 check 'a clean-up that does not see the newest point stops, and the page says so' '[ $bad = 0 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"plan\"][\"name\"]==\"roa\"][0]")" = damaged ] && $G -q check roa --full >/dev/null'
@@ -476,5 +480,9 @@ check 'an empty folder where the share is not connected is no backup to clean up
 mkdir $O/r/data/@eaDir; chmod 000 $O/r/data/@eaDir; $G -q backup roa >/dev/null 2>&1; check 'a folder that is none of ours does not stop it' '[ $? = 0 ]'; chmod 700 $O/r/data/@eaDir
 $G -q recovery-drive roa $O/usb >/dev/null; RD="$O/usb/GBackup Recovery/backup"; n9=$(ls "$RD/snapshots" | wc -l); rm -f "$(find "$RD/data" -type f -size +1000k | head -1)"; $G -q recovery-drive roa $O/usb >/dev/null 2>&1; E9=$?
 GBACKUP_HOME=$O/h $G -q connect $O/usb >/dev/null; GBACKUP_HOME=$O/h $G -q restore roa --to $O/rd >/dev/null 2>&1; check 'a recovery drive that lost a piece is made whole before it is called ready' '[ $E9 = 0 ] && diff -r $O/s $O/rd >/dev/null && [ "$(ls "$RD/snapshots" | wc -l)" = $n9 ]'
+# A recovery drive that holds older points, which the backup has thinned out since, one of them damaged: still good, and never to be deleted.
+mkdir $O/s2 $O/usb2; $G -q plan add rob -s $O/s2 --to $O/r2 --keep all >/dev/null; for i in 1 2 3 4 5; do rm -f $O/s2/*; head -c 1200000 /dev/urandom > $O/s2/d$i; $G -q backup rob >/dev/null; done; $G -q recovery-drive rob $O/usb2 >/dev/null; $G -q plan keep rob recent:1d:0w >/dev/null; $G -q cleanup rob >/dev/null
+RD="$O/usb2/GBackup Recovery/backup"; n8=$(ls "$RD/snapshots" | wc -l); m8=$(ls $O/r2/snapshots | wc -l); bad=0; for p in $(cd "$RD" && find data -type f -size +1000k); do cp -Rp $O/usb2 $O/usb3; rm -f "$O/usb3/GBackup Recovery/backup/$p"; $G -q recovery-drive rob $O/usb3 > $O/rd.txt 2>&1 || bad=$((bad+1)); grep -qi "delete the folder" $O/rd.txt && bad=$((bad+1)); [ "$(ls "$O/usb3/GBackup Recovery/backup/snapshots" | wc -l)" -eq $n8 ] || bad=$((bad+1)); rm -rf $O/h3 $O/o3; GBACKUP_HOME=$O/h3 $G -q connect $O/usb3 >/dev/null; GBACKUP_HOME=$O/h3 $G -q restore rob --to $O/o3 >/dev/null 2>&1; diff -r $O/s2 $O/o3 >/dev/null || bad=$((bad+1)); rm -rf $O/usb3; done
+check 'a recovery drive with a damaged older point of its own stays good, and keeps every point' '[ $bad = 0 ] && [ $n8 -gt $m8 ]'
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi

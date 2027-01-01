@@ -2117,7 +2117,7 @@ pub struct CleanupReport {
 }
 
 /// The brake on every clean-up: what this computer made last must be there to be seen.
-const NOT_ON_THE_LIST: &str = "the clean-up was stopped and nothing was deleted";
+const NOT_ON_THE_LIST: &str = "the clean-up was stopped";
 
 fn cleanup_one(
     config_dir: &Path,
@@ -2136,7 +2136,7 @@ fn cleanup_one(
     let tag = plan_tag(plan.tag_name());
     let all = all_points(config_dir, location, options, password, sink)?;
     if let Some(known) = just_made.filter(|id| !preview && !all.iter().any(|s| s.id.to_string() == **id)) {
-        return Err(Error::Invalid(format!("{NOT_ON_THE_LIST}: the newest point in time ({}) is not to be seen where the backup is kept. Press Verify", &known[..known.len().min(8)])));
+        return Err(Error::Invalid(format!("{NOT_ON_THE_LIST} and nothing was deleted: the newest point in time ({}) is not to be seen where the backup is kept. Press Verify", &known[..known.len().min(8)])));
     }
     let repo = open(config_dir, location, options, password, sink)?;
     // Only this plan's own points in time are ever considered.
@@ -2185,7 +2185,7 @@ fn cleanup_one(
         let opts = PruneOptions::default();
         let prune_plan = repo.prune_plan(&opts).map_err(engine_err)?;
         if prune_plan.stats.blobs_sum().used == 0 {
-            return Err(Error::Invalid(format!("{NOT_ON_THE_LIST}: it would have cleared out the whole backup. Press Verify")));
+            return Err(Error::Invalid(format!("{NOT_ON_THE_LIST}, because it would have cleared out the data of the whole backup. Press Verify")));
         }
         repo.prune(&opts, prune_plan).map_err(engine_err)?;
         report.space_reclaimed = true;
@@ -2622,7 +2622,18 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
             let (snaps, mut added) = crate::mend::around_damage(config.dir(), &location, &options, &password, &sink, || copied(false))?;
             // "Ready" only when nothing is missing on it.
             sink.emit(Event::Info { message: "Checking the recovery drive".into() });
-            let look = || check_one(config.dir(), &copy_location, &none, &password, Reading::Nothing, &sink).map(|(problems, _)| problems);
+            let look = || -> Result<Vec<String>> {
+                let there = all_points(config.dir(), &copy_location, &none, &password, &sink)?;
+                let lacking = snaps.iter().filter(|n| !there.iter().any(|s| s.time == n.time && s.tree == n.tree)).count();
+                if lacking > 0 {
+                    return Ok(vec![format!("{lacking} points in time are not on it")]);
+                }
+                let trees: Vec<_> = snaps.iter().map(|s| s.tree).collect();
+                let found = crate::mend::looking_around_damage(config.dir(), &copy_location, &none, &password, &sink, || {
+                    open(config.dir(), &copy_location, &none, &password, &sink)?.check_with_trees(CheckOptions::default(), trees.clone()).map_err(engine_err)
+                })?;
+                Ok(found.0.iter().filter(|(level, _)| format!("{level:?}") == "Error").map(|(_, e)| e.to_string()).collect())
+            };
             let mut problems = look()?;
             if !problems.is_empty() && started {
                 // Pieces were lost there. Every point is copied again, which sends just those, and only then the old ones go.
@@ -2633,7 +2644,12 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
                 problems = look()?;
             }
             if !problems.is_empty() {
-                return Err(Error::Invalid(format!("the recovery drive is not whole: {}. Delete the folder \"{}\" on it and make it again, or use another drive", problems.join("; "), folder.display())));
+                return Err(Error::Invalid(format!("the recovery drive is not whole: {}. Use another drive, and keep this one until that is ready", problems.join("; "))));
+            }
+            // Older points that are only on this drive cannot be copied again. They are no reason to refuse it.
+            let rest = check_one(config.dir(), &copy_location, &none, &password, Reading::Nothing, &sink).map_or_else(|e| vec![e.to_string()], |(found, _)| found);
+            if !rest.is_empty() {
+                sink.emit(Event::Warning { message: format!("every point in time of this backup is whole on the drive. Something else on it is damaged, most likely older points that are only there: {}", rest.join("; ")) });
             }
 
             sink.emit(Event::Info { message: "Adding GBackup and the instructions".into() });
