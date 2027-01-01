@@ -88,6 +88,15 @@ impl Counted {
         let config = folder.as_ref().and_then(|f| std::fs::read(f.join("config")).ok());
         Self { inner, folder, config: std::sync::Mutex::new(config) }
     }
+
+    /// What is in the folder, or why that cannot be said. `None` where the engine has to look itself.
+    fn listed(&self, tpe: FileType, sizes: bool) -> Option<RusticResult<Vec<(Id, u32)>>> {
+        let folder = self.folder.as_ref().filter(|_| tpe != FileType::Config)?;
+        let opened = self.config.lock().ok().and_then(|c| c.clone());
+        Some(list_folder(folder, opened.as_deref(), tpe, sizes).map_err(|err| {
+            RusticError::with_source(ErrorKind::InputOutput, "The folder `{path}` of the backup cannot be read.", err).attach_context("path", folder.join(tpe.dirname()).display().to_string())
+        }))
+    }
 }
 
 /// Where a file of the repository lives inside a folder destination (the
@@ -118,6 +127,51 @@ pub(crate) fn crawl() -> Option<f64> {
     std::env::var("GBACKUP_SLOW_KBS").ok()?.parse().ok().filter(|kb| *kb > 0.0)
 }
 
+/// The same backup as the one that was opened is still there.
+fn still_there(folder: &Path, opened: Option<&[u8]>) -> std::io::Result<()> {
+    let gone = |why| std::io::Error::new(std::io::ErrorKind::NotFound, why);
+    let there = std::fs::read(folder.join("config")).map_err(|_| gone("the backup is not there any more: its drive or network folder went away"))?;
+    // Pieces of this backup would spoil the one on the other drive.
+    if opened.is_some_and(|o| o != there) {
+        return Err(gone("another drive with another backup is in its place now"));
+    }
+    Ok(())
+}
+
+/// The files of one kind in a folder destination. The engine's own list leaves out
+/// what it cannot read: for a moment of trouble on a share, a full backup looks like
+/// an empty one, and the clean-up throws away what "no point in time" needs.
+fn list_folder(folder: &Path, opened: Option<&[u8]>, tpe: FileType, sizes: bool) -> std::io::Result<Vec<(Id, u32)>> {
+    let hex = |name: &std::ffi::OsStr, len| name.to_str().is_some_and(|n| n.len() == len && n.bytes().all(|b| b.is_ascii_hexdigit()));
+    let mut found = Vec::new();
+    // Only GBackup's own folders are looked into: a storage box puts others beside them (`@eaDir`).
+    let walk = walkdir::WalkDir::new(folder.join(tpe.dirname())).into_iter().filter_entry(|e| e.depth() == 0 || !e.file_type().is_dir() || hex(e.file_name(), 2));
+    for entry in walk {
+        // Gone since (another one cleans up) is no trouble. A whole drive that went is found below.
+        let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+        let entry = match entry.map_err(std::io::Error::from) {
+            Ok(entry) => entry,
+            Err(e) if gone(&e) => continue,
+            Err(e) => return Err(e),
+        };
+        if !entry.file_type().is_file() || !hex(entry.file_name(), 64) {
+            continue;
+        }
+        let size = match sizes.then(|| entry.metadata().map_err(std::io::Error::from)) {
+            Some(Err(e)) if gone(&e) => continue,
+            Some(meta) => u32::try_from(meta?.len()).unwrap_or(u32::MAX),
+            None => 0,
+        };
+        if let Some(Ok(id)) = entry.file_name().to_str().map(str::parse::<Id>) {
+            found.push((id, size));
+        }
+    }
+    if opened.is_some() {
+        still_there(folder, opened)?;
+    }
+    Ok(found)
+}
+
 /// Made safe on the disk. Some shares (Samba without Apple's extensions)
 /// refuse the full flush a Mac asks for; closing the file then sends it.
 fn settle(file: &std::fs::File) -> std::io::Result<()> {
@@ -135,12 +189,7 @@ fn write_file(folder: &Path, opened: Option<&[u8]>, tpe: FileType, id: &Id, cont
     // Written there, the backup would land on this computer's own disk and
     // pass for a good one. Only a new backup starts in an empty folder.
     if !matches!(tpe, FileType::Config | FileType::Key) {
-        let gone = |why| std::io::Error::new(std::io::ErrorKind::NotFound, why);
-        let there = std::fs::read(folder.join("config")).map_err(|_| gone("the backup is not there any more: its drive or network folder went away"))?;
-        // Pieces of this backup would spoil the one on the other drive.
-        if opened.is_some_and(|o| o != there) {
-            return Err(gone("another drive with another backup is in its place now"));
-        }
+        still_there(folder, opened)?;
     }
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)?;
@@ -191,10 +240,10 @@ impl ReadBackend for Counted {
         self.inner.location()
     }
     fn list_with_size(&self, tpe: FileType) -> RusticResult<Vec<(Id, u32)>> {
-        self.inner.list_with_size(tpe)
+        self.listed(tpe, true).unwrap_or_else(|| self.inner.list_with_size(tpe))
     }
     fn list(&self, tpe: FileType) -> RusticResult<Vec<Id>> {
-        self.inner.list(tpe)
+        self.listed(tpe, false).map(|l| l.map(|l| l.into_iter().map(|(id, _)| id).collect())).unwrap_or_else(|| self.inner.list(tpe))
     }
     fn read_full(&self, tpe: FileType, id: &Id) -> RusticResult<Bytes> {
         self.inner.read_full(tpe, id)

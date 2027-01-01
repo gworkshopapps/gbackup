@@ -2170,7 +2170,7 @@ fn cleanup_one(
         repo.delete_snapshots(&ids).map_err(engine_err)?;
     }
     // By lists that stand in for damaged ones nothing is thrown away.
-    if reclaim && crate::mend::worked_around(location).is_none() {
+    if reclaim && total > 0 && crate::mend::worked_around(location).is_none() {
         sink.emit(Event::Info { message: "Clearing out data that is no longer needed".into() });
         let opts = PruneOptions::default();
         let prune_plan = repo.prune_plan(&opts).map_err(engine_err)?;
@@ -2563,12 +2563,17 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
                 }
             }
 
+            let started = copy.join("config").is_file();
             std::fs::create_dir_all(&copy)?;
             init_one(config.dir(), &copy_location, &BTreeMap::new(), &password)?;
+            if started {
+                // What was lost there, or cut off half-way last time, goes off the list and is copied again.
+                recover_interrupted(config.dir(), &copy_location, &BTreeMap::new(), &password, &sink)?;
+            }
 
             sink.emit(Event::Info { message: "Reading the backup".into() });
             let tag = plan_tag(plan.tag_name());
-            let copied = || {
+            let copied = |all: bool| {
                 let snaps = all_points(config.dir(), &location, &options, &password, &sink)?;
                 let source = open_indexed(config.dir(), &location, &options, &password, &sink)?;
                 let snaps: Vec<SnapshotFile> = snaps.into_iter().filter(|s| s.tags.contains(&tag)).collect();
@@ -2580,7 +2585,7 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
                     .relevant_copy_snapshots(|s| s.tags.contains(&tag), &snaps)
                     .map_err(engine_err)?
                     .into_iter()
-                    .filter(|c| c.relevant)
+                    .filter(|c| all || c.relevant)
                     .map(|c| c.sn)
                     .collect();
                 if !wanted.is_empty() {
@@ -2589,7 +2594,23 @@ pub fn make_recovery_drive(config: &Config, plan: &Plan, drive: &Path, sink: Arc
                 }
                 Ok((snaps, wanted.len()))
             };
-            let (snaps, added) = crate::mend::around_damage(config.dir(), &location, &options, &password, &sink, copied)?;
+            let none = BTreeMap::new();
+            let (snaps, mut added) = crate::mend::around_damage(config.dir(), &location, &options, &password, &sink, || copied(false))?;
+            // "Ready" only when nothing is missing on it.
+            sink.emit(Event::Info { message: "Checking the recovery drive".into() });
+            let look = || check_one(config.dir(), &copy_location, &none, &password, Reading::Nothing, &sink).map(|(problems, _)| problems);
+            let mut problems = look()?;
+            if !problems.is_empty() && started {
+                // Pieces were lost there. Every point is copied again, which sends just those, and only then the old ones go.
+                let old = all_points(config.dir(), &copy_location, &none, &password, &sink)?;
+                let old: Vec<_> = old.iter().filter(|s| s.tags.contains(&tag) && snaps.iter().any(|n| n.time == s.time && n.tree == s.tree)).map(|s| s.id).collect();
+                added = crate::mend::around_damage(config.dir(), &location, &options, &password, &sink, || copied(true))?.1;
+                open(config.dir(), &copy_location, &none, &password, &sink)?.delete_snapshots(&old).map_err(engine_err)?;
+                problems = look()?;
+            }
+            if !problems.is_empty() {
+                return Err(Error::Invalid(format!("the recovery drive is not whole: {}. Delete the folder \"{}\" on it and make it again, or use another drive", problems.join("; "), folder.display())));
+            }
 
             sink.emit(Event::Info { message: "Adding GBackup and the instructions".into() });
             let app_included = include_app(&folder);

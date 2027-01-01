@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.31
+
+- **A backup folder that cannot be read for a moment is no longer taken for an empty one.** When a network drive stumbled at just the moment the weekly clean-up looked at the backup, the clean-up could throw away the data of every point in time, and the page still said "protected". Now GBackup stops with a message and changes nothing.
+- **A recovery drive is checked before it is called ready.** Pieces that were lost or cut off on it are copied again. Before, an updated drive could be called ready although its files could not be restored.
+
 ## 0.7.30
 
 - **Verify reads the whole backup from its drive.** The small files that hold a backup together (the lists of its pieces, its points in time, its key) were compared with copies on your computer. Damage of just those on the drive went unnoticed there, though another computer could not open the backup. Verify and the weekly check find it now, and say what it is.

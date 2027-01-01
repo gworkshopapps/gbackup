@@ -461,5 +461,15 @@ held=0; for i in 1 2 3 4 5 6; do
   while [ $(grep -c 'rmd. clean-up.*started' $GBACKUP_HOME/logs/gbackup.log) = $n0 ] && kill -0 $P9 2>/dev/null; do :; done
   kill -STOP $P9 2>/dev/null; $G -q check rmd --full >/dev/null 2>&1; kill -0 $P9 2>/dev/null && held=1; kill -CONT $P9 2>/dev/null; wait $P9 2>/dev/null; [ $held = 1 ] && break
 done; check 'damage found during a clean-up stays on show' '[ $held = 1 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"plan\"][\"name\"]==\"rmd\"][0]")" = damaged ]'
+# Review O (Jan 1, 2027).
+O=$T/ro; mkdir -p $O/s $O/usb; for i in 1 2 3; do head -c 1500000 /dev/urandom > $O/s/f$i; done; $G -q plan add roa -s $O/s --to $O/r >/dev/null; $G -q backup roa >/dev/null; rm $O/s/f1; $G -q backup roa >/dev/null
+due() { python3 -c "import json; f='$GBACKUP_HOME/state/roa.json'; d=json.load(open(f)); d['last_cleanup_unix']=None; json.dump(d,open(f,'w'))"; }
+bad=0
+for d in snapshots index data; do for w in cleanup backup; do due; chmod 300 $O/r/$d; $G -q $w roa >/dev/null 2>&1; chmod 700 $O/r/$d; $G -q $w roa >/dev/null 2>&1; done; done
+for id in $($G -q --json snapshots roa | j "' '.join(s['id'] for s in d['snapshots'])" | tr ' ' '\n'); do rm -rf $O/o; $G -q restore roa $id --to $O/o >/dev/null 2>&1 || bad=$((bad+1)); done
+check 'a folder of the backup that cannot be read for a moment costs nothing' '[ $bad = 0 ] && $G -q check roa --full >/dev/null && [ "$($G -q --json snapshots roa | j "len(d[\"snapshots\"])")" -ge 2 ]'
+mkdir $O/r/data/@eaDir; chmod 000 $O/r/data/@eaDir; $G -q backup roa >/dev/null 2>&1; check 'a folder that is none of ours does not stop it' '[ $? = 0 ]'; chmod 700 $O/r/data/@eaDir
+$G -q recovery-drive roa $O/usb >/dev/null; RD="$O/usb/GBackup Recovery/backup"; n9=$(ls "$RD/snapshots" | wc -l); rm -f "$(find "$RD/data" -type f -size +1000k | head -1)"; $G -q recovery-drive roa $O/usb >/dev/null 2>&1; E9=$?
+GBACKUP_HOME=$O/h $G -q connect $O/usb >/dev/null; GBACKUP_HOME=$O/h $G -q restore roa --to $O/rd >/dev/null 2>&1; check 'a recovery drive that lost a piece is made whole before it is called ready' '[ $E9 = 0 ] && diff -r $O/s $O/rd >/dev/null && [ "$(ls "$RD/snapshots" | wc -l)" = $n9 ]'
 case "$T" in /var/folders/*/T/tmp.*|/tmp/tmp.*) rm -rf "$T";; esac
 if [ $fail = 0 ]; then echo 'ALL PASSED'; else echo "$fail FAILED"; exit 1; fi
