@@ -272,16 +272,16 @@ foreach ($kind in 'index','snapshots','keys') {
     Check "${kind}: the next backup goes on, and the page is red" ((Quiet 'backup md') -eq 0 -and (FromNew) -and ((& $G -q --json status | ConvertFrom-Json).plans | Where-Object { $_.plan.name -eq 'md' }).health -eq 'damaged')
   }
 }
-# A backup folder that cannot be read, or that shows no points in time, is never cleaned up.
+# A backup folder that is not there, or that shows no points in time, is never cleaned up. (Taking the right to read away does nothing to an administrator.)
 $O = "$T\ro"; New-Item -ItemType Directory -Force "$O\s" | Out-Null; $sf = "$env:GBACKUP_HOME\state\roa.json"
 $null = Quiet "plan add roa -s `"$O\s`" --to `"$O\r`""
 1..2 | ForEach-Object { $b = New-Object byte[] 1500000; $rng.GetBytes($b); [IO.File]::WriteAllBytes("$O\s\f$_", $b); $null = Quiet 'backup roa' }
 function Due { $t = [IO.File]::ReadAllText($sf) -replace '"last_cleanup_unix":\s*\d+', '"last_cleanup_unix": null'; [IO.File]::WriteAllText($sf, $t) }
 $stopped = 0
-foreach ($part in 'snapshots','index','data') { Due; icacls "$O\r\$part" /deny "${env:USERNAME}:(RD)" /Q | Out-Null; if ((Quiet 'cleanup roa') -ne 0) { $stopped++ }; icacls "$O\r\$part" /remove:d "$env:USERNAME" /Q | Out-Null }
+foreach ($part in 'snapshots','index','data') { Due; Rename-Item "$O\r\$part" "away-$part"; if ((Quiet 'cleanup roa') -ne 0 -and -not (Test-Path "$O\r\$part")) { $stopped++ }; Remove-Item "$O\r\$part" -Recurse -Force -ErrorAction SilentlyContinue; Rename-Item "$O\r\away-$part" $part }
 Due; Rename-Item "$O\r\snapshots" 'aside'; New-Item -ItemType Directory "$O\r\snapshots" | Out-Null; if ((Quiet 'cleanup roa') -ne 0) { $stopped++ }
 Remove-Item "$O\r\snapshots" -Recurse -Force; Rename-Item "$O\r\aside" 'snapshots'; Due; $null = Quiet 'cleanup roa'
-Check 'a backup folder that cannot be read for a moment is not cleaned up' ($stopped -eq 4)
+Check 'a backup folder that is not there, or empty, for a moment is not cleaned up' ($stopped -eq 4)
 Check 'and nothing of it is lost' ((Quiet 'check roa --full') -eq 0 -and (& $G -q --json snapshots roa | ConvertFrom-Json).snapshots.Count -eq 2 -and (Quiet "restore roa --to `"$O\o`"") -eq 0 -and (Same "$O\s" "$O\o"))
 Remove-Item $T -Recurse -Force -ErrorAction SilentlyContinue
 if ($fail -eq 0) { 'ALL PASSED' } else { "$fail FAILED"; exit 1 }
