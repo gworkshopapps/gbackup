@@ -2,7 +2,7 @@
 
 ## 0.7.31
 
-- **A backup folder that cannot be read for a moment is no longer taken for an empty one.** When a network drive stumbled at just the moment the weekly clean-up looked at the backup, the clean-up could throw away the data of every point in time, and the page still said "protected". Now GBackup stops with a message and changes nothing.
+- **A backup folder that cannot be read for a moment is no longer taken for an empty one.** When a network drive stumbled at just the moment the weekly clean-up looked at the backup, the clean-up could throw away the data of every point in time, and the page still said "protected". Now GBackup stops with a message and changes nothing. As a second safeguard, a clean-up also stops when it does not see the newest point in time, or when it would clear out everything; the backup's page says so.
 - **A recovery drive is checked before it is called ready.** Pieces that were lost or cut off on it are copied again. Before, an updated drive could be called ready although its files could not be restored.
 
 ## 0.7.30

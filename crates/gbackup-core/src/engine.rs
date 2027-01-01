@@ -271,6 +271,9 @@ pub fn delete_backup(config: &Config, plan: &Plan, folder: &Path, password: Opti
     let sink: Arc<dyn EventSink> = Arc::new(crate::progress::NullSink);
     let tag = plan_tag(plan.tag_name());
     let snaps = open(config.dir(), &path_str(folder)?, &BTreeMap::new(), password, &sink)?.get_all_snapshots().map_err(engine_err)?;
+    if snaps.is_empty() && config.state(&plan.name).last_success_unix.is_some() {
+        return refuse("its points in time cannot be seen right now, so GBackup cannot tell whose they are");
+    }
     if snaps.iter().any(|s| !s.tags.contains(&tag)) {
         return refuse("another backup is kept there too");
     }
@@ -2113,6 +2116,9 @@ pub struct CleanupReport {
     pub space_reclaimed: bool,
 }
 
+/// The brake on every clean-up: what this computer made last must be there to be seen.
+const NOT_ON_THE_LIST: &str = "the clean-up was stopped and nothing was deleted";
+
 fn cleanup_one(
     config_dir: &Path,
     plan: &Plan,
@@ -2121,6 +2127,7 @@ fn cleanup_one(
     password: &str,
     preview: bool,
     reclaim: bool,
+    just_made: Option<&str>,
     sink: &Arc<dyn EventSink>,
 ) -> Result<CleanupReport> {
     let Some(keep) = keep_options(plan.retention) else {
@@ -2128,6 +2135,9 @@ fn cleanup_one(
     };
     let tag = plan_tag(plan.tag_name());
     let all = all_points(config_dir, location, options, password, sink)?;
+    if let Some(known) = just_made.filter(|id| !preview && !all.iter().any(|s| s.id.to_string() == **id)) {
+        return Err(Error::Invalid(format!("{NOT_ON_THE_LIST}: the newest point in time ({}) is not to be seen where the backup is kept. Press Verify", &known[..known.len().min(8)])));
+    }
     let repo = open(config_dir, location, options, password, sink)?;
     // Only this plan's own points in time are ever considered.
     let snaps: Vec<SnapshotFile> = all
@@ -2174,6 +2184,9 @@ fn cleanup_one(
         sink.emit(Event::Info { message: "Clearing out data that is no longer needed".into() });
         let opts = PruneOptions::default();
         let prune_plan = repo.prune_plan(&opts).map_err(engine_err)?;
+        if prune_plan.stats.blobs_sum().used == 0 {
+            return Err(Error::Invalid(format!("{NOT_ON_THE_LIST}: it would have cleared out the whole backup. Press Verify")));
+        }
         repo.prune(&opts, prune_plan).map_err(engine_err)?;
         report.space_reclaimed = true;
     }
@@ -2229,12 +2242,23 @@ fn clean_up_inner(config: &Config, plan: &Plan, preview: bool, sink: Arc<dyn Eve
         &password,
         preview,
         !preview && due,
+        state.last_snapshot.as_deref(),
         &sink,
-    )?;
+    );
+    let report = match report {
+        Err(Error::Invalid(why)) if why.starts_with(NOT_ON_THE_LIST) && !preview => {
+            // Said on the page too, not only in the log.
+            let mut now = config.state(&plan.name);
+            damage_found(&mut now, why.clone());
+            config.save_state(&plan.name, &now)?;
+            return Err(Error::Invalid(why));
+        }
+        report => report?,
+    };
     if !preview {
         if let Some(local) = plan.fast_restore.as_ref().filter(|p| p.exists()) {
             // The local copy follows the same rule; a problem here is not fatal.
-            if let Err(e) = cleanup_one(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, false, due, &sink) {
+            if let Err(e) = cleanup_one(config.dir(), plan, &path_str(local)?, &BTreeMap::new(), &password, false, due, None, &sink) {
                 sink.emit(Event::Warning { message: format!("fast-restore copy not cleaned up: {e}") });
             }
         }

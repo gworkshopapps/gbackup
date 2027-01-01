@@ -468,6 +468,11 @@ bad=0
 for d in snapshots index data; do for w in cleanup backup; do due; chmod 300 $O/r/$d; $G -q $w roa >/dev/null 2>&1; chmod 700 $O/r/$d; $G -q $w roa >/dev/null 2>&1; done; done
 for id in $($G -q --json snapshots roa | j "' '.join(s['id'] for s in d['snapshots'])" | tr ' ' '\n'); do rm -rf $O/o; $G -q restore roa $id --to $O/o >/dev/null 2>&1 || bad=$((bad+1)); done
 check 'a folder of the backup that cannot be read for a moment costs nothing' '[ $bad = 0 ] && $G -q check roa --full >/dev/null && [ "$($G -q --json snapshots roa | j "len(d[\"snapshots\"])")" -ge 2 ]'
+# The list of points is empty although the backup is there: a share that is only half back. And the whole folder empty: not mounted.
+bad=0; for w in cleanup backup; do due; mv $O/r/snapshots $O/aside; mkdir $O/r/snapshots; $G -q cleanup roa >/dev/null 2>&1 && bad=$((bad+1)); rm -rf $O/r/snapshots; mv $O/aside $O/r/snapshots; $G -q $w roa >/dev/null 2>&1; done
+check 'a clean-up that does not see the newest point stops, and the page says so' '[ $bad = 0 ] && [ "$($G -q --json status | j "[p[\"health\"] for p in d[\"plans\"] if p[\"plan\"][\"name\"]==\"roa\"][0]")" = damaged ] && $G -q check roa --full >/dev/null'
+due; mv $O/r $O/r-away; mkdir $O/r; $G -q cleanup roa >/dev/null 2>&1; E9=$?; n9=$(find $O/r -type f | wc -l); rm -r $O/r; mv $O/r-away $O/r
+check 'an empty folder where the share is not connected is no backup to clean up' '[ $E9 != 0 ] && [ $n9 -eq 0 ] && $G -q check roa --full >/dev/null && $G -q restore roa --to $O/o8 >/dev/null && diff -r $O/s $O/o8 >/dev/null'
 mkdir $O/r/data/@eaDir; chmod 000 $O/r/data/@eaDir; $G -q backup roa >/dev/null 2>&1; check 'a folder that is none of ours does not stop it' '[ $? = 0 ]'; chmod 700 $O/r/data/@eaDir
 $G -q recovery-drive roa $O/usb >/dev/null; RD="$O/usb/GBackup Recovery/backup"; n9=$(ls "$RD/snapshots" | wc -l); rm -f "$(find "$RD/data" -type f -size +1000k | head -1)"; $G -q recovery-drive roa $O/usb >/dev/null 2>&1; E9=$?
 GBACKUP_HOME=$O/h $G -q connect $O/usb >/dev/null; GBACKUP_HOME=$O/h $G -q restore roa --to $O/rd >/dev/null 2>&1; check 'a recovery drive that lost a piece is made whole before it is called ready' '[ $E9 = 0 ] && diff -r $O/s $O/rd >/dev/null && [ "$(ls "$RD/snapshots" | wc -l)" = $n9 ]'
