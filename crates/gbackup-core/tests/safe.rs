@@ -133,5 +133,24 @@ fn restore_falls_back_and_deleting_spares_other_backups() {
     assert!(dest.join("config").is_file());
     engine::delete_backup(&config, &one, &fast, Some("test-only-password")).unwrap();
     assert!(!fast.exists());
+
+    // Its points in time cannot be seen for a moment: nobody can tell whose they are, so nothing is deleted.
+    let three = Plan { name: "three".into(), destination: root.join("dest3").display().to_string(), fast_restore: None, ..one.clone() };
+    config.add_plan(three.clone()).unwrap();
+    engine::init_plan(&config, &three, "test-only-password").unwrap();
+    engine::run_backup(&config, &three, Arc::new(NullSink)).unwrap();
+    let (at, aside) = (root.join("dest3"), root.join("aside"));
+    let points = at.join("snapshots");
+    let refused = || engine::delete_backup(&config, &three, &at, Some("test-only-password")).is_err();
+    std::fs::rename(&points, &aside).unwrap();
+    assert!(refused(), "the folder is not there");
+    std::fs::create_dir(&points).unwrap();
+    assert!(refused(), "the folder is empty");
+    std::fs::remove_dir(&points).unwrap();
+    std::fs::rename(&aside, &points).unwrap();
+    // What a killed backup left behind is no reason to refuse.
+    std::fs::write(at.join("data/00").join("0".repeat(64)), b"half a piece").unwrap();
+    engine::delete_backup(&config, &three, &at, Some("test-only-password")).unwrap();
+    assert!(!at.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
